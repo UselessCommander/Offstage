@@ -415,7 +415,7 @@
     const s = css(el)
     const sides = ['Top', 'Right', 'Bottom', 'Left']
     return hex(s.backgroundColor) === '' && s.backgroundImage === 'none' && s.boxShadow === 'none' && !sides.some((side) => px(s[`border${side}Width`]))
-      && !['::before', '::after'].some((p) => !['none', 'normal'].includes(getComputedStyle(el, p).content))
+      && !['::before', '::after'].some((p) => !['', 'none', 'normal'].includes(getComputedStyle(el, p).content))
   }
   function pick(target) {
     let el = target instanceof Element ? target : target?.parentElement

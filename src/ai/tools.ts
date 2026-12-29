@@ -32,7 +32,12 @@ function firstWords(html: string) {
 
 function replaceOnce(before: string, old: string, next: string, where: string) {
   if (!old) throw 'old_text is empty.'
-  const parts = before.split(old)
+  let parts = before.split(old)
+  if (parts.length === 1) {
+    // Under et samarbejde kan mellemrum og semikolon i style være skrevet lidt anderledes.
+    const loose = old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s*:\s*/g, '\\s*:\\s*').replace(/\s*;\s*/g, '\\s*;?\\s*').replace(/"/g, ';?"').replace(/\s+/g, '\\s+')
+    parts = before.split(new RegExp(loose))
+  }
   if (parts.length === 1) throw `old_text was not found in ${where}. The person may have changed it. Read the slide again with get_slide.`
   if (parts.length > 2) throw `old_text occurs ${parts.length - 1} times in ${where}. Include more of the text around it.`
   return parts.join(next)
