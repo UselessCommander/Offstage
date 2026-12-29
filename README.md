@@ -2,7 +2,11 @@
 
 Lokal præsentationsapp, hvor slides er HTML. Når du trykker **Præsentér**, slår den skærmdublering fra, viser slides på den eksterne skærm og noter på din egen. Når du stopper, kommer dubleringen tilbage.
 
-## Kom i gang
+## Installér
+
+**Har du fået en installationsfil,** så dobbeltklik på den, og følg guiden. `.pkg` er til Mac, og `.exe` er til Windows.
+
+**Vil du selv lave installationsfilen,** så gør det på den slags computer, den er til:
 
 1. Installér [Node 22](https://nodejs.org) og [Rust](https://rustup.rs).
    - **Mac:** kør også `xcode-select --install`.
@@ -11,12 +15,16 @@ Lokal præsentationsapp, hvor slides er HTML. Når du trykker **Præsentér**, s
 
 ```
 npm install
-npm run tauri dev
+npm run installer
 ```
 
-Første start tager nogle minutter, fordi Rust skal bygge det hele. Den færdige app laves med `npm run tauri build` og ender i `src-tauri/target/release/bundle`.
+Filen ender i mappen `Installation` sammen med en kort vejledning til modtageren. På Mac åbner guiden af sig selv bagefter. Installationen erstatter en ældre version, men rører ikke præsentationer, skabeloner eller datasæt.
 
-Du kan også lægge projektet på GitHub. Så bygger `.github/workflows/build.yml` en .dmg og en Windows-installer, som du henter under Actions. Appen er ikke signeret, så Mac og Windows advarer, første gang den åbnes.
+Appen er ikke registreret hos Apple og Microsoft, så modtagerne får en advarsel, første gang de åbner filen. Vejledningen viser, hvad de skal trykke på. På Mac forsvinder advarslen med et Apple Developer-medlemskab: signér appen som beskrevet i [Tauris vejledning](https://v2.tauri.app/distribute/sign/macos/), og sæt `OFFSTAGE_INSTALLER_IDENTITY` til dit "Developer ID Installer"-certifikat.
+
+Ligger projektet på GitHub, bygger `.github/workflows/build.yml` begge filer. Et mærke som `v1.0.1` bliver til en udgivelse, de kan hentes fra.
+
+Til udvikling: `npm run tauri dev`.
 
 ## Test med en rigtig skærm
 
@@ -37,6 +45,7 @@ Dublering er afprøvet på en Mac. Resten af listen mangler. Start med **Skærme
 - [ ] Kollab med hver sit internet, fx den ene på mobilens hotspot
 - [ ] Eksport til PDF og PNG: skarpe billeder, og teksten kan søges frem
 - [ ] Prototype: åbn, klik og skriv fra din egen skærm, og Esc tilbage
+- [ ] Installationsguiden, og dobbeltklik på en .deck-fil
 - [ ] AI: Claude eller Cursor kan lave et slide og få et billede af det
 - [ ] AirPlay eller Miracast, hvis du bruger det
 

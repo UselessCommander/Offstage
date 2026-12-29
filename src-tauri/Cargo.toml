@@ -1,6 +1,6 @@
 [package]
 name = "offstage"
-version = "0.9.0"
+version = "1.0.0"
 edition = "2021"
 
 [lib]
@@ -28,6 +28,9 @@ iroh = "1.7.0"
 tokio = { version = "1.55.1", features = ["sync", "time", "io-util", "macros"] }
 postcard = { version = "1.2.0", features = ["alloc"] }
 data-encoding = "2.12.0"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+tauri-plugin-single-instance = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"

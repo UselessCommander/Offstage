@@ -118,6 +118,7 @@ export function Editor() {
       const report = await invoke<{ was_mirrored: boolean }>('display_report').catch(() => null)
       if (report?.was_mirrored) setModal({ kind: 'mirror' })
       else if (await invoke<boolean>('has_recovery')) setModal({ kind: 'recovery' })
+      else openWaiting.current()
     })
   }, [attempt, replace])
 
@@ -127,6 +128,23 @@ export function Editor() {
     })
     return () => void listening.then((off) => off())
   }, [])
+  // En .deck-fil, der er dobbeltklikket på.
+  const openWaiting = useRef(() => {})
+  openWaiting.current = () => {
+    if (modal) return
+    void attempt(async () => {
+      const file = await invoke<string | null>('file_waiting')
+      if (!file) return
+      if (collab.active) throw 'Stop samarbejdet, før du åbner en anden præsentation.'
+      openPath(file)
+    })
+  }
+  useEffect(() => {
+    const listening = listen('file-waiting', () => openWaiting.current())
+    return () => void listening.then((off) => off())
+  }, [])
+  // Var der en dialog åben, venter filen, til den er lukket.
+  useEffect(() => { if (!modal && deck) openWaiting.current() }, [modal])
   const setDeckIndex = useRef((_: number) => {})
   setDeckIndex.current = (i) => setSelected(slides[i]?.id ?? '')
 

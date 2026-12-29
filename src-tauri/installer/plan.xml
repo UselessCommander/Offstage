@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>Offstage</title>
+  <background file="baggrund.png" mime-type="image/png" alignment="bottomleft" scaling="none"/>
+  <background-darkAqua file="baggrund.png" mime-type="image/png" alignment="bottomleft" scaling="none"/>
+  <welcome file="velkommen.html" mime-type="text/html"/>
+  <conclusion file="faerdig.html" mime-type="text/html"/>
+  <options customize="never" require-scripts="false" hostArchitectures="{chips}"/>
+  <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+  <volume-check>
+    <allowed-os-versions><os-version min="11.0"/></allowed-os-versions>
+  </volume-check>
+  <choices-outline><line choice="offstage"/></choices-outline>
+  <choice id="offstage" title="Offstage"><pkg-ref id="dk.floweffekt.offstage.pkg"/></choice>
+  <pkg-ref id="dk.floweffekt.offstage.pkg" version="{version}" onConclusion="none">offstage.pkg</pkg-ref>
+  <product id="dk.floweffekt.offstage" version="{version}"/>
+</installer-gui-script>

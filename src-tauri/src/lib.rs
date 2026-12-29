@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 
 #[derive(Default)]
 struct Open {
@@ -33,6 +33,8 @@ struct Open {
 }
 
 struct AppState {
+    /// En fil, der er dobbeltklikket på, og som editoren ikke har hentet endnu.
+    waiting: Mutex<Option<PathBuf>>,
     open: Mutex<Open>,
     draft: Mutex<Option<import::Draft>>,
     displays: Box<dyn DisplayManager>,
@@ -226,6 +228,31 @@ fn set_shared(state: State<AppState>, request: tauri::ipc::Request<'_>) {
     }
 }
 
+fn deck_among(arguments: impl IntoIterator<Item = String>, folder: Option<&Path>) -> Option<PathBuf> {
+    let is_deck = |p: &PathBuf| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("deck")) && p.is_file();
+    arguments.into_iter().skip(1).map(|a| folder.map_or_else(|| PathBuf::from(&a), |f| f.join(&a))).find(is_deck)
+}
+
+/// Appen kører allerede, og nogen har dobbeltklikket på en fil.
+fn open_later(app: &AppHandle, path: Option<PathBuf>) {
+    if let Some(path) = path {
+        *app.state::<AppState>().waiting.lock().unwrap() = Some(path);
+        let _ = app.emit_to("main", "file-waiting", ());
+    }
+    // Under en præsentation må editoren ikke komme foran slides.
+    if app.state::<AppState>().session.lock().unwrap().is_none() {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = main.unminimize();
+            let _ = main.set_focus();
+        }
+    }
+}
+
+#[tauri::command]
+fn file_waiting(state: State<AppState>) -> Option<PathBuf> {
+    state.waiting.lock().unwrap().take()
+}
+
 #[tauri::command]
 fn has_recovery(app: AppHandle) -> bool {
     recovery_path(&app).is_ok_and(|p| p.exists())
@@ -242,9 +269,18 @@ pub fn run_mcp() {
 }
 
 pub fn run() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Skal være det første plugin. På Mac sørger systemet selv for, at appen kun åbner én gang.
+    #[cfg(not(target_os = "macos"))]
+    let builder = if std::env::var_os("OFFSTAGE_SIM").is_some() {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_single_instance::init(|app, arguments, folder| open_later(app, deck_among(arguments, Some(Path::new(&folder))))))
+    };
+    let app = builder
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
+            waiting: Mutex::new(deck_among(std::env::args(), None)),
             open: Mutex::default(),
             draft: Mutex::default(),
             displays: display::create(),
@@ -294,6 +330,7 @@ pub fn run() {
             library::template_delete,
             library::template_use,
             has_recovery,
+            file_waiting,
             ai::ai_enable,
             ai::ai_program,
             ai::ai_reply,
@@ -344,6 +381,10 @@ pub fn run() {
         .expect("Offstage kunne ikke starte");
 
     app.run(|app, event| {
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Opened { urls } = &event {
+            open_later(app, urls.iter().find_map(|u| u.to_file_path().ok()));
+        }
         if let RunEvent::Exit = event {
             present::on_exit(app);
             ai::close(&app.state::<AppState>().ai);

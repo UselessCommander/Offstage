@@ -1,0 +1,9 @@
+SÅDAN INSTALLERER DU OFFSTAGE PÅ WINDOWS
+
+1. Dobbeltklik på Offstage-filen, der ender på .exe.
+2. Siger Windows, at din pc er beskyttet, så tryk Flere oplysninger og derefter Kør alligevel.
+   Det sker, fordi Offstage ikke er registreret hos Microsoft.
+3. Følg guiden. Offstage ligger bagefter i menuen Start.
+
+Kommer der en ny version, gør du det samme igen. Dine præsentationer bliver ikke rørt.
+Åbn kun filen, hvis du har fået den fra en, du kender.

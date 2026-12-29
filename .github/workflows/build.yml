@@ -3,8 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    tags: ['v*']
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     strategy:
@@ -12,13 +13,7 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            args: --target universal-apple-darwin --bundles dmg
-            targets: aarch64-apple-darwin,x86_64-apple-darwin
-            output: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
           - os: windows-latest
-            args: --bundles nsis
-            targets: ''
-            output: src-tauri/target/release/bundle/nsis/*.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -27,14 +22,21 @@ jobs:
           node-version: 22
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.targets }}
       - run: npm ci
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
-      - run: npx tauri build ${{ matrix.args }}
+      - run: npm run installer
       - uses: actions/upload-artifact@v4
         with:
           name: offstage-${{ matrix.os }}
-          path: ${{ matrix.output }}
+          path: Installation/*
           if-no-files-found: error
+      # Et mærke som v1.0.1 bliver til en udgivelse, man kan hente filerne fra.
+      - if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "Offstage ${GITHUB_REF_NAME#v}" --notes '' || true
+          shopt -s nullglob
+          gh release upload "$GITHUB_REF_NAME" Installation/*.pkg Installation/*.exe --clobber

@@ -1,0 +1,10 @@
+SÅDAN INSTALLERER DU OFFSTAGE PÅ EN MAC
+
+1. Dobbeltklik på Offstage-filen, der ender på .pkg.
+2. Siger din Mac, at den ikke kan kontrollere filen, så tryk Færdig.
+   Åbn Systemindstillinger, vælg Anonymitet & sikkerhed, rul ned, og tryk Åbn alligevel.
+   Det sker kun ved installationen, fordi Offstage ikke er registreret hos Apple.
+3. Følg guiden. Offstage ligger bagefter i Programmer.
+
+Kommer der en ny version, gør du det samme igen. Dine præsentationer bliver ikke rørt.
+Åbn kun filen, hvis du har fået den fra en, du kender.
