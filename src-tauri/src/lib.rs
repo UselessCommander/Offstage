@@ -9,7 +9,7 @@ use display::DisplayManager;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 
@@ -67,6 +67,45 @@ fn import_file(state: State<AppState>, path: PathBuf) -> Result<html::Imported, 
 #[tauri::command(async)]
 fn import_text(state: State<AppState>, html: String) -> html::Imported {
     add_imported(&state, &html, "Uden titel", None)
+}
+
+/// Lægger et billede eller en video ind i præsentationen og giver stien til `src`.
+fn store_media(state: &AppState, source: &str, name: &str, bytes: Vec<u8>) -> Result<String, String> {
+    let kind = html::extension(name);
+    if !html::ASSET_TYPES.contains(&kind.as_str()) {
+        return Err(format!("{name} er ikke en filtype, der kan vises på et slide."));
+    }
+    let path = format!("{}/{}.{kind}", deck::MEDIA, new_id());
+    state.open.lock().unwrap().assets.insert(format!("{source}/{}{path}", html::BASE), Arc::new(bytes));
+    Ok(path)
+}
+
+#[tauri::command(async)]
+fn add_media_file(state: State<AppState>, source: String, path: PathBuf) -> Result<String, String> {
+    let bytes = std::fs::read(&path).map_err(|e| format!("Kunne ikke læse filen: {e}"))?;
+    store_media(&state, &source, &path.to_string_lossy().replace('\\', "/"), bytes)
+}
+
+/// Rå bytes fra træk-og-slip og udklipsholder. Navn og kilde kommer som headers.
+#[tauri::command(async)]
+fn add_media(state: State<AppState>, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("Filen var tom.".into()) };
+    let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+    store_media(&state, &header("x-source"), &header("x-name"), bytes.clone())
+}
+
+/// Kopierer billeder med, når et element sættes ind på et slide fra en anden HTML-fil.
+#[tauri::command]
+fn share_assets(state: State<AppState>, from: String, to: String) {
+    let mut open = state.open.lock().unwrap();
+    let copies: Vec<_> = open
+        .assets
+        .iter()
+        .filter_map(|(key, bytes)| Some((format!("{to}/{}", key.strip_prefix(&from)?.strip_prefix('/')?), bytes.clone())))
+        .collect();
+    for (key, bytes) in copies {
+        open.assets.entry(key).or_insert(bytes);
+    }
 }
 
 #[tauri::command]
@@ -155,6 +194,9 @@ pub fn run() {
             import_file,
             import_text,
             create_id,
+            add_media_file,
+            add_media,
+            share_assets,
             get_deck,
             set_deck,
             new_deck,

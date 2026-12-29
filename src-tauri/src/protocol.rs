@@ -45,6 +45,12 @@ fn range(value: &str, length: usize) -> Option<(usize, usize)> {
     (start <= end).then_some((start, end))
 }
 
+/// Uforudsigelig, så et slide ikke kan gætte den og køre sine egne scripts i editoren.
+fn nonce() -> String {
+    use std::hash::{BuildHasher, RandomState};
+    format!("{:016x}{:016x}", RandomState::new().hash_one(0), RandomState::new().hash_one(1))
+}
+
 pub fn respond(state: &AppState, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     // Iframes er isolerede og har ingen origin, så skrifttyper og moduler kræver CORS.
     let base = || {
@@ -63,8 +69,13 @@ pub fn respond(state: &AppState, request: &Request<Vec<u8>>) -> Response<Vec<u8>
         let open = state.open.lock().unwrap();
         let Some(slide) = open.deck.slides.iter().find(|s| s.id == id) else { return not_found() };
         let Some(source) = open.deck.sources.get(&slide.source) else { return not_found() };
-        let still = request.uri().query().is_some_and(|q| q.contains("still"));
-        let body = html::document(source, slide, still).into_bytes();
+        let query = request.uri().query().unwrap_or_default();
+        let mode = match query {
+            q if q.contains("&edit") => html::Mode::Edit,
+            q if q.contains("&still") => html::Mode::Still,
+            _ => html::Mode::Live,
+        };
+        let body = html::document(source, slide, mode, &nonce()).into_bytes();
         return base().header(header::CONTENT_TYPE, mime(file)).body(body).unwrap();
     }
 

@@ -19,6 +19,12 @@ export function slideUrl(deck: Deck, slide: Slide, still = false) {
   return `${origin}s/${slide.source}/r/r/r/r/__slide-${slide.id}.html?v=${version}${still ? '&still' : ''}`
 }
 
+/** Lærredet indlæses kun én gang pr. slide. Ændringer sendes som beskeder. */
+export function editUrl(deck: Deck, slide: Slide) {
+  const version = hash(slide.before + deck.sources[slide.source].head)
+  return `${origin}s/${slide.source}/r/r/r/r/__slide-${slide.id}.html?v=${version}&edit`
+}
+
 export const formatTime = (ms: number) => {
   const total = Math.floor(ms / 1000)
   const two = (n: number) => String(n).padStart(2, '0')

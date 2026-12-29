@@ -14,7 +14,7 @@ pub const BASE: &str = "r/r/r/r/";
 
 /// Kun almindelige webfiler kopieres med. Ellers kunne fremmed HTML pege på
 /// private filer på computeren og læse dem fra et slide.
-const ASSET_TYPES: &[&str] = &[
+pub const ASSET_TYPES: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "ico", "css", "js", "mjs", "woff", "woff2", "ttf", "otf",
     "mp4", "webm", "mov", "m4v", "mp3", "wav", "ogg", "m4a",
 ];
@@ -183,7 +183,7 @@ pub fn import(html: &str, title: &str, mut new_id: impl FnMut() -> String) -> De
     deck
 }
 
-fn extension(path: &str) -> String {
+pub fn extension(path: &str) -> String {
     path.rsplit('/').next().unwrap_or("").rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default()
 }
 
@@ -332,33 +332,37 @@ animation-iteration-count:1!important;animation-fill-mode:both!important;transit
 
 const BRIDGE: &str = include_str!("bridge.js");
 
-fn with_active_class(html: &str) -> String {
-    let mut fragment = Html::parse_fragment(html);
-    let Some(id) = fragment.root_element().child_elements().next().map(|e| e.id()) else { return html.into() };
-    let old = fragment.tree.get(id).unwrap().value().as_element().and_then(|e| e.attr("class")).unwrap_or("").to_string();
-    // scraper kan ikke ændre attributter, så det gøres i teksten for det første tag.
-    let element = ElementRef::wrap(fragment.tree.get(id).unwrap()).unwrap();
-    let mut tag = format!("<{}", element.value().name());
-    for (name, value) in element.value().attrs().filter(|(name, _)| *name != "class") {
-        tag.push_str(&format!(" {name}=\"{}\"", value.replace('&', "&amp;").replace('"', "&quot;")));
-    }
-    tag.push_str(&format!(" class=\"{} active present visible current\">", old.replace('"', "&quot;")));
-    let result = format!("{tag}{}</{}>", element.inner_html(), element.value().name());
-    fragment.tree.get_mut(id).unwrap().detach();
-    result
+const REVEAL: &str = include_str!("reveal.js");
+const EDIT: &str = include_str!("edit.js");
+
+/// Midlertidige markeringer fra reveal.js. De gemmes aldrig.
+const REVEALED: &str = "<style>[data-sf-show]{opacity:1!important;visibility:visible!important}\
+[data-sf-block]{display:block!important}[contenteditable]{outline:none!important;cursor:text}</style>";
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mode {
+    /// Som publikum ser det.
+    Live,
+    /// Miniature.
+    Still,
+    /// Lærredet i editoren.
+    Edit,
 }
 
-pub fn document(source: &Source, slide: &Slide, still: bool) -> String {
-    let (extra, content, scripts) = if still {
-        (STILL.to_string(), with_active_class(&slide.html), "")
+pub fn document(source: &Source, slide: &Slide, mode: Mode, nonce: &str) -> String {
+    let (first, last, scripts) = if mode == Mode::Live {
+        (String::new(), format!("<script>{BRIDGE}</script>"), source.scripts.as_str())
     } else {
-        (format!("<script>{BRIDGE}</script>"), slide.html.clone(), source.scripts.as_str())
+        // Kun appens eget script må køre. Ellers ville slidens scripts ændre den HTML, der gemmes.
+        let policy = format!("<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'nonce-{nonce}'\">");
+        let run = if mode == Mode::Edit { EDIT } else { "addEventListener('load',()=>sfReveal(sfNodes().filter(n=>n.nodeType===1)))" };
+        (policy, format!("{STILL}{REVEALED}<script nonce=\"{nonce}\">{REVEAL}\n{run}</script>"), "")
     };
     let Source { html_attrs, body_attrs, head, .. } = source;
-    let Slide { before, after, .. } = slide;
+    let Slide { before, after, html, .. } = slide;
     format!(
-        "<!doctype html><html{html_attrs}><head><meta charset=\"utf-8\">{RESET}{head}{extra}</head>\
-<body{body_attrs}>{before}{content}{after}{scripts}</body></html>"
+        "<!doctype html><html{html_attrs}><head><meta charset=\"utf-8\">{first}{RESET}{head}{last}</head>\
+<body{body_attrs}>{before}<!--sf-start-->{html}<!--sf-end-->{after}{scripts}</body></html>"
     )
 }
 
@@ -444,8 +448,8 @@ mod tests {
     #[test]
     fn still_slides_have_no_shared_scripts() {
         let deck = run("<section class=a>x</section><script>go()</script>");
-        let still = document(deck.sources.values().next().unwrap(), &deck.slides[0], true);
+        let still = document(deck.sources.values().next().unwrap(), &deck.slides[0], Mode::Still, "abc");
         assert!(!still.contains("go()"));
-        assert!(still.contains("class=\"a active present visible current\""));
+        assert!(still.contains("script-src 'nonce-abc'"));
     }
 }

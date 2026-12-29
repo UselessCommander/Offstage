@@ -36,7 +36,8 @@ export function SlideFrame({ url, title, still, hidden }: Props) {
         src={url}
         title={title}
         // Aldrig allow-same-origin: så kunne et slide nå appen.
-        sandbox={still ? '' : 'allow-scripts'}
+        // I miniaturer kører kun appens eget lille script, styret af en CSP.
+        sandbox="allow-scripts"
         tabIndex={still ? -1 : undefined}
         style={{
           transform: `translate(-50%, -50%) scale(${scale})`,

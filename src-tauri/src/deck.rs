@@ -49,6 +49,9 @@ impl Default for Deck {
     }
 }
 
+/// Mappe til billeder, der er sat ind i editoren.
+pub const MEDIA: &str = "suffloer-media";
+
 /// Nøgle: "<source>/<sti>".
 pub type Assets = HashMap<String, Arc<Vec<u8>>>;
 
@@ -110,7 +113,11 @@ fn write_zip(path: &Path, deck: &Deck, assets: &Assets) -> Result<(), String> {
     add("manifest.json".into(), &serde_json::to_vec_pretty(&manifest).map_err(|e| text(&e))?)?;
     for (key, bytes) in assets {
         let source = key.split('/').next().unwrap_or_default();
-        if manifest.sources.contains_key(source) {
+        // Indsatte billeder, der er slettet igen, skal ikke fylde i filen.
+        let unused = key.split_once(&format!("/{MEDIA}/")).is_some_and(|(_, name)| {
+            !deck.slides.iter().any(|s| s.source == source && s.html.contains(name))
+        });
+        if manifest.sources.contains_key(source) && !unused {
             add(format!("assets/{key}"), bytes)?;
         }
     }
@@ -190,6 +197,19 @@ mod tests {
         save(&path, &deck, &assets).unwrap();
         save(&path, &deck, &assets).unwrap();
         assert_eq!(open(&path).unwrap(), (deck, assets));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn deleted_media_is_left_out() {
+        let (mut deck, mut assets) = sample();
+        deck.slides[0].html = format!("<img src=\"{MEDIA}/a.png\">");
+        assets.insert(format!("a1/r/r/r/r/{MEDIA}/a.png"), Arc::new(vec![1]));
+        assets.insert(format!("a1/r/r/r/r/{MEDIA}/b.png"), Arc::new(vec![2]));
+        let path = temp("medier.deck");
+        save(&path, &deck, &assets).unwrap();
+        let (_, saved) = open(&path).unwrap();
+        assert!(saved.keys().any(|k| k.ends_with("a.png")) && !saved.keys().any(|k| k.ends_with("b.png")));
         std::fs::remove_file(path).unwrap();
     }
 

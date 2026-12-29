@@ -3,10 +3,13 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open, save as saveDialog } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type Deck, type Slide, slideUrl } from './deck'
+import { Canvas, type CanvasApi, type CanvasKey, type CanvasState, type Clip } from './Canvas'
+import { type Deck, editUrl, type Slide, slideUrl } from './deck'
 import { Dialog } from './Dialog'
 import { Displays } from './Displays'
 import { example } from './example'
+import { insertable, mediaHtml, mediaTypes } from './insert'
+import { Panel } from './Panel'
 import { SlideFrame } from './SlideFrame'
 import { useDeck } from './useDeck'
 
@@ -34,10 +37,15 @@ const fileName = (path: string) => path.split(/[\\/]/).pop()!.replace(/\.deck$/i
 
 export function Editor() {
   const [message, setMessage] = useState('')
-  const { deck, ready, dirty, replace, change, undo, redo, canUndo, canRedo, sync, save } = useDeck(setMessage)
+  const { deck, ready, revision, dirty, replace, change, undo, redo, canUndo, canRedo, sync, save } = useDeck(setMessage)
   const [selected, setSelected] = useState('')
   const [path, setPath] = useState<string | null>(null)
-  const [showCode, setShowCode] = useState(false)
+  const [mode, setMode] = useState<'edit' | 'play' | 'html'>('edit')
+  const [canvasState, setCanvasState] = useState<CanvasState | null>(null)
+  const canvas = useRef<CanvasApi>(null)
+  const clip = useRef<Clip | null>(null)
+  /** Hvor der sidst blev klikket. Afgør, om Slet gælder slidet eller elementet. */
+  const area = useRef<'list' | 'canvas'>('list')
   const [modal, setModal] = useState<Modal | null>(null)
   const [pasted, setPasted] = useState('')
   const [starting, setStarting] = useState(false)
@@ -189,7 +197,36 @@ export function Editor() {
   }
 
   const edit = (part: Partial<Slide>, key: string) =>
-    change((d) => ({ ...d, slides: d.slides.map((s) => (s.id === slide?.id ? { ...s, ...part } : s)) }), key + slide?.id)
+    change((d) => ({ ...d, slides: d.slides.map((s) => (s.id === slide?.id ? { ...s, ...part } : s)) }), key && key + slide?.id)
+
+  const addMedia = (path: string) => canvas.current?.send('insert', { html: mediaHtml(path) })
+  const pickMedia = async () => {
+    const chosen = await open({ filters: [{ name: 'Billeder og video', extensions: mediaTypes }] })
+    return chosen && slide ? invoke<string>('add_media_file', { source: slide.source, path: chosen }) : null
+  }
+  const insertMedia = () => attempt(async () => {
+    const path = await pickMedia()
+    if (path) addMedia(path)
+  })
+  const replaceImage = () => attempt(async () => {
+    const path = await pickMedia()
+    if (path) canvas.current?.send('replaceImage', { src: path })
+  })
+  const dropFile = (name: string, bytes: ArrayBuffer) => attempt(async () => {
+    if (!slide) return
+    // Headers må kun være ASCII, og Rust bruger kun filtypen.
+    const headers = { 'x-source': slide.source, 'x-name': `fil.${name.split('.').pop()?.replace(/[^a-z0-9]/gi, '')}` }
+    addMedia(await invoke<string>('add_media', new Uint8Array(bytes), { headers }))
+  })
+  const paste = (html: string) => attempt(async () => {
+    const from = html.match(/data-suffloer="([\w-]+)"/)?.[1]
+    if (slide && from && from !== slide.source) await invoke('share_assets', { from, to: slide.source })
+    canvas.current?.send('insertClip', { html })
+  })
+  const insert = (name: keyof typeof insertable) => {
+    canvas.current?.focus()
+    canvas.current?.send('insert', insertable[name])
+  }
 
   const present = async (single = false) => {
     if (!slides.length || starting) return
@@ -206,9 +243,11 @@ export function Editor() {
 
   const onKey = useRef((_: KeyboardEvent) => {})
   onKey.current = (e) => {
+    const inCanvas = mode === 'edit' && area.current === 'canvas' && !!canvasState?.info
+    const run = (name: string) => canvas.current?.send('command', { name })
     if (modal) return
     const command = e.metaKey || e.ctrlKey
-    const typing = (e.target as HTMLElement).closest('input, textarea')
+    const typing = (e.target as HTMLElement | null)?.closest?.('input, textarea, select')
     const key = e.key.toLowerCase()
     if (command && key === 's') void (e.shiftKey ? saveAs() : saveNow())
     else if (command && key === 'o') openFile()
@@ -216,11 +255,15 @@ export function Editor() {
     else if (command && key === 'y') redo()
     else if (e.key === 'F5' || (command && e.key === 'Enter')) void present()
     else if (typing) return
+    else if (inCanvas && command && key === 'd') run('duplicate')
+    else if (inCanvas && command && key === 'g') run(e.shiftKey ? 'ungroup' : 'group')
+    else if (inCanvas && (e.key === 'Delete' || e.key === 'Backspace')) run('delete')
+    else if (inCanvas && !e.altKey && e.key.startsWith('Arrow')) run(e.key.slice(5).toLowerCase())
     else if (e.altKey && e.key === 'ArrowUp' && slide) move(slide.id, index - 1)
     else if (e.altKey && e.key === 'ArrowDown' && slide) move(slide.id, index + 2)
     else if (e.key === 'ArrowUp' && slides[index - 1]) setSelected(slides[index - 1].id)
     else if (e.key === 'ArrowDown' && slides[index + 1]) setSelected(slides[index + 1].id)
-    else if (e.key === 'Delete' || e.key === 'Backspace') remove()
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && area.current === 'list') remove()
     else return
     e.preventDefault()
   }
@@ -229,6 +272,11 @@ export function Editor() {
     addEventListener('keydown', listener)
     return () => removeEventListener('keydown', listener)
   }, [])
+
+  const canvasKey = (k: CanvasKey) =>
+    onKey.current(new KeyboardEvent('keydown', { key: k.key, metaKey: k.meta, ctrlKey: k.ctrl, shiftKey: k.shift, altKey: k.alt }))
+
+  useEffect(() => setCanvasState(null), [slide?.id, mode])
 
   useEffect(() => {
     document.querySelector('.thumb[aria-current=true]')?.scrollIntoView({ block: 'nearest' })
@@ -281,7 +329,7 @@ export function Editor() {
         </section>
       ) : (
         <div className="work">
-          <aside className="list">
+          <aside className="list" onPointerDown={() => { area.current = 'list' }}>
             <ol onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDropAt(null)}>
               {slides.map((s, i) => {
                 const still = ready.slides.find((r) => r.id === s.id)
@@ -326,26 +374,69 @@ export function Editor() {
             </div>
           </aside>
 
-          <section className="center">
+          <section className="center" onPointerDown={() => { area.current = 'canvas' }}>
             <div className="tools">
               <div className="tabs">
-                <button aria-pressed={!showCode} onClick={() => setShowCode(false)}>Slide</button>
-                <button aria-pressed={showCode} onClick={() => setShowCode(true)}>HTML</button>
+                <button aria-pressed={mode === 'edit'} onClick={() => setMode('edit')}>Redigér</button>
+                <button aria-pressed={mode === 'play'} onClick={() => setMode('play')}>Afspil</button>
+                <button aria-pressed={mode === 'html'} onClick={() => setMode('html')}>HTML</button>
               </div>
+              {mode === 'edit' && (
+                <div className="insert" role="group" aria-label="Indsæt">
+                  <button onClick={() => insert('heading')}>Overskrift</button>
+                  <button onClick={() => insert('body')}>Tekst</button>
+                  <button onClick={insertMedia}>Billede</button>
+                  <select aria-label="Indsæt form" value="" onChange={(e) => insert(e.target.value as keyof typeof insertable)}>
+                    <option value="" disabled>Form</option>
+                    <option value="rectangle">Rektangel</option>
+                    <option value="circle">Cirkel</option>
+                    <option value="triangle">Trekant</option>
+                    <option value="line">Linje</option>
+                    <option value="arrow">Pil</option>
+                  </select>
+                </div>
+              )}
               <span className="spacer" />
-              <button className="quiet" onClick={duplicate}>Dublér</button>
-              <button className="quiet" onClick={remove}>Slet</button>
+              <button className="quiet" onClick={duplicate}>Dublér slide</button>
+              <button className="quiet" onClick={remove}>Slet slide</button>
             </div>
-            {showCode ? (
+            {mode === 'html' ? (
               <textarea className="code" aria-label="HTML" spellCheck={false} value={slide.html} onChange={(e) => edit({ html: e.target.value }, 'html')} />
             ) : (
-              <div className="stage">{shown && <SlideFrame key={shown.id} url={slideUrl(ready, shown)} title="Valgt slide" />}</div>
+              <div className="stage">
+                {shown && mode === 'play' && <SlideFrame key={shown.id} url={slideUrl(ready, shown)} title="Valgt slide" />}
+                {shown && mode === 'edit' && (
+                  <Canvas
+                    key={slide.id}
+                    ref={canvas}
+                    url={editUrl(ready, shown)}
+                    html={slide.html}
+                    source={slide.source}
+                    revision={revision}
+                    clip={clip}
+                    onChange={(html, key) => edit({ html }, key && `canvas-${key}`)}
+                    onState={(state) => {
+                      if (state.info) area.current = 'canvas'
+                      setCanvasState(state)
+                    }}
+                    onKey={canvasKey}
+                    onFile={dropFile}
+                    onPaste={paste}
+                    onFailed={setMessage}
+                  />
+                )}
+              </div>
             )}
             <label className="notes">
               <span>Noter</span>
               <textarea value={slide.notes} placeholder="Kun du ser dem, når du præsenterer" onChange={(e) => edit({ notes: e.target.value }, 'notes')} />
             </label>
           </section>
+          {mode === 'edit' && canvasState && (
+            <div className="panel-area" onPointerDown={() => { area.current = 'canvas' }}>
+              <Panel state={canvasState} canvas={() => canvas.current} onReplaceImage={replaceImage} />
+            </div>
+          )}
         </div>
       )}
 

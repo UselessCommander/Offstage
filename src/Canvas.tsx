@@ -1,0 +1,122 @@
+import { type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
+
+export type Info = {
+  count: number
+  kind: 'text' | 'image' | 'video' | 'svg' | 'box' | 'mixed'
+  hasText: boolean
+  locked: boolean
+  grouped: boolean
+  x: number
+  y: number
+  w: number
+  h: number
+  angle: number
+  color: string
+  fill: string
+  gradient: boolean
+  font: string
+  size: number
+  weight: number
+  italic: boolean
+  underline: boolean
+  align: string
+  line: number
+  spacing: number
+  opacity: number
+  radius: number
+  border: number
+  borderColor: string
+  shadow: boolean
+  fit: string
+}
+export type Layer = { path: string; name: string; kind: Info['kind']; depth: number; locked: boolean; selected: boolean }
+export type CanvasState = {
+  info: Info | null
+  layers: Layer[]
+  palette: string[]
+  editing: boolean
+  background: { color: string; image: boolean } | null
+}
+export type CanvasKey = { key: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean }
+export type CanvasApi = {
+  send: (type: string, data?: Record<string, unknown>) => void
+  focus: () => void
+}
+export type Clip = { html: string; system: boolean }
+
+type Props = {
+  ref: Ref<CanvasApi>
+  url: string
+  html: string
+  source: string
+  revision: number
+  clip: { current: Clip | null }
+  onChange: (html: string, key: string) => void
+  onState: (state: CanvasState) => void
+  onKey: (key: CanvasKey) => void
+  onFile: (name: string, bytes: ArrayBuffer) => void
+  onPaste: (html: string) => void
+  onFailed: (message: string) => void
+}
+
+/** Slidet i redigeringstilstand. Selve redigeringen sker i iframen (edit.js), som ikke kan nå appen. */
+export function Canvas({ ref, url, html, source, revision, clip, ...on }: Props) {
+  const box = useRef<HTMLDivElement>(null)
+  const frame = useRef<HTMLIFrameElement>(null)
+  const [scale, setScale] = useState(0)
+  const [ready, setReady] = useState(false)
+  const latest = useRef({ html, on })
+  latest.current = { html, on }
+
+  const send = useCallback((type: string, data = {}) => {
+    frame.current?.contentWindow?.postMessage({ suffloer: 'canvas', type, ...data }, '*')
+  }, [])
+  const focus = useCallback(() => frame.current?.focus(), [])
+  useImperativeHandle(ref, () => ({ send, focus }), [send, focus])
+
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      setScale(Math.min(width / 1920, height / 1080))
+    })
+    observer.observe(box.current!)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    const receive = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow || e.data?.suffloer !== 'canvas') return
+      const { on } = latest.current
+      const m = e.data
+      if (m.type === 'ready') setReady(true)
+      else if (m.type === 'change') on.onChange(m.html, m.key)
+      else if (m.type === 'state') on.onState(m)
+      else if (m.type === 'key') on.onKey(m)
+      else if (m.type === 'file') on.onFile(m.name, m.bytes)
+      else if (m.type === 'clip') clip.current = { html: m.html, system: m.system }
+      else if (m.type === 'paste') on.onPaste(m.html)
+      else if (m.type === 'failed') on.onFailed(m.message)
+    }
+    addEventListener('message', receive)
+    return () => removeEventListener('message', receive)
+  }, [clip])
+
+  useEffect(() => {
+    if (ready) send('load', { html: latest.current.html, source, clip: clip.current })
+  }, [ready, revision, source, send, clip])
+  useEffect(() => {
+    if (ready) send('scale', { scale })
+  }, [ready, scale, send])
+
+  return (
+    <div className="frame" ref={box}>
+      <iframe
+        ref={frame}
+        src={url}
+        title="Lærred"
+        sandbox="allow-scripts"
+        style={{ transform: `translate(-50%, -50%) scale(${scale})` }}
+      />
+    </div>
+  )
+}

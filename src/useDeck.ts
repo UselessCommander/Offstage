@@ -13,6 +13,8 @@ export function useDeck(onError: (message: string) => void) {
   const [past, setPast] = useState<Deck[]>([])
   const [future, setFuture] = useState<Deck[]>([])
   const current = useRef<Deck | null>(null)
+  /** Tæller op, når indholdet ændres udefra, og lærredet skal følge med. */
+  const [revision, setRevision] = useState(0)
   const lastEdit = useRef({ key: '', at: 0 })
   const sending = useRef<Promise<unknown>>(Promise.resolve())
 
@@ -49,6 +51,7 @@ export function useDeck(onError: (message: string) => void) {
     setPast(past.slice(0, -1))
     setFuture([deck, ...future])
     show(target)
+    setRevision((r) => r + 1)
   }
   const redo = () => {
     const target = future[0]
@@ -57,6 +60,7 @@ export function useDeck(onError: (message: string) => void) {
     setFuture(future.slice(1))
     setPast([...past, deck])
     show(target)
+    setRevision((r) => r + 1)
   }
 
   /** Sender det nyeste til Rust, ét kald ad gangen og i rækkefølge. */
@@ -85,5 +89,5 @@ export function useDeck(onError: (message: string) => void) {
     setSaved(written)
   }, [sync])
 
-  return { deck, ready, dirty: deck !== saved, replace, change, undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, sync, save }
+  return { deck, ready, revision, dirty: deck !== saved, replace, change, undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, sync, save }
 }

@@ -1,0 +1,1092 @@
+(() => {
+  const W = 1920
+  const H = 1080
+  const TEXT_TAGS = 'H1 H2 H3 H4 H5 H6 P LI BLOCKQUOTE FIGCAPTION TD TH BUTTON LABEL A SPAN'.split(' ')
+  const TEXT_STYLES = ['color', 'font-family', 'font-weight', 'font-style', 'text-decoration-line', 'line-height', 'letter-spacing']
+  const TEMPORARY = ['data-sf-show', 'data-sf-cls', 'data-sf-block', 'contenteditable', 'spellcheck']
+
+  let selected = []
+  let editing = null
+  let range = null
+  let scale = 1
+  let lastHtml = ''
+  let source = ''
+  let clip = null
+
+  const send = (type, data = {}) => parent.postMessage({ suffloer: 'canvas', type, ...data }, '*')
+  const css = (el) => getComputedStyle(el)
+  const px = (value) => parseFloat(value) || 0
+  const round = (n) => Math.round(n * 10) / 10
+
+  // ---------- Indhold ----------
+
+  const roots = () => sfNodes().filter((n) => n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK)$/.test(n.tagName))
+  const slideRoot = () => {
+    const all = roots()
+    return all.length === 1 && !isText(all[0]) && !isMedia(all[0]) ? all[0] : null
+  }
+  const inside = (el) => roots().some((r) => r.contains(el))
+  const isMedia = (el) => /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName)
+  const hasText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim())
+  const isText = (el) => el instanceof HTMLElement && !isMedia(el) && (hasText(el) || (TEXT_TAGS.includes(el.tagName) && !el.children.length))
+  const isLocked = (el) => el.hasAttribute('data-locked')
+  const kind = (el) => (el.tagName === 'svg' ? 'svg' : /^(IMG|PICTURE)$/.test(el.tagName) ? 'image' : el.tagName === 'VIDEO' ? 'video' : isText(el) ? 'text' : 'box')
+
+  function html() {
+    const box = document.createElement('div')
+    for (const node of sfNodes()) box.append(node.cloneNode(true))
+    for (const el of box.querySelectorAll(TEMPORARY.map((a) => `[${a}]`).join())) {
+      const added = el.getAttribute('data-sf-cls')
+      if (added) el.classList.remove(...added.split(' '))
+      if (added && !el.classList.length) el.removeAttribute('class')
+      TEMPORARY.forEach((a) => el.removeAttribute(a))
+    }
+    return box.innerHTML.trim()
+  }
+
+  function load(text) {
+    if (text === lastHtml) return
+    const paths = selected.map(pathOf)
+    editing = null
+    const old = sfNodes()
+    const template = document.createElement('template')
+    template.innerHTML = text
+    const end = [...commentNodes()].find((n) => n.data === 'sf-end')
+    old.forEach((n) => n.remove())
+    end.before(document.importNode(template.content, true))
+    sfReveal(roots())
+    lastHtml = text
+    selected = paths.map(byPath).filter(Boolean)
+    refresh()
+  }
+  function* commentNodes() {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_COMMENT)
+    while (walker.nextNode()) yield walker.currentNode
+  }
+
+  function changed(key = '') {
+    const next = html()
+    if (next !== lastHtml) {
+      lastHtml = next
+      send('change', { html: next, key })
+    }
+    refresh()
+  }
+
+  function pathOf(el) {
+    const path = []
+    const top = roots()
+    while (el && !top.includes(el)) {
+      path.unshift([...el.parentElement.children].indexOf(el))
+      el = el.parentElement
+    }
+    return [top.indexOf(el), ...path].join('.')
+  }
+  function byPath(path) {
+    const [first, ...rest] = path.split('.').map(Number)
+    return rest.reduce((el, i) => el?.children[i], roots()[first]) ?? null
+  }
+
+  // ---------- Geometri. Alt er i slidens egne 1920 × 1080 ----------
+
+  function ownAngle(el) {
+    const style = css(el)
+    let angle = style.rotate && style.rotate !== 'none' ? px(style.rotate) : 0
+    const m = style.transform.match(/^matrix\((.+)\)$/)
+    if (m) {
+      const [a, b] = m[1].split(',').map(Number)
+      angle += (Math.atan2(b, a) * 180) / Math.PI
+    }
+    return angle
+  }
+  const outerAngle = (el) => {
+    let sum = 0
+    for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) sum += ownAngle(p)
+    return sum
+  }
+  function turn(x, y, degrees) {
+    const r = (degrees * Math.PI) / 180
+    return [x * Math.cos(r) - y * Math.sin(r), x * Math.sin(r) + y * Math.cos(r)]
+  }
+  function box(el) {
+    const r = el.getBoundingClientRect()
+    const isHtml = el instanceof HTMLElement
+    const inline = isHtml && css(el).display === 'inline'
+    const w = isHtml && !inline ? el.offsetWidth : inline ? r.width : px(css(el).width) || r.width
+    const h = isHtml && !inline ? el.offsetHeight : inline ? r.height : px(css(el).height) || r.height
+    return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, w, h, angle: ownAngle(el) + outerAngle(el) }
+  }
+  function union(elements) {
+    const rects = elements.map((el) => el.getBoundingClientRect())
+    const left = Math.min(...rects.map((r) => r.left))
+    const top = Math.min(...rects.map((r) => r.top))
+    const right = Math.max(...rects.map((r) => r.right))
+    const bottom = Math.max(...rects.map((r) => r.bottom))
+    return { left, top, right, bottom, width: right - left, height: bottom - top }
+  }
+
+  /** Flytter midten til et punkt ved at måle og rette, så det virker i ethvert layout. */
+  function centerAt(el, cx, cy) {
+    for (let i = 0; i < 2; i++) {
+      const now = box(el)
+      const [dx, dy] = turn(cx - now.cx, cy - now.cy, -outerAngle(el))
+      if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) return
+      el.style.left = `${round(px(css(el).left) + dx)}px`
+      el.style.top = `${round(px(css(el).top) + dy)}px`
+    }
+  }
+
+  /** Løsner elementet uden at flytte det. I et layout beholder det sin plads, så resten ikke hopper. */
+  function free(el) {
+    const before = box(el)
+    const { position } = css(el)
+    if (position === 'absolute' || position === 'fixed') {
+      if (!el.style.width) setWidth(el, before.w)
+      if (!el.style.height && !isText(el)) setHeight(el, before.h)
+    } else if (position !== 'relative') {
+      el.style.position = 'relative'
+    }
+    const now = css(el)
+    const [left, top] = [px(now.left), px(now.top)]
+    Object.assign(el.style, { left: `${left}px`, top: `${top}px`, right: 'auto', bottom: 'auto' })
+    centerAt(el, before.cx, before.cy)
+    return before
+  }
+  function setWidth(el, w) {
+    el.style.boxSizing = 'border-box'
+    if (css(el).display === 'inline') el.style.display = 'inline-block'
+    el.style.maxWidth = 'none'
+    el.style.width = `${round(w)}px`
+  }
+  function setHeight(el, h) {
+    el.style.boxSizing = 'border-box'
+    if (css(el).display === 'inline') el.style.display = 'inline-block'
+    el.style.maxHeight = 'none'
+    el.style.height = `${round(h)}px`
+  }
+
+  /** Forbereder en størrelsesændring. Naboerne holdes i ro ved at udligne forskellen med margin. */
+  function sizer(el) {
+    const start = free(el)
+    const style = css(el)
+    const flow = style.position === 'relative'
+    const margins = [px(style.marginRight), px(style.marginBottom)]
+    const text = isText(el)
+    const fonts = text ? [el, ...el.querySelectorAll('*')].map((e) => [e, px(css(e).fontSize), px(css(e).lineHeight)]) : []
+    if (flow) el.style.flexShrink = '0'
+    /** sx/sy: hvilken side der trækkes i. Modsatte side bliver stående. */
+    return (w, h, sx, sy, fontScale = 1) => {
+      if (fontScale !== 1) {
+        for (const [e, size, line] of fonts) {
+          if (e === el || size !== px(css(e.parentElement).fontSize) / fontScale) e.style.fontSize = `${round(size * fontScale)}px`
+          if (e === el && line) e.style.lineHeight = String(Math.round((line / size) * 1000) / 1000)
+        }
+      }
+      if (w !== null) setWidth(el, Math.max(4, w))
+      if (h !== null) setHeight(el, Math.max(2, h))
+      const now = box(el)
+      if (flow) {
+        el.style.marginRight = `${round(margins[0] + start.w - now.w)}px`
+        el.style.marginBottom = `${round(margins[1] + start.h - now.h)}px`
+      }
+      const down = sy || (text ? 1 : 0)
+      const [dx, dy] = turn(((now.w - start.w) * sx) / 2, ((now.h - start.h) * down) / 2, start.angle)
+      centerAt(el, start.cx + dx, start.cy + dy)
+    }
+  }
+
+  const topmost = (list) => list.filter((el) => !list.some((other) => other !== el && other.contains(el)))
+  const movable = () => topmost(selected).filter((el) => !isLocked(el))
+
+  // ---------- Overlæg i shadow DOM, så slidens CSS ikke rammer det ----------
+
+  const host = document.createElement('div')
+  host.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647'
+  const shadow = host.attachShadow({ mode: 'closed' })
+  shadow.innerHTML = `<style>
+    div{position:absolute;box-sizing:border-box}
+    .box{border:calc(2px/var(--s)) solid #1a8f6d}
+    .box.locked{border-style:dashed;border-color:#8a8f8c}
+    .hover{border:calc(1.5px/var(--s)) solid #1a8f6d99}
+    .marquee{border:calc(1px/var(--s)) solid #1a8f6d;background:#1a8f6d22}
+    .guide{background:#e0357a}
+    .handle{pointer-events:auto;touch-action:none;width:calc(11px/var(--s));height:calc(11px/var(--s));margin:calc(-5.5px/var(--s));background:#fff;border:calc(1.5px/var(--s)) solid #1a8f6d;border-radius:calc(2px/var(--s))}
+    .handle::after{content:'';position:absolute;inset:calc(-6px/var(--s))}
+    .rotate{border-radius:50%;cursor:grab}
+  </style><div class="layer"></div>`
+  const layer = shadow.querySelector('.layer')
+  const ref = document.createElement('div')
+  ref.style.cssText = 'position:absolute;visibility:hidden'
+  shadow.append(ref)
+  let hover = null
+  let guides = []
+  let marquee = null
+
+  const shape = (name, left, top, width, height, angle = 0) => {
+    const div = document.createElement('div')
+    div.className = name
+    div.style.cssText = `left:${left}px;top:${top}px;width:${width}px;height:${height}px;transform:rotate(${angle}deg)`
+    layer.append(div)
+    return div
+  }
+
+  function draw() {
+    host.style.setProperty('--s', String(scale))
+    layer.textContent = ''
+    if (hover?.isConnected && !selected.includes(hover) && !gesture) {
+      const b = box(hover)
+      shape('hover', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle)
+    }
+    for (const el of selected) {
+      const b = box(el)
+      const frame = shape(isLocked(el) ? 'box locked' : 'box', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle)
+      if (selected.length === 1 && !isLocked(el) && !editing) addHandles(frame, el, b)
+    }
+    if (selected.length > 1 && movable().length === selected.length) {
+      const u = union(selected)
+      const frame = shape('box', u.left, u.top, u.width, u.height)
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) handle(frame, sx, sy, 0, (e) => startScaleAll(e, u, sx, sy))
+    }
+    for (const g of guides) shape('guide', ...(g.x !== undefined ? [g.x, 0, 1 / scale, H] : [0, g.y, W, 1 / scale]))
+    if (marquee) shape('marquee', marquee.left, marquee.top, marquee.right - marquee.left, marquee.bottom - marquee.top)
+  }
+
+  function handle(frame, sx, sy, angle, start) {
+    const div = document.createElement('div')
+    div.className = 'handle'
+    div.style.left = `${(sx + 1) * 50}%`
+    div.style.top = `${(sy + 1) * 50}%`
+    const direction = (Math.atan2(sy, sx) * 180) / Math.PI + angle
+    div.style.cursor = ['ew', 'nwse', 'ns', 'nesw'][((Math.round(direction / 45) % 4) + 4) % 4] + '-resize'
+    div.addEventListener('pointerdown', start)
+    frame.append(div)
+    return div
+  }
+  function addHandles(frame, el, b) {
+    const sides = isText(el) ? [[1, 0], [-1, 0]] : [[1, 0], [-1, 0], [0, 1], [0, -1]]
+    const roomy = Math.min(b.w, b.h) * scale > 34
+    const wide = b.w * scale > 34
+    const flat = b.h < 14
+    for (const [sx, sy] of flat ? [] : [[-1, -1], [1, -1], [1, 1], [-1, 1]]) handle(frame, sx, sy, b.angle, (e) => startResize(e, el, sx, sy))
+    for (const [sx, sy] of sides) if (roomy || flat ? sx || !flat : sx ? b.h * scale > 34 : wide) handle(frame, sx, sy, b.angle, (e) => startResize(e, el, sx, sy))
+    const knob = handle(frame, 0, -1, b.angle, (e) => startRotate(e, el))
+    knob.classList.add('rotate')
+    knob.style.cursor = 'grab'
+    // Lægges under elementet, når der ikke er plads over det.
+    if (b.cy - b.h / 2 < 40 / scale) knob.style.top = `calc(100% + ${24 / scale}px)`
+    else knob.style.top = `${-24 / scale}px`
+  }
+
+  // ---------- Vælg ----------
+
+  /** Store tomme flader er baggrund. Ellers ville hvert klik ramme den yderste div. */
+  function isBackdrop(el) {
+    if (isMedia(el) || hasText(el)) return false
+    const r = el.getBoundingClientRect()
+    return r.width >= W * 0.95 && r.height >= H * 0.95
+  }
+  /** En boks, der kun styrer layout og ikke kan ses. Den kan stadig vælges under Lag eller med Esc. */
+  function isInvisible(el) {
+    if (isMedia(el) || isText(el)) return false
+    const s = css(el)
+    const sides = ['Top', 'Right', 'Bottom', 'Left']
+    return hex(s.backgroundColor) === '' && s.backgroundImage === 'none' && s.boxShadow === 'none' && !sides.some((side) => px(s[`border${side}Width`]))
+      && !['::before', '::after'].some((p) => !['none', 'normal'].includes(getComputedStyle(el, p).content))
+  }
+  function pick(target) {
+    let el = target instanceof Element ? target : target?.parentElement
+    if (!el || !inside(el)) return null
+    el = el.closest('svg')?.parentElement?.closest('svg') ?? el.closest('svg') ?? el.closest('picture') ?? el
+    while (el.parentElement && !isMedia(el) && css(el).display.startsWith('inline') && isText(el.parentElement) && inside(el.parentElement)) el = el.parentElement
+    if (el === slideRoot() || isBackdrop(el) || isInvisible(el) || el.closest('[data-locked]')) return null
+    return el
+  }
+  function withGroup(el) {
+    const id = el.getAttribute('data-group')
+    return id ? [...document.querySelectorAll(`[data-group="${CSS.escape(id)}"]`)].filter(inside) : [el]
+  }
+  function select(list) {
+    if (editing && !list.includes(editing)) stopEditing()
+    selected = [...new Set(list)]
+    refresh()
+  }
+
+  // ---------- Træk ----------
+
+  let gesture = null
+  function begin(e, move, end) {
+    e.preventDefault()
+    e.stopPropagation()
+    window.focus()
+    const start = { x: e.clientX, y: e.clientY }
+    gesture = {
+      id: e.pointerId,
+      move: (ev) => move(ev.clientX - start.x, ev.clientY - start.y, ev),
+      end,
+    }
+    document.documentElement.setPointerCapture?.(e.pointerId)
+  }
+  addEventListener('pointermove', (e) => {
+    if (gesture) {
+      if (e.pointerId === gesture.id) gesture.move(e)
+      draw()
+      return
+    }
+    const next = editing ? null : pick(e.target)
+    if (next !== hover) {
+      hover = next
+      draw()
+    }
+  }, true)
+  function finishGesture(e) {
+    if (!gesture || e.pointerId !== gesture.id) return
+    const { end } = gesture
+    gesture = null
+    guides = []
+    marquee = null
+    end?.(e)
+    draw()
+  }
+  addEventListener('pointerup', finishGesture, true)
+  addEventListener('pointercancel', finishGesture, true)
+  document.documentElement.addEventListener('pointerleave', () => {
+    if (!gesture) { hover = null; draw() }
+  })
+
+  function snapLines(exclude) {
+    const xs = [0, W / 2, W]
+    const ys = [0, H / 2, H]
+    const visit = (el, depth) => {
+      if (exclude.includes(el) || el instanceof SVGElement && el.tagName !== 'svg') return
+      const r = el.getBoundingClientRect()
+      if (r.width && r.height && !isBackdrop(el)) {
+        xs.push(r.left, r.left + r.width / 2, r.right)
+        ys.push(r.top, r.top + r.height / 2, r.bottom)
+      }
+      if (depth < 6 && !isText(el) && !isMedia(el) && xs.length < 900) [...el.children].forEach((c) => visit(c, depth + 1))
+    }
+    roots().forEach((r) => visit(r, 0))
+    return { xs, ys }
+  }
+  /** Mindste ryk, der får et af punkterne til at ramme en linje. */
+  function nearest(points, lines) {
+    let best = null
+    for (const p of points) for (const line of lines) {
+      const d = line - p
+      if (Math.abs(d) <= 6 / scale && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, line }
+    }
+    return best
+  }
+
+  function startMove(e, onClick) {
+    let started = null
+    begin(e, (dx, dy, ev) => {
+      if (!started) {
+        if (Math.hypot(dx, dy) * scale < 4) return
+        if (ev.altKey) duplicate(0, false)
+        const list = movable()
+        started = { list: list.map((el) => [el, free(el)]), lines: snapLines(list), from: list.length ? union(list) : null }
+      }
+      if (!started.from) return
+      if (ev.shiftKey) Math.abs(dx) > Math.abs(dy) ? (dy = 0) : (dx = 0)
+      guides = []
+      if (!ev.metaKey && !ev.ctrlKey) {
+        const f = started.from
+        const x = nearest([f.left + dx, (f.left + f.right) / 2 + dx, f.right + dx], started.lines.xs)
+        const y = nearest([f.top + dy, (f.top + f.bottom) / 2 + dy, f.bottom + dy], started.lines.ys)
+        if (x) { dx += x.d; guides.push({ x: x.line }) }
+        if (y) { dy += y.d; guides.push({ y: y.line }) }
+      }
+      for (const [el, from] of started.list) centerAt(el, from.cx + dx, from.cy + dy)
+    }, () => (started ? changed() : onClick?.()))
+  }
+
+  function startMarquee(e, add) {
+    const before = add ? selected : []
+    const [x, y] = [e.clientX, e.clientY]
+    begin(e, (dx, dy) => {
+      marquee = { left: Math.min(x, x + dx), top: Math.min(y, y + dy), right: Math.max(x, x + dx), bottom: Math.max(y, y + dy) }
+      const found = []
+      const visit = (el) => {
+        if (isLocked(el) || el instanceof SVGElement && el.tagName !== 'svg') return
+        const r = el.getBoundingClientRect()
+        const whole = r.width && r.height && r.left >= marquee.left && r.right <= marquee.right && r.top >= marquee.top && r.bottom <= marquee.bottom
+        if (whole && el !== slideRoot() && !isBackdrop(el)) found.push(...withGroup(el))
+        else if (!isText(el) && !isMedia(el)) [...el.children].forEach(visit)
+      }
+      roots().forEach(visit)
+      selected = [...new Set([...before, ...found])]
+    }, () => refresh())
+  }
+
+  function startResize(e, el, sx, sy) {
+    let resize = null
+    let from = null
+    let lines = null
+    const corner = sx && sy
+    const text = isText(el)
+    begin(e, (dx, dy, ev) => {
+      if (!resize) {
+        resize = sizer(el)
+        from = box(el)
+        lines = snapLines([el])
+        if (/^(IMG|VIDEO)$/.test(el.tagName) && !corner && css(el).objectFit === 'fill') el.style.objectFit = 'cover'
+      }
+      guides = []
+      if (!ev.metaKey && !ev.ctrlKey && Math.abs(from.angle % 360) < 0.1) {
+        if (sx) {
+          const x = nearest([from.cx + (sx * from.w) / 2 + dx], lines.xs)
+          if (x) { dx += x.d; guides.push({ x: x.line }) }
+        }
+        if (sy) {
+          const y = nearest([from.cy + (sy * from.h) / 2 + dy], lines.ys)
+          if (y) { dy += y.d; guides.push({ y: y.line }) }
+        }
+      }
+      const [lx, ly] = turn(dx, dy, -from.angle)
+      let w = Math.max(8, from.w + sx * lx)
+      let h = Math.max(4, from.h + sy * ly)
+      const keepRatio = corner && (text || (isMedia(el) ? !ev.shiftKey : ev.shiftKey))
+      if (keepRatio) {
+        const s = Math.max(w / from.w, h / from.h, 0.05)
+        w = from.w * s
+        h = from.h * s
+      }
+      if (text) resize(w, null, sx, sy, corner ? w / from.w : 1)
+      else resize(sx || keepRatio ? w : null, sy || keepRatio ? h : null, sx, sy)
+    }, () => changed())
+  }
+
+  function startScaleAll(e, from, sx, sy) {
+    let items = null
+    const anchor = { x: sx > 0 ? from.left : from.right, y: sy > 0 ? from.top : from.bottom }
+    begin(e, (dx, dy) => {
+      items ??= movable().map((el) => [el, sizer(el), box(el)])
+      const s = Math.max(0.05, (from.width + sx * dx) / from.width, (from.height + sy * dy) / from.height)
+      for (const [el, resize, b] of items) {
+        resize(b.w * s, isText(el) ? null : b.h * s, 0, 0, isText(el) ? s : 1)
+        centerAt(el, anchor.x + (b.cx - anchor.x) * s, anchor.y + (b.cy - anchor.y) * s)
+      }
+    }, () => changed())
+  }
+
+  function setAngle(el, total) {
+    const style = css(el)
+    const current = style.rotate && style.rotate !== 'none' ? px(style.rotate) : 0
+    const wanted = current + total - (ownAngle(el) + outerAngle(el))
+    const value = Math.round((((wanted % 360) + 540) % 360 - 180) * 10) / 10
+    el.style.rotate = value ? `${value}deg` : 'none'
+  }
+  function startRotate(e, el) {
+    const b = free(el)
+    const first = Math.atan2(e.clientY - b.cy, e.clientX - b.cx)
+    begin(e, (_dx, _dy, ev) => {
+      let angle = b.angle + ((Math.atan2(ev.clientY - b.cy, ev.clientX - b.cx) - first) * 180) / Math.PI
+      const step = ev.shiftKey ? 15 : 45
+      const near = Math.round(angle / step) * step
+      if (ev.shiftKey || Math.abs(angle - near) < 3) angle = near
+      setAngle(el, angle)
+      centerAt(el, b.cx, b.cy)
+    }, () => changed())
+  }
+
+  addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return
+    if (e.target === host) return // håndtagene klarer sig selv
+    if (editing?.contains(e.target)) return
+    const el = pick(e.target)
+    if (editing) stopEditing()
+    if (!el) {
+      if (!e.shiftKey) select([])
+      startMarquee(e, e.shiftKey)
+      return
+    }
+    const group = withGroup(el)
+    if (e.shiftKey) {
+      const on = group.every((g) => selected.includes(g))
+      select(on ? selected.filter((s) => !group.includes(s)) : [...selected, ...group])
+      return startMove(e)
+    }
+    // Ligger klikket i noget, der allerede er valgt, trækkes det hele. Et rent klik vælger det inderste.
+    if (selected.some((s) => s.contains(el))) return startMove(e, () => select(selected.includes(el) && group.length > 1 ? selected : group))
+    select(group)
+    startMove(e)
+  }, true)
+
+  addEventListener('dblclick', (e) => {
+    if (editing) return
+    const el = pick(document.elementFromPoint(e.clientX, e.clientY)) // e.target er ændret af pointer capture
+    if (!el) return
+    e.preventDefault()
+    select([el])
+    if (isText(el)) startEditing(el, e)
+  }, true)
+  addEventListener('click', (e) => e.preventDefault(), true)
+  addEventListener('submit', (e) => e.preventDefault(), true)
+  addEventListener('dragstart', (e) => e.preventDefault(), true)
+
+  // ---------- Skriv ----------
+
+  function startEditing(el, at) {
+    if (isLocked(el)) return
+    editing = el
+    el.setAttribute('contenteditable', 'true')
+    el.setAttribute('spellcheck', 'false')
+    el.focus({ preventScroll: true })
+    const selection = getSelection()
+    if (at && document.caretRangeFromPoint) {
+      const caret = document.caretRangeFromPoint(at.clientX, at.clientY)
+      if (caret && el.contains(caret.startContainer)) {
+        selection.removeAllRanges()
+        selection.addRange(caret)
+      }
+    } else {
+      selection.selectAllChildren(el)
+    }
+    refresh()
+  }
+  function stopEditing() {
+    const el = editing
+    if (!el) return
+    editing = null
+    range = null
+    el.removeAttribute('contenteditable')
+    el.removeAttribute('spellcheck')
+    getSelection().removeAllRanges()
+    el.blur()
+    changed('text')
+  }
+  addEventListener('input', () => editing && changed('text'), true)
+  document.addEventListener('selectionchange', () => {
+    const selection = getSelection()
+    if (!editing || !selection.rangeCount) return
+    const next = selection.getRangeAt(0)
+    if (editing.contains(next.commonAncestorContainer)) range = next.collapsed ? null : next.cloneRange()
+  })
+
+  // ---------- Udseende ----------
+
+  /** Bruger kun !important, når slidens egen CSS ellers ville vinde. */
+  function setStyle(el, name, value) {
+    el.style.setProperty(name, value)
+    const normal = css(el).getPropertyValue(name)
+    el.style.setProperty(name, value, 'important')
+    if (css(el).getPropertyValue(name) === normal) el.style.setProperty(name, value)
+    if (name === 'opacity') el.removeAttribute('data-sf-show')
+    if (name === 'color' && css(el).webkitTextFillColor !== css(el).color) el.style.webkitTextFillColor = value
+  }
+  function applyStyles(styles, key) {
+    const entries = Object.entries(styles)
+    const forText = entries.every(([name]) => TEXT_STYLES.includes(name) || name === 'font-size')
+    if (editing && range && forText) {
+      const span = document.createElement('span')
+      const current = range
+      // Er præcis det samme stykke allerede pakket ind, genbruges det.
+      const only = current.startContainer === current.endContainer && current.startContainer.nodeType === 1 && current.endOffset - current.startOffset === 1
+        ? current.startContainer.childNodes[current.startOffset] : null
+      const target = only?.nodeName === 'SPAN' ? only : span
+      if (target === span) {
+        span.append(current.extractContents())
+        current.insertNode(span)
+      }
+      for (const [name, value] of entries) {
+        target.querySelectorAll('[style]').forEach((e) => e.style.removeProperty(name))
+        setStyle(target, name, value)
+      }
+      const next = document.createRange()
+      next.selectNode(target)
+      getSelection().removeAllRanges()
+      getSelection().addRange(next)
+      range = next.cloneRange()
+      return changed(key)
+    }
+    for (const el of selected.filter((s) => !isLocked(s))) {
+      for (const [name, value] of entries) {
+        setStyle(el, name, value)
+        if (TEXT_STYLES.includes(name) && !isMedia(el)) {
+          for (const child of el.querySelectorAll('*')) {
+            if (isText(el) ? child.style.getPropertyValue(name) : hasText(child) && !child.closest('svg')) setStyle(child, name, value)
+          }
+        }
+      }
+    }
+    changed(key)
+  }
+
+  function backgroundTarget() {
+    const root = slideRoot()
+    if (!root) return null
+    const layers = [...root.querySelectorAll('*')].filter((el) => el instanceof HTMLElement && isBackdrop(el) && (css(el).backgroundColor !== 'rgba(0, 0, 0, 0)' || css(el).backgroundImage !== 'none'))
+    return layers.at(-1) ?? root
+  }
+
+  // ---------- Kommandoer ----------
+
+  function append(el) {
+    const parentEl = slideRoot()
+    if (parentEl) {
+      if (css(parentEl).position === 'static') parentEl.style.position = 'relative'
+      parentEl.append(el)
+    } else {
+      ;[...commentNodes()].find((n) => n.data === 'sf-end').before(el)
+    }
+  }
+  const topZ = () => Math.max(0, ...roots().flatMap((r) => [...r.querySelectorAll('*')]).map((el) => Number(css(el).zIndex) || 0))
+
+  function detach(el, b) {
+    Object.assign(el.style, { position: 'absolute', margin: '0', right: 'auto', bottom: 'auto', left: '0px', top: '0px' })
+    setWidth(el, b.w)
+    if (!isText(el)) setHeight(el, b.h)
+    centerAt(el, b.cx, b.cy)
+  }
+  function duplicate(offset = 30, save = true) {
+    const groups = {}
+    const copies = topmost(selected).map((el) => {
+      const b = box(el)
+      const copy = el.cloneNode(true)
+      TEMPORARY.filter((a) => a !== 'data-sf-show').forEach((a) => copy.removeAttribute(a))
+      const group = copy.getAttribute('data-group')
+      if (group) copy.setAttribute('data-group', (groups[group] ??= newId()))
+      el.parentElement.append(copy)
+      detach(copy, { ...b, cx: b.cx + offset, cy: b.cy + offset })
+      return copy
+    })
+    select(copies)
+    if (save) changed()
+  }
+  const newId = () => Math.random().toString(36).slice(2, 9)
+
+  /** Kopien får sit udseende med, så den ser ens ud på et slide med anden CSS. */
+  const BAKED = `display flex-direction flex-wrap align-items justify-content gap grid-template-columns grid-template-rows color
+    font-family font-size font-weight font-style line-height letter-spacing text-align text-transform text-decoration-line white-space
+    background-color background-image background-size background-position background-repeat background-clip -webkit-text-fill-color
+    border-top border-right border-bottom border-left border-radius box-shadow padding-top padding-right padding-bottom padding-left
+    margin-top margin-right margin-bottom margin-left opacity object-fit clip-path filter list-style-type fill stroke stroke-width`.split(/\s+/)
+  function bake(el) {
+    const copy = el.cloneNode(true)
+    const originals = [el, ...el.querySelectorAll('*')]
+    ;[copy, ...copy.querySelectorAll('*')].forEach((target, i) => {
+      const original = originals[i]
+      const plain = original.namespaceURI === 'http://www.w3.org/2000/svg' ? document.createElementNS(original.namespaceURI, original.tagName) : document.createElement(original.tagName)
+      ref.append(plain)
+      const [is, normal] = [css(original), css(plain)]
+      const styles = BAKED.map((name) => [name, is.getPropertyValue(name)]).filter(([name, value]) => value !== normal.getPropertyValue(name))
+      const inherited = i > 0 ? css(original.parentElement) : null
+      plain.remove()
+      for (const [name, value] of styles) {
+        const inherits = /^(color|font|line-height|letter|text-(align|transform)|white|-webkit-text|list|fill|stroke)/.test(name)
+        if (!(inherits && inherited?.getPropertyValue(name) === value)) target.style.setProperty(name, value)
+      }
+      TEMPORARY.forEach((a) => target.removeAttribute(a))
+      target.removeAttribute('class')
+      target.removeAttribute('id')
+    })
+    const b = box(el)
+    copy.setAttribute('data-sf-box', [b.cx, b.cy, b.w, b.h].map(round).join(' '))
+    return copy.outerHTML
+  }
+  const copied = () => `<div data-suffloer="${source}">${topmost(selected).map(bake).join('')}</div>`
+
+  function pasteClip(text) {
+    const template = document.createElement('template')
+    template.innerHTML = text
+    const wrapper = template.content.querySelector('[data-suffloer]')
+    if (!wrapper) return
+    const groups = {}
+    const added = [...wrapper.children].map((node) => {
+      const el = document.importNode(node, true)
+      const [cx, cy, w, h] = (el.getAttribute('data-sf-box') ?? '960 540 600 200').split(' ').map(Number)
+      el.removeAttribute('data-sf-box')
+      el.querySelectorAll('script').forEach((s) => s.remove())
+      const group = el.getAttribute('data-group')
+      if (group) el.setAttribute('data-group', (groups[group] ??= newId()))
+      append(el)
+      // Rykkes lidt, hvis der allerede ligger noget præcis der.
+      const taken = roots().flatMap((r) => [...r.querySelectorAll('*')]).some((o) => o !== el && !el.contains(o) && Math.abs(box(o).cx - cx) < 1 && Math.abs(box(o).cy - cy) < 1)
+      const offset = taken ? 30 : 0
+      detach(el, { cx: cx + offset, cy: cy + offset, w, h })
+      return el
+    })
+    select(added)
+    changed()
+  }
+
+  function insert(text, edit) {
+    const template = document.createElement('template')
+    template.innerHTML = text
+    const el = document.importNode(template.content.firstElementChild, true)
+    if (topZ() > 0) el.style.zIndex = String(topZ() + 1)
+    append(el)
+    if (isText(el)) {
+      const least = el.tagName === 'P' ? 40 : 96
+      if (px(css(el).fontSize) < least) el.style.fontSize = `${least}px`
+    }
+    const settle = () => {
+      const natural = el.naturalWidth || el.videoWidth
+      if (natural) {
+        const height = el.naturalHeight || el.videoHeight
+        const s = Math.min(1, 1200 / natural, 800 / height)
+        setWidth(el, natural * s)
+        setHeight(el, height * s)
+      }
+      centerAt(el, W / 2, H / 2)
+      select([el])
+      changed()
+      if (edit) startEditing(el)
+    }
+    if (el.tagName === 'IMG' || el.tagName === 'VIDEO') {
+      el.addEventListener(el.tagName === 'IMG' ? 'load' : 'loadedmetadata', settle, { once: true })
+      el.addEventListener('error', () => { el.remove(); send('failed', { message: 'Filen kunne ikke vises.' }) }, { once: true })
+    } else settle()
+  }
+
+  function align(side) {
+    const list = movable()
+    if (!list.length) return
+    const frame = list.length > 1 ? union(list) : { left: 0, top: 0, right: W, bottom: H }
+    for (const el of list) {
+      const b = free(el)
+      const r = el.getBoundingClientRect()
+      const x = { left: frame.left + r.width / 2, center: (frame.left + frame.right) / 2, right: frame.right - r.width / 2 }[side]
+      const y = { top: frame.top + r.height / 2, middle: (frame.top + frame.bottom) / 2, bottom: frame.bottom - r.height / 2 }[side]
+      centerAt(el, x ?? b.cx, y ?? b.cy)
+    }
+    changed()
+  }
+  function distribute(horizontal) {
+    const [start, size, center] = horizontal ? ['left', 'width', 'cx'] : ['top', 'height', 'cy']
+    const items = movable().map((el) => ({ el, b: free(el), r: el.getBoundingClientRect() })).sort((a, b) => a.r[start] - b.r[start])
+    if (items.length < 3) return
+    const u = union(items.map((i) => i.el))
+    const gap = (u[size] - items.reduce((sum, i) => sum + i.r[size], 0)) / (items.length - 1)
+    let at = u[start]
+    for (const { el, b, r } of items) {
+      const middle = at + r[size] / 2
+      centerAt(el, center === 'cx' ? middle : b.cx, center === 'cy' ? middle : b.cy)
+      at += r[size] + gap
+    }
+    changed()
+  }
+
+  function order(where) {
+    for (const el of movable()) {
+      if (css(el).position === 'static') el.style.position = 'relative'
+      const others = [...el.parentElement.children].filter((c) => c !== el && !selected.includes(c)).map((c) => Number(css(c).zIndex) || 0)
+      const now = Number(css(el).zIndex) || 0
+      const z = { front: Math.max(0, ...others) + 1, back: Math.min(0, ...others) - 1, forward: now + 1, backward: now - 1 }[where]
+      el.style.zIndex = String(z)
+      // Holder negative lag foran forælderens egen baggrund.
+      if (z < 0) el.parentElement.style.isolation = 'isolate'
+    }
+    changed()
+  }
+
+  function nudge(dx, dy) {
+    for (const el of movable()) {
+      const b = free(el)
+      centerAt(el, b.cx + dx, b.cy + dy)
+    }
+    changed('nudge')
+  }
+
+  const commands = {
+    delete() {
+      topmost(selected).filter((el) => !isLocked(el)).forEach((el) => {
+        // Et element i et layout efterlader sin plads tom, så resten ikke hopper.
+        const flow = !['absolute', 'fixed'].includes(css(el).position)
+        const siblings = [...el.parentElement.children].filter((c) => c !== el)
+        const before = siblings.map((c) => c.getBoundingClientRect())
+        el.style.display = 'none'
+        const jumps = flow && siblings.some((c, i) => {
+          const r = c.getBoundingClientRect()
+          return Math.abs(r.left - before[i].left) > 1 || Math.abs(r.top - before[i].top) > 1 || Math.abs(r.width - before[i].width) > 1
+        })
+        el.style.removeProperty('display')
+        if (jumps) {
+          const b = box(el)
+          const space = document.createElement(el.tagName === 'LI' ? 'li' : 'div')
+          const s = css(el)
+          space.setAttribute('data-space', '')
+          space.style.cssText = `visibility:hidden;flex:none;box-sizing:border-box;width:${round(b.w)}px;height:${round(b.h)}px;margin:${s.marginTop} ${s.marginRight} ${s.marginBottom} ${s.marginLeft};padding:0;border:0`
+          el.replaceWith(space)
+        } else el.remove()
+      })
+      select([])
+      changed()
+    },
+    duplicate: () => duplicate(),
+    group() {
+      if (selected.length < 2) return
+      const id = newId()
+      selected.forEach((el) => el.setAttribute('data-group', id))
+      changed()
+    },
+    ungroup() {
+      selected.forEach((el) => el.removeAttribute('data-group'))
+      changed()
+    },
+    lock() {
+      const on = !selected.every(isLocked)
+      selected.forEach((el) => el.toggleAttribute('data-locked', on))
+      changed()
+    },
+    all() {
+      const found = []
+      const visit = (el) => {
+        if (isLocked(el)) return
+        if (el === slideRoot() || isBackdrop(el)) [...el.children].forEach(visit)
+        else if (el.getBoundingClientRect().width && !/^(SCRIPT|STYLE)$/.test(el.tagName) && !el.hasAttribute('data-space')) found.push(el)
+      }
+      roots().forEach(visit)
+      select(found)
+    },
+    parent() {
+      const up = selected[0]?.parentElement
+      select(up && inside(up) && up !== slideRoot() && !isBackdrop(up) ? [up] : [])
+    },
+    text: () => selected.length === 1 && isText(selected[0]) && startEditing(selected[0]),
+    front: () => order('front'),
+    back: () => order('back'),
+    forward: () => order('forward'),
+    backward: () => order('backward'),
+    alignLeft: () => align('left'),
+    alignCenter: () => align('center'),
+    alignRight: () => align('right'),
+    alignTop: () => align('top'),
+    alignMiddle: () => align('middle'),
+    alignBottom: () => align('bottom'),
+    distributeX: () => distribute(true),
+    distributeY: () => distribute(false),
+    left: () => nudge(-1, 0),
+    right: () => nudge(1, 0),
+    up: () => nudge(0, -1),
+    down: () => nudge(0, 1),
+  }
+
+  // ---------- Status til panelet ----------
+
+  const NAMES = { image: 'Billede', video: 'Video', svg: 'Grafik', box: 'Boks' }
+  function describe(el) {
+    const type = kind(el)
+    if (type === 'text') return el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40) || 'Tom tekst'
+    if (type === 'box') {
+      const words = el.textContent.trim().replace(/\s+/g, ' ').slice(0, 28)
+      return words ? `Boks: ${words}` : 'Form'
+    }
+    return NAMES[type]
+  }
+  function layers() {
+    const list = []
+    const visit = (el, depth) => {
+      if (list.length >= 250 || /^(SCRIPT|STYLE|LINK|BR|TEMPLATE)$/.test(el.tagName) || el.hasAttribute('data-space') || css(el).display === 'none') return
+      const hidden = el === slideRoot()
+      if (!hidden) list.push({ path: pathOf(el), name: describe(el), kind: kind(el), depth, locked: isLocked(el), selected: selected.includes(el) })
+      if (!isText(el) && !isMedia(el)) [...el.children].forEach((c) => visit(c, hidden ? depth : depth + 1))
+    }
+    roots().forEach((r) => visit(r, 0))
+    return list
+  }
+  function hex(color) {
+    const m = color.match(/^rgba?\(([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)(?:[,/ ]+([\d.]+))?\)$/)
+    if (!m || m[4] === '0') return ''
+    return '#' + m.slice(1, 4).map((n) => Math.round(Number(n)).toString(16).padStart(2, '0')).join('')
+  }
+  function palette() {
+    const count = {}
+    for (const el of roots().flatMap((r) => [r, ...r.querySelectorAll('*')]).slice(0, 400)) {
+      const s = css(el)
+      const colors = [hex(s.backgroundColor), hasText(el) ? hex(s.color) : '', px(s.borderTopWidth) ? hex(s.borderTopColor) : '']
+      for (const c of colors) if (c) count[c] = (count[c] ?? 0) + 1
+    }
+    return Object.keys(count).sort((a, b) => count[b] - count[a]).slice(0, 10)
+  }
+  function info() {
+    const el = selected[0]
+    if (!el) return null
+    const s = css(editing && range ? (range.startContainer.nodeType === 1 ? range.startContainer.childNodes[range.startOffset] : range.startContainer)?.parentElement ?? el : el)
+    const own = css(el)
+    const b = box(el)
+    const u = selected.length > 1 ? union(selected) : { left: b.cx - b.w / 2, top: b.cy - b.h / 2, width: b.w, height: b.h }
+    return {
+      count: selected.length,
+      kind: selected.every((e) => kind(e) === kind(el)) ? kind(el) : 'mixed',
+      hasText: selected.some((e) => !isMedia(e) && e.textContent.trim() !== ''),
+      locked: selected.every(isLocked),
+      grouped: selected.some((e) => e.hasAttribute('data-group')),
+      x: Math.round(u.left), y: Math.round(u.top), w: Math.round(u.width), h: Math.round(u.height),
+      angle: Math.round((((b.angle % 360) + 540) % 360 - 180) * 10) / 10,
+      color: hex(s.webkitTextFillColor || s.color) || hex(s.color),
+      fill: hex(own.backgroundColor),
+      gradient: own.backgroundImage.includes('gradient'),
+      font: s.fontFamily.split(',')[0].replace(/["']/g, ''),
+      size: round(px(s.fontSize)),
+      weight: Number(s.fontWeight),
+      italic: s.fontStyle === 'italic',
+      underline: s.textDecorationLine.includes('underline'),
+      align: { start: 'left', end: 'right', '-webkit-auto': 'left' }[own.textAlign] ?? own.textAlign,
+      line: own.lineHeight === 'normal' ? 1.2 : Math.round((px(own.lineHeight) / px(own.fontSize)) * 100) / 100,
+      spacing: round(px(own.letterSpacing)),
+      opacity: el.hasAttribute('data-sf-show') ? 100 : Math.round(Number(own.opacity) * 100),
+      radius: Math.round(px(own.borderTopLeftRadius)),
+      border: round(px(own.borderTopWidth)),
+      borderColor: hex(own.borderTopColor),
+      shadow: own.boxShadow !== 'none',
+      fit: own.objectFit,
+    }
+  }
+  function refresh() {
+    selected = selected.filter((el) => el.isConnected)
+    draw()
+    const back = backgroundTarget()
+    send('state', {
+      info: info(),
+      layers: layers(),
+      palette: palette(),
+      editing: !!editing,
+      background: back && { color: hex(css(back).backgroundColor), image: css(back).backgroundImage !== 'none' },
+    })
+  }
+
+  // ---------- Tastatur og udklipsholder ----------
+
+  addEventListener('keydown', (e) => {
+    const command = e.metaKey || e.ctrlKey
+    const key = e.key.toLowerCase()
+    const forward = () => {
+      e.preventDefault()
+      send('key', { key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey })
+    }
+    if ((command && ['s', 'o', 'z', 'y', 'enter'].includes(key)) || e.key === 'F5') return forward()
+    if (editing) {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        stopEditing()
+      }
+      return
+    }
+    const run = (name) => {
+      e.preventDefault()
+      commands[name]()
+    }
+    if (command && key === 'c' || command && key === 'x') {
+      if (!selected.length) return
+      clip = { html: copied(), system: false }
+      send('clip', { html: clip.html, system: false })
+      if (key === 'x') setTimeout(() => commands.delete(), 60)
+      return
+    }
+    if (command && key === 'v') {
+      // Nogle webviews sender ikke paste uden et tekstfelt. Så bruges appens egen kopi.
+      pasteTimer = setTimeout(() => clip && send('paste', { html: clip.html }), 120)
+      return
+    }
+    if (command && key === 'd') return run('duplicate')
+    if (command && key === 'a') return run('all')
+    if (command && key === 'g') return run(e.shiftKey ? 'ungroup' : 'group')
+    if (command && key === 'l') return run('lock')
+    if (command && e.key === ']') return run(e.shiftKey ? 'front' : 'forward')
+    if (command && e.key === '[') return run(e.shiftKey ? 'back' : 'backward')
+    if (!selected.length) return ['ArrowUp', 'ArrowDown'].includes(e.key) ? forward() : undefined
+    if (e.key === 'Delete' || e.key === 'Backspace') return run('delete')
+    if (e.key === 'Escape') return run('parent')
+    if (e.key === 'Enter') return run('text')
+    const step = e.shiftKey ? 10 : 1
+    const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]
+    if (move) {
+      e.preventDefault()
+      nudge(...move)
+    }
+  }, true)
+
+  let pasteTimer = 0
+  for (const type of ['beforecopy', 'beforecut', 'beforepaste']) addEventListener(type, (e) => !editing && e.preventDefault(), true)
+  const onCopy = (e) => {
+    if (editing || !selected.length) return
+    e.preventDefault()
+    const text = copied()
+    e.clipboardData.setData('text/html', text)
+    e.clipboardData.setData('text/plain', selected.map((el) => el.textContent.trim()).join('\n'))
+    clip = { html: text, system: true }
+    send('clip', { html: text, system: true })
+  }
+  addEventListener('copy', onCopy, true)
+  addEventListener('cut', onCopy, true)
+  addEventListener('paste', (e) => {
+    clearTimeout(pasteTimer)
+    e.preventDefault()
+    const data = e.clipboardData
+    const plain = data.getData('text/plain')
+    if (editing) return document.execCommand('insertText', false, plain)
+    if (clip && !clip.system) return send('paste', { html: clip.html })
+    const rich = data.getData('text/html')
+    if (rich.includes('data-suffloer')) return send('paste', { html: rich })
+    if (data.files.length) return sendFiles(data.files)
+    if (plain.trim()) {
+      const p = document.createElement('p')
+      p.textContent = plain.trim()
+      p.style.cssText = 'position:absolute;margin:0;width:900px;white-space:pre-wrap'
+      insert(p.outerHTML, false)
+    } else send('failed', { message: 'Der var ikke noget i udklipsholderen, som kan sættes ind. Brug Billede eller træk filen ind i stedet.' })
+  }, true)
+  async function sendFiles(files) {
+    for (const file of files) send('file', { name: file.name || 'billede.png', mime: file.type, bytes: await file.arrayBuffer() })
+  }
+  addEventListener('dragover', (e) => e.preventDefault(), true)
+  addEventListener('drop', (e) => {
+    e.preventDefault()
+    void sendFiles(e.dataTransfer.files)
+  }, true)
+
+  // ---------- Beskeder fra appen ----------
+
+  addEventListener('message', (e) => {
+    const m = e.data
+    if (e.source !== parent || m?.suffloer !== 'canvas') return
+    if (m.type === 'load') {
+      if (m.source !== undefined) source = m.source
+      if (m.clip) clip = m.clip
+      load(m.html)
+    } else if (m.type === 'scale') {
+      scale = m.scale || 1
+      draw()
+    } else if (m.type === 'command') commands[m.name]?.()
+    else if (m.type === 'style') applyStyles(m.styles, m.key)
+    else if (m.type === 'insert') insert(m.html, m.edit)
+    else if (m.type === 'insertClip') pasteClip(m.html)
+    else if (m.type === 'replaceImage' && selected[0]) {
+      selected[0].removeAttribute('srcset')
+      selected[0].setAttribute('src', m.src)
+      if (css(selected[0]).objectFit === 'fill') selected[0].style.objectFit = 'cover'
+      changed()
+    } else if (m.type === 'select') {
+      const el = byPath(m.path)
+      if (el) select(m.add ? (selected.includes(el) ? selected.filter((s) => s !== el) : [...selected, el]) : [el])
+    } else if (m.type === 'background') {
+      const target = backgroundTarget()
+      if (!target) return
+      setStyle(target, 'background', m.value)
+      changed('background')
+    } else if (m.type === 'geometry' && selected[0]) {
+      const el = selected[0]
+      if (selected.length > 1) {
+        const u = union(selected)
+        return nudge(m.x === undefined ? 0 : m.x - u.left, m.y === undefined ? 0 : m.y - u.top)
+      }
+      if (isLocked(el)) return
+      if (m.w !== undefined || m.h !== undefined) sizer(el)(m.w ?? null, m.h ?? null, 1, 1)
+      const b = free(el)
+      if (m.angle !== undefined) setAngle(el, m.angle)
+      centerAt(el, m.x === undefined ? b.cx : m.x + b.w / 2, m.y === undefined ? b.cy : m.y + b.h / 2)
+      changed('geometry')
+    }
+  })
+
+  addEventListener('load', () => {
+    document.documentElement.append(host)
+    sfReveal(roots())
+    lastHtml = html()
+    refresh()
+    send('ready')
+  })
+  document.fonts?.ready.then(() => draw())
+})()

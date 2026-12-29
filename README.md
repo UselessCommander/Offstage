@@ -20,9 +20,9 @@ Du kan også lægge projektet på GitHub. Så bygger `.github/workflows/build.ym
 
 ## Test med en rigtig skærm
 
-Skærmskiftet er ikke afprøvet på en fysisk skærm endnu. Start med **Skærme** i toppen: Udvid og derefter Gendan.
+Dublering er afprøvet på en Mac. Resten af listen mangler. Start med **Skærme** i toppen: Udvid og derefter Gendan.
 
-- [ ] Dublering slået til: Præsentér viser slides ude og noter hos dig
+- [x] Dublering slået til: Præsentér viser slides ude og noter hos dig
 - [ ] Esc giver dubleringen tilbage
 - [ ] Skærmene var allerede udvidet: opsætningen er uændret bagefter
 - [ ] Kun én skærm: slides i fuld skærm, og N viser noter
@@ -47,6 +47,25 @@ Skærmskiftet er ikke afprøvet på en fysisk skærm endnu. Start med **Skærme*
 
 I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 
+## Redigering
+
+- Klik vælger, dobbeltklik skriver, og træk flytter. Skift+klik vælger flere, og træk på baggrunden vælger med en ramme.
+- Hjørnerne på tekst ændrer skriftstørrelsen. Siderne ændrer kun bredden.
+- På billeder beholder hjørnerne proportionerne, og siderne beskærer.
+- Hold Cmd/Ctrl nede for at slå hjælpelinjer fra, Alt for at trække en kopi og Skift for at låse retningen.
+- Et element, der flyttes ud af et layout, beholder sin plads, så resten ikke hopper.
+- Slidens egne scripts kører kun under **Afspil** og præsentation, ikke i **Redigér**.
+
+| Tast | Gør |
+| --- | --- |
+| Cmd/Ctrl+Z, Skift+Cmd/Ctrl+Z | Fortryd, gentag |
+| Cmd/Ctrl+C, X, V, D | Kopiér, klip, sæt ind, dublér |
+| Cmd/Ctrl+G, Skift+Cmd/Ctrl+G | Gruppér, opløs |
+| Cmd/Ctrl+L | Lås |
+| Cmd/Ctrl+] og [ | Frem og tilbage. Med Skift: helt forrest og bagerst |
+| Pile, Skift+pile | Flyt 1 eller 10 pixels |
+| Esc | Vælg boksen udenom |
+
 ## HTML
 
 - Hver yderste `<section>` bliver et slide på 1920 × 1080. Uden `<section>` bruges `.slide`, og ellers bliver hele siden ét slide.
@@ -54,16 +73,18 @@ I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 - Relative billeder, skrifttyper, CSS, JavaScript, lyd og video kopieres med, når du vælger en fil. Andre filtyper springes over, så fremmed HTML ikke kan få fat i private filer.
 - Slides kører isoleret og kan ikke nå appen eller hinanden.
 
-## Begrænsninger i v1
+## Begrænsninger
 
 - Klik inde i et slide sker kun i det vindue, du klikker i. Dine klik på noteskærmen vises altså ikke for publikum.
 - Det næste slide indlæses på forhånd. CSS-animationer starter forfra, når det vises, men animationer styret af JavaScript kan være begyndt.
-- Der er endnu ingen træk-og-slip-redigering, skabeloner eller PDF-eksport.
+- Der er endnu ingen skabeloner, brandkit, slide-overgange eller PDF-eksport.
+- Det, JavaScript selv tegner på et slide, kan ikke rettes med musen.
 
 ## Koden
 
 - `src-tauri/src/display/`: skærmskift, én fil pr. system
 - `src-tauri/src/present.rs`: præsentationens tilstand, vinduer og kabelovervågning
+- `src-tauri/src/edit.js`: redigering på slidet. Kører inde i den isolerede iframe
 - `src-tauri/src/html.rs`: HTML til slides
 - `src-tauri/src/deck.rs`: .deck-formatet
 - `src-tauri/src/protocol.rs`: serverer slides til de isolerede iframes
