@@ -317,6 +317,8 @@ pub fn collect_assets(html: &str, folder: Option<&Path>, source: &str, assets: &
         let hint = if folder.is_none() { " Importér HTML-filen i stedet for at indsætte koden, så kommer de med." } else { "" };
         warnings.push(format!("Disse filer kom ikke med: {}.{hint}", list(missing)));
     }
+    // Skrifttyper hentes ned lige efter import (fonts.rs), så dem skal der ikke advares om.
+    external.retain(|host| !crate::fonts::HOSTS.contains(&host.as_str()));
     if !external.is_empty() {
         warnings.push(format!("Hentes fra nettet og virker ikke offline: {}.", list(external)));
     }

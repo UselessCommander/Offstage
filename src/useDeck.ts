@@ -44,6 +44,15 @@ export function useDeck(onError: (message: string) => void) {
     show(edit(before))
   }, [show])
 
+  /** Retter hele historikken, så fortryd ikke bringer det gamle tilbage. */
+  const rewrite = useCallback((edit: (deck: Deck) => Deck) => {
+    if (!current.current) return
+    show(edit(current.current))
+    setPast((p) => p.map(edit))
+    setFuture((f) => f.map(edit))
+    setRevision((r) => r + 1)
+  }, [show])
+
   const undo = () => {
     const target = past.at(-1)
     if (!target || !deck) return
@@ -89,5 +98,5 @@ export function useDeck(onError: (message: string) => void) {
     setSaved(written)
   }, [sync])
 
-  return { deck, ready, revision, dirty: deck !== saved, replace, change, undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, sync, save }
+  return { deck, ready, revision, dirty: deck !== saved, replace, change, rewrite, undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, sync, save }
 }

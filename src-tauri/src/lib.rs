@@ -1,5 +1,6 @@
 mod deck;
 mod display;
+mod fonts;
 mod html;
 mod present;
 mod protocol;
@@ -67,6 +68,37 @@ fn import_file(state: State<AppState>, path: PathBuf) -> Result<html::Imported, 
 #[tauri::command(async)]
 fn import_text(state: State<AppState>, html: String) -> html::Imported {
     add_imported(&state, &html, "Uden titel", None)
+}
+
+#[derive(Serialize)]
+struct FontResult {
+    replacements: std::collections::BTreeMap<String, String>,
+    failed: bool,
+}
+
+/// Henter webskrifttyper ned i præsentationen. Frontend skifter selv adresserne ud i sin tekst.
+#[tauri::command(async)]
+fn localize_fonts(state: State<AppState>, source: String, mut texts: Vec<String>) -> FontResult {
+    let prefix = format!("{source}/");
+    let is_css = |key: &str| key.starts_with(&prefix) && key.ends_with(".css");
+    let sheets: Vec<_> = {
+        let open = state.open.lock().unwrap();
+        open.assets.iter().filter(|(k, _)| is_css(k)).map(|(k, b)| (k.clone(), String::from_utf8_lossy(b).into_owned())).collect()
+    };
+    texts.extend(sheets.iter().map(|(_, css)| css.clone()));
+    let found = fonts::localize(&source, &texts, &fonts::fetch, new_id);
+    if !found.replacements.is_empty() {
+        let mut open = state.open.lock().unwrap();
+        open.assets.extend(found.assets);
+        for (key, css) in sheets {
+            // CSS-filer kan ligge i undermapper, så her bruges hele stien.
+            let next = fonts::replace(&css, &found.replacements, &format!("/s/{source}/{}", html::BASE));
+            if next != css {
+                open.assets.insert(key, Arc::new(next.into_bytes()));
+            }
+        }
+    }
+    FontResult { replacements: found.replacements, failed: found.failed }
 }
 
 /// Lægger et billede eller en video ind i præsentationen og giver stien til `src`.
@@ -197,6 +229,7 @@ pub fn run() {
             add_media_file,
             add_media,
             share_assets,
+            localize_fonts,
             get_deck,
             set_deck,
             new_deck,

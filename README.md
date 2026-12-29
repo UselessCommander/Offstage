@@ -71,6 +71,7 @@ I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 - Hver yderste `<section>` bliver et slide på 1920 × 1080. Uden `<section>` bruges `.slide`, og ellers bliver hele siden ét slide.
 - `<aside class="notes">` bliver til talenoter.
 - Relative billeder, skrifttyper, CSS, JavaScript, lyd og video kopieres med, når du vælger en fil. Andre filtyper springes over, så fremmed HTML ikke kan få fat i private filer.
+- Skrifttyper fra Google Fonts og Bunny Fonts hentes automatisk ned i præsentationen, så de virker uden internet. Det kræver internet første gang.
 - Slides kører isoleret og kan ikke nå appen eller hinanden.
 
 ## Begrænsninger

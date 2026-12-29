@@ -12,6 +12,7 @@ import { insertable, mediaHtml, mediaTypes } from './insert'
 import { Panel } from './Panel'
 import { SlideFrame } from './SlideFrame'
 import { useDeck } from './useDeck'
+import { useFonts } from './useFonts'
 
 type Imported = { deck: Deck; warnings: string[] }
 type Opened = { deck: Deck; path: string | null }
@@ -37,7 +38,8 @@ const fileName = (path: string) => path.split(/[\\/]/).pop()!.replace(/\.deck$/i
 
 export function Editor() {
   const [message, setMessage] = useState('')
-  const { deck, ready, revision, dirty, replace, change, undo, redo, canUndo, canRedo, sync, save } = useDeck(setMessage)
+  const { deck, ready, revision, dirty, replace, change, rewrite, undo, redo, canUndo, canRedo, sync, save } = useDeck(setMessage)
+  useFonts(ready, rewrite, setMessage)
   const [selected, setSelected] = useState('')
   const [path, setPath] = useState<string | null>(null)
   const [mode, setMode] = useState<'edit' | 'play' | 'html'>('edit')
@@ -407,7 +409,7 @@ export function Editor() {
                 {shown && mode === 'play' && <SlideFrame key={shown.id} url={slideUrl(ready, shown)} title="Valgt slide" />}
                 {shown && mode === 'edit' && (
                   <Canvas
-                    key={slide.id}
+                    key={editUrl(ready, shown)}
                     ref={canvas}
                     url={editUrl(ready, shown)}
                     html={slide.html}
