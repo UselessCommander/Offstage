@@ -1,7 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useState } from 'react'
 import { formatTime, slideUrl } from './deck'
-import { act, stop, usePresentation } from './present'
+import { Mirror } from './Mirror'
+import { act, closePrototype, stop, usePresentation } from './present'
+import { prototypesOf } from './prototype'
 import { SlideFrame } from './SlideFrame'
 
 const SIZES = [18, 22, 26, 32, 38, 46]
@@ -12,7 +14,7 @@ function savedSize() {
 }
 
 export function Presenter() {
-  const { view, deck, received } = usePresentation()
+  const { view, deck, received, prototype, openPrototype } = usePresentation()
   const [size, setSize] = useState(savedSize)
   const [error, setError] = useState('')
   const [, tick] = useState(0)
@@ -26,6 +28,8 @@ export function Presenter() {
   if (!view || !deck) return null
   const slide = deck.slides[view.index]
   const next = deck.slides[view.index + 1]
+  const prototypes = prototypesOf(slide)
+  const go = (to: string) => invoke('prototype_go', { to }).catch((e) => setError(String(e)))
   const elapsed = view.elapsed + (view.running ? performance.now() - received : 0)
   const step = (by: number) => setSize(SIZES[SIZES.indexOf(size) + by] ?? size)
   const swap = () => invoke('present_swap').then(() => setError(''), (e) => setError(String(e)))
@@ -49,13 +53,23 @@ export function Presenter() {
       <section className="now">
         <div className="stage">
           <SlideFrame key={slide.id} url={slideUrl(deck, slide)} title="Nuværende slide" />
-          {view.black && <p className="blacked">Skærmen er sort. Tryk B for at vise slidet igen.</p>}
+          {prototype && <Mirror status={prototype} prototype={prototypes[prototype.index]} />}
+          {view.black && !prototype && <p className="blacked">Skærmen er sort. Tryk B for at vise slidet igen.</p>}
         </div>
         <nav>
           <button onClick={() => act('previous')} disabled={view.index === 0}>Forrige</button>
           <span>{view.index + 1} af {view.count}</span>
           <button onClick={() => act('next')} disabled={view.index === view.count - 1 && !view.black}>Næste</button>
           <span className="spacer" />
+          {prototype ? (
+            <>
+              {prototype.state === 'live' && <button onClick={() => go('back')}>Tilbage</button>}
+              {prototype.state === 'live' && <button onClick={() => go('reload')}>Start forfra</button>}
+              <button className="strong" onClick={() => void closePrototype()}>Luk prototype (Esc)</button>
+            </>
+          ) : prototypes.map((_, i) => (
+            <button key={i} className="strong" disabled={!view.connected} onClick={() => openPrototype(i)}>{prototypes.length > 1 ? `Åbn prototype ${i + 1}` : 'Åbn prototype (P)'}</button>
+          ))}
           <button aria-pressed={view.black} onClick={() => act('black')}>Sort skærm</button>
         </nav>
       </section>

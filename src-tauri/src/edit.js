@@ -34,11 +34,12 @@
     return all.length === 1 && !isText(all[0]) && !isMedia(all[0]) ? all[0] : null
   }
   const inside = (el) => roots().some((r) => r.contains(el))
-  const isMedia = (el) => /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName)
+  const isPrototype = (el) => el.hasAttribute('data-prototype')
+  const isMedia = (el) => /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName) || isPrototype(el)
   const hasText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim())
   const isText = (el) => el instanceof HTMLElement && !isMedia(el) && (hasText(el) || (TEXT_TAGS.includes(el.tagName) && !el.children.length))
   const isLocked = (el) => el.hasAttribute('data-locked')
-  const kind = (el) => (el.tagName === 'svg' ? 'svg' : /^(IMG|PICTURE)$/.test(el.tagName) ? 'image' : el.tagName === 'VIDEO' ? 'video' : isText(el) ? 'text' : 'box')
+  const kind = (el) => (isPrototype(el) ? 'prototype' : el.tagName === 'svg' ? 'svg' : /^(IMG|PICTURE)$/.test(el.tagName) ? 'image' : el.tagName === 'VIDEO' ? 'video' : isText(el) ? 'text' : 'box')
 
   function html() {
     const box = document.createElement('div')
@@ -420,7 +421,7 @@
   function pick(target) {
     let el = target instanceof Element ? target : target?.parentElement
     if (!el || !inside(el)) return null
-    el = el.closest('svg')?.parentElement?.closest('svg') ?? el.closest('svg') ?? el.closest('picture') ?? el
+    el = el.closest('[data-prototype]') ?? el.closest('svg')?.parentElement?.closest('svg') ?? el.closest('svg') ?? el.closest('picture') ?? el
     while (el.parentElement && !isMedia(el) && css(el).display.startsWith('inline') && isText(el.parentElement) && inside(el.parentElement)) el = el.parentElement
     if (el === slideRoot() || isBackdrop(el) || isInvisible(el) || el.closest('[data-locked]')) return null
     return el
@@ -1006,6 +1007,7 @@
   function describe(el) {
     const type = kind(el)
     if (type === 'text') return el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40) || 'Tom tekst'
+    if (type === 'prototype') return 'Prototype'
     if (type === 'box') {
       const words = el.textContent.trim().replace(/\s+/g, ' ').slice(0, 28)
       return words ? `Boks: ${words}` : 'Form'
@@ -1069,6 +1071,7 @@
       borderColor: hex(own.borderTopColor),
       shadow: own.boxShadow !== 'none',
       fit: own.objectFit,
+      prototype: isPrototype(el) ? { url: el.dataset.prototype, size: el.dataset.size ?? '1440x900' } : null,
     }
   }
   function refresh() {
@@ -1199,6 +1202,17 @@
       selected[0].removeAttribute('srcset')
       selected[0].setAttribute('src', m.src)
       if (css(selected[0]).objectFit === 'fill') selected[0].style.objectFit = 'cover'
+      changed()
+    } else if (m.type === 'prototype' && selected[0] && isPrototype(selected[0])) {
+      const el = selected[0]
+      // Skifter skærmen form, bliver bredden stående.
+      if (m.size !== el.getAttribute('data-size')) {
+        const [w, h] = m.size.split('x').map(Number)
+        el.style.height = `${Math.round((el.clientWidth * h) / w)}px`
+      }
+      el.setAttribute('data-prototype', m.url)
+      el.setAttribute('data-size', m.size)
+      if (m.html) el.innerHTML = m.html
       changed()
     } else if (m.type === 'select') {
       const el = byPath(m.path)

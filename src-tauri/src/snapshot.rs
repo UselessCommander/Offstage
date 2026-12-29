@@ -39,19 +39,39 @@ pub fn snapshot_close(app: AppHandle) {
 #[tauri::command(async)]
 pub fn snapshot_take(app: AppHandle, large: bool) -> Result<String, String> {
     let window = app.get_webview_window(LABEL).ok_or("The preview window is gone.")?;
-    let (sender, receiver) = channel::<Picture>();
-    window.with_webview(move |webview| take(webview, large, move |picture| drop(sender.send(picture)))).map_err(|e| e.to_string())?;
-    let (bytes, mime) = receiver.recv_timeout(Duration::from_secs(10)).map_err(|_| "The picture took too long.")??;
+    let (bytes, mime) = picture(&window, if large { Quality::Large } else { Quality::Small })?;
     Ok(format!("data:{mime};base64,{}", data_encoding::BASE64.encode(&bytes)))
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Quality {
+    /// Vinduets egen størrelse.
+    Small,
+    /// Til eksport.
+    Large,
+    /// Mange billeder i sekundet.
+    Mirror,
+}
+
+/// Uforudsigelig tekst til nøgler, som fremmede sider ikke må kunne gætte.
+pub fn secret() -> String {
+    use std::hash::{BuildHasher, RandomState};
+    format!("{:016x}{:016x}", RandomState::new().hash_one(0), RandomState::new().hash_one(1))
+}
+
+pub fn picture(window: &tauri::WebviewWindow, quality: Quality) -> Result<(Vec<u8>, &'static str), String> {
+    let (sender, receiver) = channel::<Picture>();
+    window.with_webview(move |webview| take(webview, quality, move |picture| drop(sender.send(picture)))).map_err(|e| e.to_string())?;
+    receiver.recv_timeout(Duration::from_secs(10)).map_err(|_| "The picture took too long.")?
+}
+
 #[cfg(target_os = "macos")]
-fn take(webview: tauri::webview::PlatformWebview, large: bool, done: impl Fn(Picture) + 'static) {
+fn take(webview: tauri::webview::PlatformWebview, quality: Quality, done: impl Fn(Picture) + 'static) {
     use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
     use objc2_foundation::{MainThreadMarker, NSDictionary, NSError, NSNumber};
     use objc2_web_kit::{WKSnapshotConfiguration, WKWebView};
 
-    let (kind, mime) = if large { (NSBitmapImageFileType::PNG, "image/png") } else { (NSBitmapImageFileType::JPEG, "image/jpeg") };
+    let (kind, mime) = if quality == Quality::Large { (NSBitmapImageFileType::PNG, "image/png") } else { (NSBitmapImageFileType::JPEG, "image/jpeg") };
     let handler = block2::RcBlock::new(move |image: *mut NSImage, _error: *mut NSError| {
         let picture = unsafe { image.as_ref() }
             .and_then(|image| image.TIFFRepresentation())
@@ -66,9 +86,15 @@ fn take(webview: tauri::webview::PlatformWebview, large: bool, done: impl Fn(Pic
     // with_webview kører på hovedtråden, og pointeren er gyldig, mens den kører.
     unsafe {
         let webview = &*webview.inner().cast::<WKWebView>();
-        let configuration = large.then(|| {
+        let width = match quality {
+            Quality::Small => None,
+            Quality::Large => Some(1920.0),
+            // Bliver til dobbelt så mange pixels på en Retina-skærm.
+            Quality::Mirror => Some(720.0),
+        };
+        let configuration = width.map(|width| {
             let configuration = WKSnapshotConfiguration::new(MainThreadMarker::new_unchecked());
-            configuration.setSnapshotWidth(Some(&NSNumber::new_f64(1920.0)));
+            configuration.setSnapshotWidth(Some(&NSNumber::new_f64(width)));
             configuration
         });
         webview.takeSnapshotWithConfiguration_completionHandler(configuration.as_deref(), &handler);
@@ -76,7 +102,7 @@ fn take(webview: tauri::webview::PlatformWebview, large: bool, done: impl Fn(Pic
 }
 
 #[cfg(target_os = "linux")]
-fn take(webview: tauri::webview::PlatformWebview, _large: bool, done: impl Fn(Picture) + 'static) {
+fn take(webview: tauri::webview::PlatformWebview, _quality: Quality, done: impl Fn(Picture) + 'static) {
     use webkit2gtk::{gio, SnapshotOptions, SnapshotRegion, WebViewExt};
     webview.inner().snapshot(SnapshotRegion::Visible, SnapshotOptions::NONE, None::<&gio::Cancellable>, move |result| {
         done(result.map_err(|e| e.to_string()).and_then(|surface| {
@@ -88,7 +114,7 @@ fn take(webview: tauri::webview::PlatformWebview, _large: bool, done: impl Fn(Pi
 }
 
 #[cfg(windows)]
-fn take(webview: tauri::webview::PlatformWebview, _large: bool, done: impl Fn(Picture) + 'static) {
+fn take(webview: tauri::webview::PlatformWebview, _quality: Quality, done: impl Fn(Picture) + 'static) {
     use std::rc::Rc;
     use webview2_com::{CapturePreviewCompletedHandler, Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG};
     use windows::Win32::System::Com::{IStream, STREAM_SEEK_SET};

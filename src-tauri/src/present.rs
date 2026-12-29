@@ -1,7 +1,7 @@
 //! Præsentationens tilstand bor her og sendes til begge vinduer, så de aldrig er uenige.
 
 use crate::display::{self, Display, Topology};
-use crate::AppState;
+use crate::{prototype, AppState};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -139,6 +139,14 @@ fn place(app: &AppHandle, displays: &[Display], swapped: bool) -> Result<(), Str
     Ok(())
 }
 
+/// Den skærm, publikum ser på lige nu.
+pub fn audience_display(app: &AppHandle) -> Option<Display> {
+    let state = app.state::<AppState>();
+    let (dual, swapped) = state.session.lock().unwrap().as_ref().map(|s| (s.dual, s.swapped))?;
+    let displays = state.displays.displays().ok()?;
+    if dual { display::choose(&displays, swapped).map(|(_, audience)| audience) } else { displays.into_iter().next() }
+}
+
 fn open_windows(app: &AppHandle, displays: &Option<Vec<Display>>) -> Result<(), String> {
     match displays {
         Some(displays) => place(app, displays, false),
@@ -216,6 +224,7 @@ fn watch(app: AppHandle, number: u64) {
         let Ok(topology) = state.displays.topology() else { continue };
         if topology == Topology::Single {
             if connected {
+                prototype::end(&app);
                 if let Some(audience) = app.get_webview_window("audience") {
                     let _ = audience.hide();
                 }
@@ -233,6 +242,7 @@ fn watch(app: AppHandle, number: u64) {
         if connected && topology == Topology::Extended && current == placed {
             continue;
         }
+        prototype::end(&app);
         if let Ok(Some(displays)) = prepare(&app) {
             if place(&app, &displays, swapped).is_ok() {
                 placed = displays;
@@ -256,6 +266,7 @@ fn finish(app: &AppHandle) {
     if session.is_none() {
         return;
     }
+    prototype::end(app);
     for label in ["audience", "presenter"] {
         if let Some(window) = app.get_webview_window(label) {
             #[cfg(target_os = "macos")]
@@ -301,11 +312,18 @@ pub fn present_view(state: State<AppState>) -> Option<View> {
     state.session.lock().unwrap().as_ref().map(Session::view)
 }
 
-#[tauri::command]
-pub fn present_action(app: AppHandle, state: State<AppState>, action: String) {
+#[tauri::command(async)]
+pub fn present_action(app: AppHandle, action: String) {
+    act(&app, &action);
+}
+
+pub fn act(app: &AppHandle, action: &str) {
+    let state = app.state::<AppState>();
+    let index = || state.session.lock().unwrap().as_ref().map(|s| s.index);
+    let before = index();
     if let Some(s) = state.session.lock().unwrap().as_mut() {
         let last = s.count - 1;
-        match action.as_str() {
+        match action {
             "next" if s.black => s.black = false,
             "next" => s.index = (s.index + 1).min(last),
             "previous" => s.index = s.index.saturating_sub(1),
@@ -324,7 +342,10 @@ pub fn present_action(app: AppHandle, state: State<AppState>, action: String) {
             _ => {}
         }
     }
-    publish(&app);
+    if index() != before {
+        prototype::end(app);
+    }
+    publish(app);
 }
 
 #[tauri::command(async)]
@@ -337,6 +358,7 @@ pub fn present_swap(app: AppHandle, state: State<AppState>) -> Result<(), String
         }
         _ => return Ok(()),
     };
+    prototype::end(&app);
     place(&app, &state.displays.displays()?, swapped)
 }
 

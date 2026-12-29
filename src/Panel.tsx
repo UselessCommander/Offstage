@@ -8,6 +8,7 @@ type Props = {
   state: CanvasState
   canvas: () => CanvasApi | null
   onReplaceImage: () => void
+  onPrototype: (what: 'edit' | 'picture' | 'try') => void
 }
 
 /** Udkast mens man skriver. Værdien bruges ved Enter, piletaster og når feltet forlades. */
@@ -87,7 +88,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-export function Panel({ state, canvas, onReplaceImage }: Props) {
+export function Panel({ state, canvas, onReplaceImage, onPrototype }: Props) {
   const { info, layers, palette, background } = state
   const [tab, setTab] = useState<'design' | 'layers'>('design')
   const command = (name: string) => {
@@ -124,7 +125,7 @@ export function Panel({ state, canvas, onReplaceImage }: Props) {
       ) : (
         <div className="design">
           {info ? (
-            <Selected info={info} palette={palette} canvas={canvas} command={command} onReplaceImage={onReplaceImage} />
+            <Selected info={info} palette={palette} canvas={canvas} command={command} onReplaceImage={onReplaceImage} onPrototype={onPrototype} />
           ) : (
             <>
               {background && (
@@ -146,8 +147,8 @@ export function Panel({ state, canvas, onReplaceImage }: Props) {
   )
 }
 
-function Selected({ info, palette, canvas, command, onReplaceImage }: {
-  info: Info; palette: string[]; canvas: Props['canvas']; command: (name: string) => void; onReplaceImage: () => void
+function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype }: {
+  info: Info; palette: string[]; canvas: Props['canvas']; command: (name: string) => void; onReplaceImage: () => void; onPrototype: Props['onPrototype']
 }) {
   const style = (styles: Record<string, string>) => canvas()?.send('style', { styles, key: Object.keys(styles).join() })
   const geometry = (part: Record<string, number>) => canvas()?.send('geometry', part)
@@ -201,7 +202,19 @@ function Selected({ info, palette, canvas, command, onReplaceImage }: {
         </Section>
       )}
 
-      {media && one && (
+      {info.prototype && one && (
+        <Section title="Prototype">
+          <p className="muted link" title={info.prototype.url}>{info.prototype.url.replace(/^https?:\/\//, '')}</p>
+          <p className="muted">Vises altid som {info.prototype.size.replace('x', ' × ')}. Klik på den, eller tryk P, når du præsenterer.</p>
+          <div className="actions">
+            <button onClick={() => onPrototype('edit')}>Ret</button>
+            <button onClick={() => onPrototype('picture')}>Nyt billede</button>
+            <button onClick={() => onPrototype('try')}>Åbn og log ind</button>
+          </div>
+        </Section>
+      )}
+
+      {media && one && !info.prototype && (
         <Section title={info.kind === 'image' ? 'Billede' : 'Video'}>
           <div className="buttons">
             <button onClick={onReplaceImage}>Udskift</button>

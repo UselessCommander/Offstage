@@ -4,7 +4,7 @@
   const SCROLL = false
 
   // Slides er isolerede, så navigationstaster sendes op til appen herfra.
-  const keys = ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', ' ', 'Home', 'End', 'Escape', 'b', 'B', 'n', 'N', '.']
+  const keys = ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', ' ', 'Home', 'End', 'Escape', 'b', 'B', 'n', 'N', 'p', 'P', '.']
   addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !keys.includes(e.key)) return
     if (e.key !== 'Escape' && e.target.closest?.('input, textarea, select, [contenteditable]')) return
@@ -36,6 +36,22 @@
       } else if (e.data?.offstage === 'scroll-by') page(e.data.by)
     })
   }
+
+  // Et klik på en prototype åbner den i fuld størrelse.
+  const prototypes = () => [...document.querySelectorAll('[data-prototype]')]
+  addEventListener('click', (e) => {
+    const index = prototypes().indexOf(e.target.closest?.('[data-prototype]'))
+    if (index < 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    parent.postMessage({ offstage: 'prototype', index }, '*')
+  }, true)
+  addEventListener('load', () => prototypes().forEach((el) => { el.style.cursor = 'pointer' }))
+  addEventListener('message', (e) => {
+    if (e.source !== parent || e.data?.offstage !== 'prototype-where') return
+    const r = prototypes()[e.data.index]?.getBoundingClientRect()
+    if (r) parent.postMessage({ offstage: 'prototype-at', rect: [r.left / innerWidth, r.top / innerHeight, r.width / innerWidth, r.height / innerHeight] }, '*')
+  })
 
   // Næste slide indlæses på forhånd. Start CSS-animationerne forfra, når det vises.
   addEventListener('message', (e) => {
@@ -85,9 +101,9 @@
         }
       }
     }
-    const links = [...document.querySelectorAll('a[href]')].slice(0, 200).map((a) => {
+    const links = [...document.querySelectorAll('a[href], [data-prototype]')].slice(0, 200).map((a) => {
       const r = a.getBoundingClientRect()
-      return { url: a.href, x: r.left, y: r.top, w: r.width, h: r.height }
+      return { url: a.dataset.prototype ?? a.href, x: r.left, y: r.top, w: r.width, h: r.height }
     }).filter((l) => l.w && l.h)
     return { texts: texts.map(({ top, ...t }) => t), links }
   }

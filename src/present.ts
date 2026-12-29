@@ -1,8 +1,10 @@
 import { invoke } from '@tauri-apps/api/core'
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { type Deck, tellSlide } from './deck'
+import { sendInput } from './Mirror'
+import { pageOf, type PrototypeStatus, prototypesOf } from './prototype'
 
 export type PresentView = {
   index: number
@@ -33,6 +35,8 @@ const actions: Record<string, string> = {
 export const act = (action: string) => invoke('present_action', { action })
 export const stop = () => invoke('present_stop')
 
+export const closePrototype = () => invoke('prototype_close')
+
 function press(key: string) {
   if (key === 'Escape') void stop()
   else {
@@ -53,6 +57,33 @@ export function usePresentation() {
   const current = view && deck?.slides[view.index]
   scrolls.current = current?.scroll ? current.id : ''
 
+  const [prototype, setPrototype] = useState<PrototypeStatus | null>(null)
+  const isOpen = useRef(false)
+  isOpen.current = !!prototype
+  const shown = useRef(current)
+  shown.current = current
+  const openPrototype = useCallback((index = 0) => {
+    const slide = shown.current
+    const found = prototypesOf(slide || undefined)[index]
+    if (!slide || !found || isOpen.current) return
+    // Ellers bliver tasterne hængende i slidet.
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    void invoke('prototype_open', { page: pageOf(found), slide: slide.id, index }).catch((e) => {
+      console.error(e)
+      void closePrototype()
+    })
+  }, [])
+  // Ét af vinduerne indlæser prototypen på forhånd, så den er klar, når der bliver klikket.
+  const leading = !!view && getCurrentWindow().label === (view.dual ? 'presenter' : 'audience') && (!view.dual || view.connected)
+  const currentId = current ? current.id : ''
+  useEffect(() => {
+    const [first] = prototypesOf(shown.current || undefined)
+    if (!leading || !first) return
+    // Vent lidt, så hurtig bladring ikke åbner sider undervejs.
+    const timer = setTimeout(() => void invoke('prototype_prepare', { page: pageOf(first), slide: currentId }).catch(console.error), 500)
+    return () => clearTimeout(timer)
+  }, [leading, currentId])
+
   useEffect(() => {
     const update = (next: PresentView | null) => {
       if (!next) return
@@ -67,7 +98,17 @@ export function usePresentation() {
     const scrolling = listen<{ from: string; slide: string; at: number }>('slide-scroll', ({ payload }) => {
       if (payload.from !== own && payload.slide === scrolls.current) tellSlide(scrolls.current, { offstage: 'scroll-to', at: payload.at })
     })
+    const status = listen<PrototypeStatus>('prototype', ({ payload }) => setPrototype(payload.state === 'closed' ? null : payload))
     const onKey = (e: KeyboardEvent) => {
+      if (isOpen.current) {
+        // Alt andet end Esc og clickeren hører til prototypen.
+        if (e.key === 'Escape') void closePrototype()
+        else if (e.key === 'PageDown' || e.key === 'PageUp') press(e.key)
+        else if (e.metaKey || (e.ctrlKey && !e.altKey)) return
+        else sendInput({ type: 'key', key: e.key, code: e.code, shift: e.shiftKey, alt: e.altKey })
+        return e.preventDefault()
+      }
+      if (e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey) return openPrototype()
       if (e.ctrlKey || e.metaKey || e.altKey) return
       if (scrolls.current && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
         e.preventDefault()
@@ -77,7 +118,12 @@ export function usePresentation() {
     }
     const onMessage = (e: MessageEvent) => {
       const ours = [...document.querySelectorAll('iframe')].some((f) => f.contentWindow === e.source)
-      if (ours && e.data?.offstage === 'key' && typeof e.data.key === 'string') press(e.data.key)
+      if (ours && e.data?.offstage === 'prototype' && Number.isInteger(e.data.index)) openPrototype(e.data.index)
+      if (ours && e.data?.offstage === 'key' && typeof e.data.key === 'string') {
+        if (isOpen.current && e.data.key === 'Escape') void closePrototype()
+        else if (e.data.key.toLowerCase() === 'p') openPrototype()
+        else press(e.data.key)
+      }
       if (ours && e.data?.offstage === 'scroll' && scrolls.current && Number.isFinite(e.data.at)) {
         void emit('slide-scroll', { from: own, slide: scrolls.current, at: e.data.at })
       }
@@ -87,10 +133,11 @@ export function usePresentation() {
     return () => {
       void listening.then((off) => off())
       void scrolling.then((off) => off())
+      void status.then((off) => off())
       removeEventListener('keydown', onKey)
       removeEventListener('message', onMessage)
     }
   }, [])
 
-  return { view, deck, received }
+  return { view, deck, received, prototype, openPrototype }
 }

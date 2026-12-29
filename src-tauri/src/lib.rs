@@ -9,6 +9,7 @@ mod library;
 mod mcp;
 mod present;
 mod protocol;
+mod prototype;
 mod snapshot;
 
 use deck::{Assets, Deck};
@@ -35,6 +36,7 @@ struct AppState {
     draft: Mutex<Option<import::Draft>>,
     displays: Box<dyn DisplayManager>,
     session: Mutex<Option<present::Session>>,
+    prototype: Mutex<Option<prototype::Prototype>>,
     last_session: Mutex<u64>,
     /// Holdes under skærmskift, så to skift aldrig kører samtidig.
     switching: Mutex<()>,
@@ -246,6 +248,7 @@ pub fn run() {
             draft: Mutex::default(),
             displays: display::create(),
             session: Mutex::default(),
+            prototype: Mutex::default(),
             last_session: Mutex::default(),
             switching: Mutex::default(),
             awake: Mutex::default(),
@@ -304,6 +307,14 @@ pub fn run() {
             collab::collab_send,
             collab::collab_stop,
             open_recovery,
+            prototype::prototype_prepare,
+            prototype::prototype_open,
+            prototype::prototype_close,
+            prototype::prototype_input,
+            prototype::prototype_go,
+            prototype::prototype_frame,
+            prototype::prototype_try,
+            prototype::prototype_shoot,
             present::present_start,
             present::present_stop,
             present::present_view,

@@ -17,6 +17,8 @@ import logo from './logo.svg'
 import { Importer, type Input } from './import/Importer'
 import { insertable, mediaHtml, mediaTypes } from './insert'
 import { Panel } from './Panel'
+import { type Page, pictureHtml, prototypeHtml } from './prototype'
+import { PrototypeDialog } from './PrototypeDialog'
 import { StartPage } from './StartPage'
 import { SharedTextarea } from './SharedTextarea'
 import { SlideFrame } from './SlideFrame'
@@ -28,6 +30,7 @@ type Modal =
   | { kind: 'paste' }
   | { kind: 'import'; input: Input }
   | { kind: 'export' }
+  | { kind: 'prototype'; current: Page | null }
   | { kind: 'displays' }
   | { kind: 'collab' }
   | { kind: 'ai' }
@@ -301,10 +304,38 @@ export function Editor() {
     if (slide && from && from !== slide.source) await invoke('share_assets', { from, to: slide.source })
     canvas.current?.send('insertClip', { html })
   })
+  const selectedPrototype = (): Page | null => {
+    const found = canvasState?.info?.prototype
+    if (!found) return null
+    const [width, height] = found.size.split('x').map(Number)
+    return { url: found.url, width: width || 1440, height: height || 900 }
+  }
+  const setPrototype = (page: Page, image: string) =>
+    canvas.current?.send('prototype', { url: page.url, size: `${page.width}x${page.height}`, html: image && pictureHtml(page, image) })
+  const prototypeDone = (current: Page | null) => (page: Page, image: string, note: string) => {
+    setModal(null)
+    if (note) setMessage(note)
+    if (current) setPrototype(page, image)
+    else insertHtml(prototypeHtml(page, image))
+  }
+  const onPrototype = (what: 'edit' | 'picture' | 'try') => {
+    const page = selectedPrototype()
+    if (!page || !slide) return
+    if (what === 'edit') setModal({ kind: 'prototype', current: page })
+    else if (what === 'try') void attempt(() => invoke('prototype_try', { page }))
+    else void attempt(async () => {
+      setMessage('Tager et nyt billede af prototypen …')
+      setPrototype(page, await invoke<string>('prototype_shoot', { page, source: slide.source }))
+      setMessage('')
+    })
+  }
   const insert = (name: keyof typeof insertable) => {
-    canvas.current?.focus()
     // Størrelserne er lavet til 1920. Slides med et mindre lærred skal have mindre ting.
     const { html, ...rest }: { html: string; edit?: boolean } = insertable[name]
+    insertHtml(html, rest)
+  }
+  const insertHtml = (html: string, rest = {}) => {
+    canvas.current?.focus()
     const scale = (slide?.width ?? 1920) / 1920
     canvas.current?.send('insert', { ...rest, html: html.replace(/([\d.]+)px/g, (_, n) => `${Math.round(Number(n) * scale)}px`) })
   }
@@ -506,6 +537,7 @@ export function Editor() {
                   <button onClick={() => insert('heading')}>Overskrift</button>
                   <button onClick={() => insert('body')}>Tekst</button>
                   <button onClick={insertMedia}>Billede</button>
+                  <button onClick={() => setModal({ kind: 'prototype', current: null })}>Prototype</button>
                   <select aria-label="Indsæt form" value="" onChange={(e) => insert(e.target.value as keyof typeof insertable)}>
                     <option value="" disabled>Form</option>
                     <option value="rectangle">Rektangel</option>
@@ -559,7 +591,7 @@ export function Editor() {
           </section>
           {mode === 'edit' && canvasState && (
             <div className="panel-area" onPointerDown={() => { area.current = 'canvas' }}>
-              <Panel state={canvasState} canvas={() => canvas.current} onReplaceImage={replaceImage} />
+              <Panel state={canvasState} canvas={() => canvas.current} onReplaceImage={replaceImage} onPrototype={onPrototype} />
             </div>
           )}
         </div>
@@ -592,6 +624,9 @@ export function Editor() {
       )}
       {modal?.kind === 'export' && (
         <ExportDialog deck={deck} index={index} sync={sync} onClose={close} onDone={(m) => { close(); setMessage(m) }} />
+      )}
+      {modal?.kind === 'prototype' && slide && (
+        <PrototypeDialog source={slide.source} current={modal.current} onClose={close} onDone={prototypeDone(modal.current)} />
       )}
       {modal?.kind === 'collab' && (
         <Dialog title="Arbejd sammen" onClose={close}>

@@ -36,6 +36,7 @@ Dublering er afprøvet på en Mac. Resten af listen mangler. Start med **Skærme
 - [ ] Kollab på samme wi-fi
 - [ ] Kollab med hver sit internet, fx den ene på mobilens hotspot
 - [ ] Eksport til PDF og PNG: skarpe billeder, og teksten kan søges frem
+- [ ] Prototype: åbn, klik og skriv fra din egen skærm, og Esc tilbage
 - [ ] AI: Claude eller Cursor kan lave et slide og få et billede af det
 - [ ] AirPlay eller Miracast, hvis du bruger det
 
@@ -56,6 +57,7 @@ Offstage åbner på startsiden. Klik på logoet øverst til venstre for at komme
 | Home / End | Første / sidste slide |
 | Pil op og ned på en side, der kan scrolles | Scroller på begge skærme. Skift slide med pil højre eller PageDown |
 | B eller . | Sort skærm |
+| P | Åbn prototypen på slidet |
 | N | Noter til og fra på én skærm |
 | Esc | Stop |
 
@@ -79,6 +81,18 @@ I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 | Cmd/Ctrl+] og [ | Frem og tilbage. Med Skift: helt forrest og bagerst |
 | Pile, Skift+pile | Flyt 1 eller 10 pixels |
 | Esc | Vælg boksen udenom |
+
+## Prototyper
+
+Tryk **Prototype**, indsæt et link, og vælg den skærm, siden er lavet til. Det kan være Figma, en hjemmeside eller `localhost`.
+
+- Under præsentationen åbner et klik eller P prototypen i fuld størrelse. Esc lukker den, og clickeren skifter slide som ellers.
+- Siden får altid de mål, du har valgt, og Offstage zoomer kun resultatet. `vh`, `vw` og media queries er derfor de samme på alle skærme (højst en pixel fra på grund af afrunding).
+- Der kører kun én kopi, og det er den, publikum ser. På din egen skærm er der et livebillede, hvor du kan klikke, scrolle og skrive. Hold musen over og tegnefilm i høj fart kan se lidt anderledes ud dér. Driller noget, så flyt musen over på den store skærm og brug siden direkte.
+- **Åbn og log ind** åbner siden i et almindeligt vindue. Login bliver husket til præsentationen. Nogle, fx Google, kan afvise login i andet end en rigtig browser.
+- Slidet viser et gemt billede. Det bruges også, hvis siden ikke svarer, og i PDF'en, hvor linket kan klikkes på.
+- I Kollab får de andre linket og billedet, men skal selv logge ind. Et link til `localhost` virker kun på den computer, hvor siden kører.
+- En fremmed side kan ikke nå præsentationen eller resten af appen.
 
 ## Samarbejde
 
@@ -148,6 +162,7 @@ Tryk **Eksportér**, og vælg PDF eller PNG, hele præsentationen eller ét slid
 - `src/StartPage.tsx`: startsiden
 - `src-tauri/src/import.rs`, `inspect.js`, `capture.js` og `src/import/`: undersøger og deler almindelige sider
 - `src/export/` og `src/camera.ts`: PDF, PNG og billeder af slides
+- `src-tauri/src/prototype.rs`, `remote.js` og `src/Mirror.tsx`: prototyper, fjernstyring og livebillede
 - `src/ai/`: det, en AI kan gøre
 - `src/collab/`: fletning (Yjs), deltagere og dialog
 - `src/`: brugerfladen i React
