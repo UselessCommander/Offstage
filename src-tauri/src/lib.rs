@@ -1,10 +1,13 @@
+mod ai;
 mod collab;
 mod deck;
 mod display;
 mod fonts;
 mod html;
+mod mcp;
 mod present;
 mod protocol;
+mod snapshot;
 
 use deck::{Assets, Deck};
 use display::DisplayManager;
@@ -33,6 +36,7 @@ struct AppState {
     /// Holdes under skærmskift, så to skift aldrig kører samtidig.
     switching: Mutex<()>,
     awake: Mutex<Option<keepawake::KeepAwake>>,
+    ai: ai::Ai,
     collab: Mutex<Option<Arc<collab::Session>>>,
     /// Siger til, når en fil fra en anden deltager er kommet. Hører til `open`.
     arrived: Condvar,
@@ -229,6 +233,11 @@ fn open_recovery(app: AppHandle, state: State<AppState>) -> Result<Opened, Strin
     Ok(Opened { deck: open_from(&state, &recovery_path(&app)?)?, path: None })
 }
 
+/// Startes af Claude, Cursor eller en anden MCP-klient.
+pub fn run_mcp() {
+    mcp::run()
+}
+
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -239,6 +248,7 @@ pub fn run() {
             last_session: Mutex::default(),
             switching: Mutex::default(),
             awake: Mutex::default(),
+            ai: ai::Ai::default(),
             collab: Mutex::default(),
             arrived: Condvar::new(),
         })
@@ -266,6 +276,12 @@ pub fn run() {
             get_shared,
             set_shared,
             has_recovery,
+            ai::ai_enable,
+            ai::ai_program,
+            ai::ai_reply,
+            snapshot::snapshot_open,
+            snapshot::snapshot_take,
+            snapshot::snapshot_close,
             collab::collab_host,
             collab::collab_deck,
             collab::collab_join,
@@ -287,7 +303,7 @@ pub fn run() {
             let app = window.app_handle().clone();
             if window.label() == "main" {
                 app.exit(0);
-            } else {
+            } else if ["presenter", "audience"].contains(&window.label()) {
                 // Lukkes et af vinduerne med Alt+F4, stopper hele præsentationen.
                 std::thread::spawn(move || present::stop(&app));
             }
@@ -298,6 +314,7 @@ pub fn run() {
     app.run(|app, event| {
         if let RunEvent::Exit = event {
             present::on_exit(app);
+            ai::close(&app.state::<AppState>().ai);
             tauri::async_runtime::block_on(collab::end(app));
         }
     });

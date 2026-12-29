@@ -1,0 +1,273 @@
+[
+ {
+  "name": "get_presentation",
+  "title": "Read the presentation",
+  "description": "Title and a list of all slides in order: id, number, first words, and whether they have notes. Also which slide the person is looking at. Start here.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "get_slide",
+  "title": "Read a slide",
+  "description": "The slide's HTML and notes, plus the CSS it shares with other slides.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "description": "Slide id from get_presentation."
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id"
+   ]
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "view_slide",
+  "title": "See a slide",
+  "description": "A picture of the slide as the audience sees it, plus layout problems: text outside the slide, clipped or overlapping text, small text, low contrast and missing images.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "description": "Slide id from get_presentation."
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id"
+   ]
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "add_slides",
+  "title": "Add slides",
+  "description": "Add one or more slides from HTML. Without a <style> of its own, the new slides use the CSS of an existing slide, so they match.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "html": {
+     "type": "string",
+     "description": "One <section> per slide. May be a full HTML document with a <style>. Notes go in <aside class=\"notes\">."
+    },
+    "after": {
+     "type": "string",
+     "description": "Id of the slide to insert after. Leave out to add at the end. Use \"start\" to add first."
+    },
+    "style_from": {
+     "type": "string",
+     "description": "Id of the slide whose CSS to use when the HTML has none. Default: the slide before the new ones."
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "html"
+   ]
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "edit_slide",
+  "title": "Change part of a slide",
+  "description": "Replace one exact piece of text in the slide's HTML. old_text must occur exactly once.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "description": "Slide id from get_presentation."
+    },
+    "old_text": {
+     "type": "string"
+    },
+    "new_text": {
+     "type": "string"
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "old_text",
+    "new_text"
+   ]
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "set_slide",
+  "title": "Rewrite a slide or its notes",
+  "description": "Replace the slide's whole HTML, its notes, or both. What you leave out is kept.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "description": "Slide id from get_presentation."
+    },
+    "html": {
+     "type": "string",
+     "description": "The complete new HTML, normally one <section>."
+    },
+    "notes": {
+     "type": "string",
+     "description": "Plain text. Line breaks are kept."
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id"
+   ]
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "edit_style",
+  "title": "Change shared CSS",
+  "description": "Change the CSS that a slide shares with the slides it came with, so it affects all of them. Give old_text and new_text to replace one exact piece, or only new_text to add CSS rules at the end.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "description": "Slide id from get_presentation."
+    },
+    "old_text": {
+     "type": "string"
+    },
+    "new_text": {
+     "type": "string"
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "new_text"
+   ]
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "move_slide",
+  "title": "Move a slide",
+  "description": "Move a slide to a new position.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "description": "Slide id from get_presentation."
+    },
+    "to": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "New slide number, counted from 1."
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "to"
+   ]
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "delete_slides",
+  "title": "Delete slides",
+  "description": "Remove slides. The person can undo it.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "ids": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "minItems": 1
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "ids"
+   ]
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "set_title",
+  "title": "Rename the presentation",
+  "description": "Set the presentation's title.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "title": {
+     "type": "string"
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "title"
+   ]
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ }
+]

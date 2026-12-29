@@ -73,7 +73,10 @@ export function useDeck(onError: (message: string) => void) {
   const change = useCallback((edit: (deck: Deck) => Deck, key = '') => {
     const before = current.current
     if (!before) return
-    if (shared.current) return shared.current.commit(edit(before))
+    if (shared.current) {
+      if (!key) shared.current.undo.stopCapturing()
+      return shared.current.commit(edit(before))
+    }
     const now = Date.now()
     const merge = key !== '' && key === lastEdit.current.key && now - lastEdit.current.at < 1200
     lastEdit.current = { key, at: now }
@@ -81,6 +84,13 @@ export function useDeck(onError: (message: string) => void) {
     setFuture([])
     show(edit(before))
   }, [show])
+
+  /** En ændring, som ikke kommer fra lærredet, men som det skal vise. */
+  const changeOutside = useCallback((edit: (deck: Deck) => Deck) => {
+    change(edit)
+    setRevision((r) => r + 1)
+  }, [change])
+  const now = useCallback(() => current.current, [])
 
   const canvasChange = useCallback((slide: string, m: CanvasChange) => {
     if (shared.current) {
@@ -162,7 +172,7 @@ export function useDeck(onError: (message: string) => void) {
   const touch = useCallback(() => setSaved(null), [])
 
   return {
-    deck, ready, revision, dirty: deck !== saved, replace, change, rewrite, undo, redo,
+    deck, ready, revision, dirty: deck !== saved, replace, change, changeOutside, now, rewrite, undo, redo,
     canUndo: undoable ? undoable.undo : past.length > 0,
     canRedo: undoable ? undoable.redo : future.length > 0,
     sync, save, touch, attach, canvasLoad, canvasLoaded, canvasChange,

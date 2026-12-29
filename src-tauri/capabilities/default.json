@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Appens egne vinduer. Slides kører i isolerede iframes uden adgang.",
-  "windows": ["main", "presenter", "audience"],
+  "windows": ["main", "presenter", "audience", "snapshot"],
   "permissions": ["core:default", "dialog:default"]
 }

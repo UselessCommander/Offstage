@@ -148,6 +148,14 @@ select { font: inherit; color: inherit; padding: 6px 8px; border: 1px solid var(
 .layers button[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 18%, transparent); font-weight: 600; }
 .layers em { font-style: normal; color: var(--muted); }
 
+/* AI */
+.bar button[aria-pressed=true] { color: var(--accent); font-weight: 600; }
+.bar button.working { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.thumb .here b { font-size: 10px; line-height: 1; color: var(--accent); }
+.switch { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.switch input { width: 18px; height: 18px; accent-color: var(--accent); }
+.snippet { margin: 0; padding: 10px 12px; max-height: 170px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; user-select: text; }
+
 /* Samarbejde */
 .avatars { display: flex; margin: 0 2px; }
 .avatars span { width: 28px; height: 28px; margin-left: -6px; display: grid; place-items: center; border: 2px solid var(--panel); border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; }

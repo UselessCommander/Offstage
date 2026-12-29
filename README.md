@@ -35,6 +35,7 @@ Dublering er afprøvet på en Mac. Resten af listen mangler. Start med **Skærme
 - [ ] Appen tvangslukkes under en præsentation (Mac: dubleringen kommer selv igen. Windows: appen tilbyder det ved næste start)
 - [ ] Kollab på samme wi-fi
 - [ ] Kollab med hver sit internet, fx den ene på mobilens hotspot
+- [ ] AI: Claude eller Cursor kan lave et slide og få et billede af det
 - [ ] AirPlay eller Miracast, hvis du bruger det
 
 ## Taster under præsentation
@@ -84,6 +85,16 @@ Forbindelsen går direkte mellem computerne med [iroh](https://docs.iroh.compute
 - Under **HTML** bliver koden først delt, når du klikker ud af feltet.
 - Imens du præsenterer, kan de andre rette, men publikum ser først ændringerne på slides, der ikke er indlæst endnu.
 
+## AI
+
+Tryk **AI**, slå adgangen til, og følg vejledningen for Claude Code, Claude på computeren eller Cursor. Derefter kan du skrive fx "lav tre slides om resultaterne i min åbne præsentation".
+
+- AI'en kan læse, tilføje, rette, flytte og slette slides, skrive noter og se et billede af resultatet. Hver handling kan fortrydes med Cmd/Ctrl+Z.
+- Adgangen er slået fra, til du selv slår den til. Forbindelsen er lokal og kræver en nøgle, som skiftes, hver gang appen åbner.
+- Det, AI'en læser, bliver sendt til udbyderen af den.
+- Flytter du Sufflør til en ny mappe, skal du kopiere opsætningen igen, fordi stien er en anden.
+- Billeder af slides virker på Mac og Linux. På Windows får AI'en kun tjek af layoutet.
+
 ## HTML
 
 - Hver yderste `<section>` bliver et slide på 1920 × 1080. Uden `<section>` bruges `.slide`, og ellers bliver hele siden ét slide.
@@ -108,5 +119,7 @@ Forbindelsen går direkte mellem computerne med [iroh](https://docs.iroh.compute
 - `src-tauri/src/deck.rs`: .deck-formatet
 - `src-tauri/src/protocol.rs`: serverer slides til de isolerede iframes
 - `src-tauri/src/collab.rs`: forbindelsen mellem computere
+- `src-tauri/src/mcp.rs`, `ai.rs` og `snapshot.rs`: MCP-server, lokal forbindelse og billeder
+- `src/ai/`: det, en AI kan gøre
 - `src/collab/`: fletning (Yjs), deltagere og dialog
 - `src/`: brugerfladen i React

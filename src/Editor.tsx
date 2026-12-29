@@ -4,6 +4,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open, save as saveDialog } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Canvas, type CanvasApi, type CanvasKey, type CanvasState, type Clip } from './Canvas'
+import { AiDialog } from './ai/AiDialog'
+import { useAi } from './ai/useAi'
 import { Avatars, CollabDialog } from './collab/CollabDialog'
 import { useCollab } from './collab/useCollab'
 import { type Deck, editUrl, type Slide, slideUrl } from './deck'
@@ -23,6 +25,7 @@ type Modal =
   | { kind: 'paste' }
   | { kind: 'displays' }
   | { kind: 'collab' }
+  | { kind: 'ai' }
   | { kind: 'recovery' }
   | { kind: 'mirror' }
   | { kind: 'failed'; message: string }
@@ -59,6 +62,7 @@ export function Editor() {
     },
     onMessage: setMessage,
   })
+  const ai = useAi(store, () => slide?.id)
   // Værten henter skrifttyper for alle, så de ikke bliver hentet flere gange.
   useFonts(collab.status === 'guest' ? null : ready, rewrite, setMessage)
   const clip = useRef<Clip | null>(null)
@@ -328,6 +332,7 @@ export function Editor() {
         <button className="quiet" onClick={redo} disabled={!canRedo}>Gentag</button>
         <button className="quiet" onClick={() => setModal({ kind: 'displays' })}>Skærme</button>
         <button className="quiet" aria-pressed={collab.active} onClick={() => setModal({ kind: 'collab' })}>Kollab</button>
+        <button className={ai.working ? 'quiet working' : 'quiet'} aria-pressed={ai.on} onClick={() => setModal({ kind: 'ai' })}>AI</button>
         <Avatars people={collab.people} />
         <button className="primary" onClick={() => present()} disabled={!slides.length || starting}>
           {starting ? 'Starter …' : 'Præsentér'}
@@ -385,6 +390,7 @@ export function Editor() {
                     <button className="thumb" aria-current={s.id === slide.id} aria-label={`Slide ${i + 1}`} onClick={() => setSelected(s.id)}>
                       <span className="number">{i + 1}</span>
                       <span className="here">
+                        {ai.slides.includes(s.id) && <b>AI</b>}
                         {collab.people.filter((p) => p.slide === s.id).map((p) => <i key={p.id} style={{ background: p.color }} title={p.name} />)}
                       </span>
                       <span className="mini">
@@ -486,6 +492,7 @@ export function Editor() {
           <CollabDialog collab={collab} empty={!slides.length} guarded={(proceed) => guarded(() => { setModal({ kind: 'collab' }); proceed() })} onDone={close} />
         </Dialog>
       )}
+      {modal?.kind === 'ai' && <Dialog title="Lad en AI hjælpe" onClose={close}><AiDialog ai={ai} /></Dialog>}
       {modal?.kind === 'displays' && <Dialog title="Skærme" onClose={close}><Displays /></Dialog>}
       {modal?.kind === 'recovery' && (
         <Dialog title="Du har en præsentation, der ikke blev gemt" onClose={close}>
