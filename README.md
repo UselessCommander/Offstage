@@ -22,7 +22,15 @@ Filen ender i mappen `Installation` sammen med en kort vejledning til modtageren
 
 Appen er ikke registreret hos Apple og Microsoft, så modtagerne får en advarsel, første gang de åbner filen. Vejledningen viser, hvad de skal trykke på. På Mac forsvinder advarslen med et Apple Developer-medlemskab: signér appen som beskrevet i [Tauris vejledning](https://v2.tauri.app/distribute/sign/macos/), og sæt `OFFSTAGE_INSTALLER_IDENTITY` til dit "Developer ID Installer"-certifikat.
 
-Ligger projektet på GitHub, bygger `.github/workflows/build.yml` begge filer. Et mærke som `v1.0.1` bliver til en udgivelse, de kan hentes fra.
+## Udgiv en ny version
+
+1. Hæv versionen i `src-tauri/tauri.conf.json`, `package.json` og `src-tauri/Cargo.toml`.
+2. Skriv, hvad der er nyt, i et afsnit med samme nummer i `NYHEDER.md`.
+3. Læg det på `main`.
+
+GitHub bygger så Mac- og Windows-filen og udgiver dem under Releases. Er versionen den samme som før, bliver der bygget, men ikke udgivet.
+
+Offstage spørger GitHub om den nyeste version, når appen åbner. Det kan slås fra nederst på startsiden. Filen bliver hentet fra Releases i det her repo og kontrolleret mod GitHubs kontrolsum, før guiden åbner. Repoet skal være offentligt, for ellers kan appen ikke se udgivelserne.
 
 Til udvikling: `npm run tauri dev`.
 

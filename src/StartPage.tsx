@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useState } from 'react'
 import { previewUrl } from './deck'
 import logo from './logo.svg'
+import type { useUpdate } from './useUpdate'
 import { SlideFrame } from './SlideFrame'
 
 type Card = { id: string; kind: 'template' | 'builtin' | 'recent'; title: string; slide: [string, string, number | null] | null; version: number }
@@ -9,6 +10,8 @@ type Recent = Card & { path: string; folder: string; opened: number; favorite: b
 type Page = { templates: Card[]; recent: Recent[] }
 
 type Props = {
+  updates: ReturnType<typeof useUpdate>
+  onUpdate: () => void
   /** Titlen på det, der allerede er åbent. */
   current: string | null
   onBack: () => void
@@ -61,6 +64,7 @@ export function StartPage(props: Props) {
         <strong>Offstage</strong>
         <span className="spacer" />
         {props.current !== null && <button onClick={props.onBack}>Tilbage til {props.current || 'præsentationen'}</button>}
+        {props.updates.update && <button className="new" onClick={props.onUpdate}>Opdatér til {props.updates.update.version}</button>}
         <button onClick={props.onJoin}>Deltag i Kollab</button>
         <button onClick={props.onPaste}>Indsæt kode</button>
         <button onClick={props.onImport}>Importér HTML</button>
@@ -136,6 +140,12 @@ export function StartPage(props: Props) {
           </p>
         )}
       </section>
+      <footer className="about">
+        <span>Offstage {props.updates.version}</span>
+        <button className="quiet" onClick={() => void props.updates.check(true).then((found) => found && props.onUpdate())}>Søg efter opdatering</button>
+        <label><input type="checkbox" checked={props.updates.automatic} onChange={props.updates.toggle} /> Søg selv, når appen åbner</label>
+        <span role="status">{props.updates.status}</span>
+      </footer>
     </div>
   )
 }

@@ -1,19 +1,19 @@
 name: Byg
+# Er versionen i src-tauri/tauri.conf.json ny, bliver den udgivet, når begge systemer er bygget.
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    tags: ['v*']
 permissions:
-  contents: write
+  contents: read
+concurrency:
+  group: byg
+  cancel-in-progress: false
 jobs:
   build:
     strategy:
-      fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-          - os: windows-latest
+        os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -31,12 +31,28 @@ jobs:
           name: offstage-${{ matrix.os }}
           path: Installation/*
           if-no-files-found: error
-      # Et mærke som v1.0.1 bliver til en udgivelse, man kan hente filerne fra.
-      - if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: filer
+          merge-multiple: true
+      - name: Udgiv, hvis versionen er ny
         run: |
-          gh release create "$GITHUB_REF_NAME" --title "Offstage ${GITHUB_REF_NAME#v}" --notes '' || true
-          shopt -s nullglob
-          gh release upload "$GITHUB_REF_NAME" Installation/*.pkg Installation/*.exe --clobber
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "Version $version er allerede udgivet."
+            exit 0
+          fi
+          awk -v v="## $version" '$0 == v {on = 1; next} /^## / {on = 0} on' NYHEDER.md > noter.md
+          # Alt lægges op på én gang, så ingen ser en udgivelse, der mangler den ene fil.
+          gh release create "v$version" --target "$GITHUB_SHA" --title "Offstage $version" --notes-file noter.md filer/*.pkg filer/*.exe

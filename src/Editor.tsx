@@ -28,6 +28,7 @@ import { StartPage } from './StartPage'
 import { SharedTextarea } from './SharedTextarea'
 import { SlideFrame } from './SlideFrame'
 import { useDeck } from './useDeck'
+import { UpdateDialog, useUpdate } from './useUpdate'
 import { useFonts } from './useFonts'
 
 type Opened = { deck: Deck; path: string | null }
@@ -35,6 +36,7 @@ type Modal =
   | { kind: 'paste' }
   | { kind: 'import'; input: Input }
   | { kind: 'export' }
+  | { kind: 'update' }
   | { kind: 'prototype'; current: Page | null }
   | { kind: 'displays' }
   | { kind: 'collab' }
@@ -86,6 +88,7 @@ export function Editor() {
   // Værten henter skrifttyper for alle, så de ikke bliver hentet flere gange.
   useFonts(collab.status === 'guest' ? null : ready, rewrite, setMessage)
   const data = useData(setMessage)
+  const updates = useUpdate()
   const [tab, setTab] = useState<Tab>('design')
   const clip = useRef<Clip | null>(null)
   /** Hvor der sidst blev klikket. Afgør, om Slet gælder slidet eller elementet. */
@@ -547,6 +550,8 @@ export function Editor() {
       )}
       {view === 'start' ? (
         <StartPage
+          updates={updates}
+          onUpdate={() => setModal({ kind: 'update' })}
           current={slides.length ? deck.title : null}
           onBack={() => setView('editor')}
           onBlank={createBlank}
@@ -572,6 +577,7 @@ export function Editor() {
         />
         <span className="muted status">{status}</span>
         <span className="spacer" />
+        {updates.update && <button className="quiet new" onClick={() => setModal({ kind: 'update' })}>Ny version</button>}
         <button className="quiet" onClick={saveNow} disabled={!slides.length}>Gem</button>
         <button className="quiet" disabled={!slides.length} onClick={() => { setTemplateName(deck.title); setModal({ kind: 'template' }) }}>Gem som skabelon</button>
         <button className="quiet" disabled={!slides.length} onClick={() => setModal({ kind: 'export' })}>Eksportér</button>
@@ -749,6 +755,12 @@ export function Editor() {
       )}
       {modal?.kind === 'import' && (
         <Importer input={modal.input} onDone={imported} onClose={closeImport} onFailed={(m) => { closeImport(); setMessage(m) }} />
+      )}
+      {modal?.kind === 'update' && updates.update && (
+        <UpdateDialog update={updates.update} current={updates.version} onClose={close} prepare={async () => {
+          if (collab.active) throw 'Stop samarbejdet, før du opdaterer.'
+          if (slides.length && !fresh || dirty) await save(path)
+        }} />
       )}
       {modal?.kind === 'export' && (
         <ExportDialog deck={deck} index={index} sync={sync} onClose={close} onDone={(m) => { close(); setMessage(m) }} />

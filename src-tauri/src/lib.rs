@@ -12,6 +12,7 @@ mod present;
 mod protocol;
 mod prototype;
 mod snapshot;
+mod update;
 
 use deck::{Assets, Deck};
 use display::DisplayManager;
@@ -331,6 +332,8 @@ pub fn run() {
             library::template_use,
             has_recovery,
             file_waiting,
+            update::update_check,
+            update::update_install,
             ai::ai_enable,
             ai::ai_program,
             ai::ai_reply,

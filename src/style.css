@@ -294,3 +294,9 @@ progress { width: 100%; accent-color: var(--accent); }
 .editor :is(input, textarea) { -webkit-user-select: text; user-select: text; }
 .panel .stack { display: grid; gap: 4px; }
 .panel .stack select { width: 100%; }
+
+/* Opdateringer */
+button.new { border-color: #e8a33d; background: var(--warn); font-weight: 600; }
+.notes-new { max-height: 34vh; overflow-y: auto; white-space: pre-wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px; }
+.about { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-top: 24px; color: var(--muted); font-size: 13px; }
+.about label { display: flex; align-items: center; gap: 6px; }
