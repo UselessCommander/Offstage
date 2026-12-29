@@ -1,0 +1,451 @@
+//! Deler HTML op i slides og samler et slide til et helt dokument igen.
+
+use crate::deck::{Assets, Deck, Slide, Source};
+use percent_encoding::percent_decode_str;
+use regex::Regex;
+use scraper::{ElementRef, Html, Node, Selector};
+use serde::Serialize;
+use std::collections::{BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
+
+/// HTML'en bor i en virtuel mappe fire niveauer nede, så "../billede.png" stadig virker.
+pub const BASE: &str = "r/r/r/r/";
+
+/// Kun almindelige webfiler kopieres med. Ellers kunne fremmed HTML pege på
+/// private filer på computeren og læse dem fra et slide.
+const ASSET_TYPES: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "ico", "css", "js", "mjs", "woff", "woff2", "ttf", "otf",
+    "mp4", "webm", "mov", "m4v", "mp3", "wav", "ogg", "m4a",
+];
+
+static CSS_URL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"url\(\s*['"]?([^'")]+?)['"]?\s*\)|@import\s+['"]([^'"]+)['"]"#).unwrap());
+
+#[derive(Serialize)]
+pub struct Imported {
+    pub deck: Deck,
+    pub warnings: Vec<String>,
+}
+
+fn select(css: &str) -> Selector {
+    Selector::parse(css).unwrap()
+}
+
+fn open_tag(element: &ElementRef) -> String {
+    format!("<{}{}>", element.value().name(), attributes(element))
+}
+
+fn attributes(element: &ElementRef) -> String {
+    element
+        .value()
+        .attrs()
+        .map(|(name, value)| format!(" {name}=\"{}\"", value.replace('&', "&amp;").replace('"', "&quot;")))
+        .collect()
+}
+
+/// Elementer, der matcher, og som ikke ligger inde i et andet match.
+fn outermost<'a>(document: &'a Html, css: &str) -> Vec<ElementRef<'a>> {
+    let selector = select(css);
+    document
+        .select(&selector)
+        .filter(|e| !e.ancestors().filter_map(ElementRef::wrap).any(|a| selector.matches(&a)))
+        .collect()
+}
+
+/// Tekst fra noter, hvor afsnit og linjeskift bevares.
+fn notes_text(element: ElementRef) -> String {
+    fn walk(element: ElementRef, out: &mut String) {
+        for child in element.children() {
+            match child.value() {
+                Node::Text(text) => {
+                    let words: Vec<_> = text.split_whitespace().collect();
+                    if text.starts_with(char::is_whitespace) && !out.ends_with(['\n', ' ']) && !out.is_empty() {
+                        out.push(' ');
+                    }
+                    out.push_str(&words.join(" "));
+                    if text.ends_with(char::is_whitespace) && !words.is_empty() {
+                        out.push(' ');
+                    }
+                }
+                Node::Element(tag) => {
+                    let block = matches!(tag.name(), "p" | "div" | "li" | "ul" | "ol" | "br" | "h1" | "h2" | "h3" | "h4");
+                    if block && tag.name() != "br" && !out.is_empty() && !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    if tag.name() == "li" {
+                        out.push_str("• ");
+                    }
+                    walk(ElementRef::wrap(child).unwrap(), out);
+                    if block && !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = String::new();
+    walk(element, &mut out);
+    out.lines().map(str::trim).collect::<Vec<_>>().join("\n").trim().to_string()
+}
+
+/// `new_id` giver id'er, der er unikke i resten af præsentationen.
+pub fn import(html: &str, title: &str, mut new_id: impl FnMut() -> String) -> Deck {
+    let mut document = Html::parse_document(html);
+
+    // <base> ville ødelægge stierne, og en indbygget CSP ville blokere tastaturet.
+    let unwanted: Vec<_> = document
+        .select(&select("base, meta[http-equiv]"))
+        .filter(|e| {
+            let kind = e.value().attr("http-equiv").unwrap_or("content-security-policy").to_lowercase();
+            kind == "content-security-policy" || kind == "refresh"
+        })
+        .map(|e| e.id())
+        .collect();
+    for id in unwanted {
+        document.tree.get_mut(id).unwrap().detach();
+    }
+
+    let mut css = "section";
+    if document.select(&select(css)).next().is_none() && outermost(&document, ".slide").len() > 1 {
+        css = ".slide";
+    }
+    let roots: Vec<_> = outermost(&document, css).iter().map(|e| e.id()).collect();
+
+    // Noterne trækkes ud, før slidens HTML gemmes.
+    let notes_selector = select("aside.notes");
+    let holders = if roots.is_empty() { vec![document.root_element().id()] } else { roots.clone() };
+    let mut all_notes = Vec::new();
+    for holder in holders {
+        let element = ElementRef::wrap(document.tree.get(holder).unwrap()).unwrap();
+        let found: Vec<_> = element.select(&notes_selector).map(|e| (e.id(), notes_text(e))).collect();
+        all_notes.push(found.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join("\n\n"));
+        for (id, _) in found {
+            document.tree.get_mut(id).unwrap().detach();
+        }
+    }
+
+    let one = |css: &str| document.select(&select(css)).next();
+    let (head, body) = (one("head"), one("body"));
+    let mut source = Source {
+        html_attrs: attributes(&document.root_element()),
+        body_attrs: body.map(|b| attributes(&b)).unwrap_or_default(),
+        head: head.map(|h| h.inner_html()).unwrap_or_default(),
+        scripts: String::new(),
+    };
+    let title = one("title")
+        .map(|t| t.text().collect::<String>().trim().to_string())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| title.to_string());
+
+    let source_id = new_id();
+    let mut slides = Vec::new();
+    let mut notes = all_notes.into_iter();
+    let mut add = |html: String, before: String, after: String| {
+        slides.push(Slide {
+            id: new_id(),
+            source: source_id.clone(),
+            notes: notes.next().unwrap_or_default(),
+            before,
+            after,
+            html: html.trim().to_string(),
+        })
+    };
+
+    if roots.is_empty() {
+        add(body.map(|b| b.inner_html()).unwrap_or_default(), String::new(), String::new());
+    } else {
+        let root_set: HashSet<_> = roots.iter().copied().collect();
+        for shared in document.select(&select("body script, body style, body link")) {
+            if shared.ancestors().any(|a| root_set.contains(&a.id())) {
+                continue;
+            }
+            let target = if shared.value().name() == "script" { &mut source.scripts } else { &mut source.head };
+            target.push_str(&shared.html());
+        }
+        for id in roots {
+            let element = ElementRef::wrap(document.tree.get(id).unwrap()).unwrap();
+            let mut wrappers: Vec<_> = element
+                .ancestors()
+                .filter_map(ElementRef::wrap)
+                .take_while(|a| a.value().name() != "body")
+                .collect();
+            wrappers.reverse();
+            let before = wrappers.iter().map(open_tag).collect();
+            let after = wrappers.iter().rev().map(|w| format!("</{}>", w.value().name())).collect();
+            add(element.html(), before, after);
+        }
+    }
+
+    let mut deck = Deck { title, slides, ..Deck::default() };
+    deck.sources.insert(source_id, source);
+    deck
+}
+
+fn extension(path: &str) -> String {
+    path.rsplit('/').next().unwrap_or("").rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default()
+}
+
+/// Henviser stien til noget, der skal kopieres med? Adresser på nettet samles for sig.
+fn sort_reference(reference: &str, local: &mut BTreeSet<String>, external: &mut BTreeSet<String>) {
+    let reference = reference.trim();
+    let lower = reference.to_lowercase();
+    if let Some(rest) = lower.strip_prefix("https://").or(lower.strip_prefix("http://")).or(lower.strip_prefix("//")) {
+        external.insert(rest.split(['/', '?', '#']).next().unwrap_or(rest).to_string());
+        return;
+    }
+    static SCHEME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-zA-Z][a-zA-Z0-9+.-]*:").unwrap());
+    if reference.is_empty() || reference.starts_with('#') || SCHEME.is_match(reference) {
+        return;
+    }
+    let path = reference.split(['?', '#']).next().unwrap_or_default();
+    local.insert(percent_decode_str(path).decode_utf8_lossy().into_owned());
+}
+
+fn css_references(css: &str, local: &mut BTreeSet<String>, external: &mut BTreeSet<String>) {
+    for found in CSS_URL.captures_iter(css) {
+        if let Some(reference) = found.get(1).or(found.get(2)) {
+            sort_reference(reference.as_str(), local, external);
+        }
+    }
+}
+
+fn html_references(html: &str) -> (BTreeSet<String>, BTreeSet<String>) {
+    let (mut local, mut external) = (BTreeSet::new(), BTreeSet::new());
+    let document = Html::parse_document(html);
+    for element in document.select(&select("*")) {
+        let value = element.value();
+        let skip_href = match value.name() {
+            "a" | "area" | "base" => true,
+            "link" => !matches!(value.attr("rel"), Some(r) if r.contains("stylesheet") || r.contains("load")),
+            _ => false,
+        };
+        for name in ["src", "poster", "href", "xlink:href", "data-src", "data-background-image"] {
+            if !(name.ends_with("href") && skip_href) {
+                if let Some(reference) = value.attr(name) {
+                    sort_reference(reference, &mut local, &mut external);
+                }
+            }
+        }
+        if let Some(set) = value.attr("srcset").filter(|s| !s.contains("data:")) {
+            for part in set.split(',') {
+                sort_reference(part.split_whitespace().next().unwrap_or(""), &mut local, &mut external);
+            }
+        }
+        if let Some(style) = value.attr("style") {
+            css_references(style, &mut local, &mut external);
+        }
+        if value.name() == "style" {
+            css_references(&element.text().collect::<String>(), &mut local, &mut external);
+        }
+    }
+    (local, external)
+}
+
+/// Løser en sti ud fra den virtuelle mappe. `None`, hvis den går for langt op.
+fn resolve(base: &str, reference: &str) -> Option<String> {
+    if reference.starts_with('/') || reference.contains(['\\', ':', '\0']) {
+        return None;
+    }
+    let mut parts: Vec<&str> = base.split('/').filter(|p| !p.is_empty()).collect();
+    for part in reference.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            name => parts.push(name),
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// Finder filen på disken for en virtuel sti ved at gå tilbage fra HTML-filens mappe.
+fn on_disk(folder: &Path, virtual_path: &str) -> PathBuf {
+    let base: Vec<_> = BASE.split('/').filter(|p| !p.is_empty()).collect();
+    let parts: Vec<_> = virtual_path.split('/').collect();
+    let common = base.iter().zip(&parts).take_while(|(a, b)| a == b).count();
+    let mut path = folder.to_path_buf();
+    for _ in common..base.len() {
+        path.push("..");
+    }
+    path.extend(&parts[common..]);
+    path
+}
+
+/// Kopierer relative filer ind i præsentationen og beskriver det, der ikke kunne komme med.
+pub fn collect_assets(html: &str, folder: Option<&Path>, source: &str, assets: &mut Assets) -> Vec<String> {
+    let (local, mut external) = html_references(html);
+    let mut missing = BTreeSet::new();
+    let mut queue: Vec<(String, String)> = local.into_iter().map(|r| (BASE.to_string(), r)).collect();
+    let mut seen = HashSet::new();
+
+    while let Some((base, reference)) = queue.pop() {
+        let kind = extension(&reference);
+        let found = resolve(&base, &reference).filter(|_| ASSET_TYPES.contains(&kind.as_str()));
+        let (Some(folder), Some(path)) = (folder, found) else {
+            missing.insert(reference);
+            continue;
+        };
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(on_disk(folder, &path)) else {
+            missing.insert(reference);
+            continue;
+        };
+        if kind == "css" {
+            let mut nested = BTreeSet::new();
+            css_references(&String::from_utf8_lossy(&bytes), &mut nested, &mut external);
+            let base = path.rsplit_once('/').map(|(b, _)| b.to_string()).unwrap_or_default();
+            queue.extend(nested.into_iter().map(|r| (base.clone(), r)));
+        }
+        assets.insert(format!("{source}/{path}"), Arc::new(bytes));
+    }
+
+    let list = |set: BTreeSet<String>| {
+        let total = set.len();
+        let mut text = set.into_iter().take(6).collect::<Vec<_>>().join(", ");
+        if total > 6 {
+            text.push_str(&format!(" og {} mere", total - 6));
+        }
+        text
+    };
+    let mut warnings = Vec::new();
+    if !missing.is_empty() {
+        let hint = if folder.is_none() { " Importér HTML-filen i stedet for at indsætte koden, så kommer de med." } else { "" };
+        warnings.push(format!("Disse filer kom ikke med: {}.{hint}", list(missing)));
+    }
+    if !external.is_empty() {
+        warnings.push(format!("Hentes fra nettet og virker ikke offline: {}.", list(external)));
+    }
+    warnings
+}
+
+const RESET: &str = "<style>:where(html,body){margin:0;width:1920px;height:1080px;overflow:hidden}\
+:where(body>section){box-sizing:border-box;width:100%;height:100%}</style>";
+
+/// Statiske miniaturer kører uden scripts, så animationer springes til slutningen.
+const STILL: &str = "<style>*,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;\
+animation-iteration-count:1!important;animation-fill-mode:both!important;transition:none!important}</style>";
+
+const BRIDGE: &str = include_str!("bridge.js");
+
+fn with_active_class(html: &str) -> String {
+    let mut fragment = Html::parse_fragment(html);
+    let Some(id) = fragment.root_element().child_elements().next().map(|e| e.id()) else { return html.into() };
+    let old = fragment.tree.get(id).unwrap().value().as_element().and_then(|e| e.attr("class")).unwrap_or("").to_string();
+    // scraper kan ikke ændre attributter, så det gøres i teksten for det første tag.
+    let element = ElementRef::wrap(fragment.tree.get(id).unwrap()).unwrap();
+    let mut tag = format!("<{}", element.value().name());
+    for (name, value) in element.value().attrs().filter(|(name, _)| *name != "class") {
+        tag.push_str(&format!(" {name}=\"{}\"", value.replace('&', "&amp;").replace('"', "&quot;")));
+    }
+    tag.push_str(&format!(" class=\"{} active present visible current\">", old.replace('"', "&quot;")));
+    let result = format!("{tag}{}</{}>", element.inner_html(), element.value().name());
+    fragment.tree.get_mut(id).unwrap().detach();
+    result
+}
+
+pub fn document(source: &Source, slide: &Slide, still: bool) -> String {
+    let (extra, content, scripts) = if still {
+        (STILL.to_string(), with_active_class(&slide.html), "")
+    } else {
+        (format!("<script>{BRIDGE}</script>"), slide.html.clone(), source.scripts.as_str())
+    };
+    let Source { html_attrs, body_attrs, head, .. } = source;
+    let Slide { before, after, .. } = slide;
+    format!(
+        "<!doctype html><html{html_attrs}><head><meta charset=\"utf-8\">{RESET}{head}{extra}</head>\
+<body{body_attrs}>{before}{content}{after}{scripts}</body></html>"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(html: &str) -> Deck {
+        let mut n = 0;
+        import(html, "Uden titel", || {
+            n += 1;
+            format!("id{n}")
+        })
+    }
+
+    #[test]
+    fn sections_become_slides_with_shared_head() {
+        let deck = run("<title>Min tale</title><style>h1{color:red}</style><body class=x><main id=m>\
+<section><h1>A</h1></section><section><h1>B</h1><section>indre</section></section></main><script>go()</script>");
+        assert_eq!(deck.title, "Min tale");
+        assert_eq!(deck.slides.len(), 2);
+        assert!(deck.slides[1].html.contains("indre"));
+        assert_eq!(deck.slides[0].before, "<main id=\"m\">");
+        assert_eq!(deck.slides[0].after, "</main>");
+        let source = deck.sources.values().next().unwrap();
+        assert!(source.head.contains("color:red") && source.scripts.contains("go()"));
+        assert_eq!(source.body_attrs, " class=\"x\"");
+    }
+
+    #[test]
+    fn notes_are_extracted_and_removed() {
+        let deck = run("<section>Synlig<aside class=\"notes\"><p>Første</p><p>Anden <b>linje</b> her</p></aside></section>");
+        assert_eq!(deck.slides[0].notes, "Første\nAnden linje her");
+        assert!(!deck.slides[0].html.contains("Første"));
+        assert!(deck.slides[0].html.contains("Synlig"));
+    }
+
+    #[test]
+    fn without_sections_it_is_one_slide() {
+        let deck = run("<h1>Hej</h1><aside class=notes>Note</aside>");
+        assert_eq!(deck.slides.len(), 1);
+        assert_eq!(deck.slides[0].notes, "Note");
+        assert_eq!(deck.slides[0].html, "<h1>Hej</h1>");
+    }
+
+    #[test]
+    fn slide_divs_are_a_fallback() {
+        assert_eq!(run("<div class=slide>1</div><div class='slide active'>2</div>").slides.len(), 2);
+    }
+
+    #[test]
+    fn script_text_is_not_escaped() {
+        let deck = run("<section><script>if (a < b && c) {}</script></section>");
+        assert!(deck.slides[0].html.contains("a < b && c"));
+    }
+
+    #[test]
+    fn assets_are_copied_and_private_files_are_not() {
+        let root = std::env::temp_dir().join(format!("suffloer-assets-{}", std::process::id()));
+        let web = root.join("web");
+        std::fs::create_dir_all(web.join("css")).unwrap();
+        std::fs::create_dir_all(root.join("img")).unwrap();
+        std::fs::write(web.join("css/a.css"), "body{background:url(../bg.png)}").unwrap();
+        std::fs::write(web.join("bg.png"), "bg").unwrap();
+        std::fs::write(root.join("img/æ b.png"), "x").unwrap();
+        std::fs::write(root.join("id_rsa"), "hemmelig").unwrap();
+        let mut assets = Assets::new();
+        let warnings = collect_assets(
+            "<link rel=stylesheet href=css/a.css><img src='../img/%C3%A6%20b.png'><img src=../id_rsa>\
+<a href=https://link.dk>x</a><img src=https://cdn.dk/x.png>",
+            Some(&web),
+            "k",
+            &mut assets,
+        );
+        let mut keys: Vec<_> = assets.keys().cloned().collect();
+        keys.sort();
+        assert_eq!(keys, ["k/r/r/r/img/æ b.png", "k/r/r/r/r/bg.png", "k/r/r/r/r/css/a.css"]);
+        assert!(warnings[0].contains("id_rsa"));
+        assert!(warnings[1].contains("cdn.dk") && !warnings[1].contains("link.dk"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn still_slides_have_no_shared_scripts() {
+        let deck = run("<section class=a>x</section><script>go()</script>");
+        let still = document(deck.sources.values().next().unwrap(), &deck.slides[0], true);
+        assert!(!still.contains("go()"));
+        assert!(still.contains("class=\"a active present visible current\""));
+    }
+}

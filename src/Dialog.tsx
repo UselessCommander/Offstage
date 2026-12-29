@@ -1,0 +1,19 @@
+import { type ReactNode, useEffect, useRef } from 'react'
+
+export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current!
+    if (!dialog.open) dialog.showModal()
+    dialog.querySelector<HTMLElement>('textarea, .primary')?.focus()
+  }, [])
+  return (
+    <dialog ref={ref} onCancel={(e) => { e.preventDefault(); onClose() }} aria-label={title}>
+      <header>
+        <h2>{title}</h2>
+        <button className="quiet" onClick={onClose}>Luk</button>
+      </header>
+      {children}
+    </dialog>
+  )
+}

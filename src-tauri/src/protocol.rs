@@ -1,0 +1,97 @@
+//! slide://localhost/s/<source>/<sti>: serverer kun indhold fra den åbne præsentation.
+
+use crate::{deck, html, AppState};
+use percent_encoding::percent_decode_str;
+use tauri::http::{header, Request, Response, StatusCode};
+
+const SLIDE_PREFIX: &str = "__slide-";
+
+fn mime(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("").to_lowercase().as_str() {
+        "html" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "ico" => "image/x-icon",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        "mp4" | "m4v" => "video/mp4",
+        "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "wav" => "audio/wav",
+        "ogg" => "audio/ogg",
+        _ => "application/octet-stream",
+    }
+}
+
+/// "bytes=a-b" som (start, slut), begge inklusive. Safari kræver det for video.
+fn range(value: &str, length: usize) -> Option<(usize, usize)> {
+    let (start, end) = value.strip_prefix("bytes=")?.split_once('-')?;
+    let last = length.checked_sub(1)?;
+    let (start, end) = match (start, end) {
+        ("", suffix) => (length.saturating_sub(suffix.parse().ok()?), last),
+        (start, "") => (start.parse().ok()?, last),
+        (start, end) => (start.parse().ok()?, end.parse::<usize>().ok()?.min(last)),
+    };
+    (start <= end).then_some((start, end))
+}
+
+pub fn respond(state: &AppState, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    // Iframes er isolerede og har ingen origin, så skrifttyper og moduler kræver CORS.
+    let base = || {
+        Response::builder()
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .header(header::CACHE_CONTROL, "no-store")
+            .header(header::ACCEPT_RANGES, "bytes")
+    };
+    let not_found = || base().status(StatusCode::NOT_FOUND).body(Vec::new()).unwrap();
+
+    let path = percent_decode_str(request.uri().path()).decode_utf8_lossy().into_owned();
+    let Some(key) = path.strip_prefix("/s/").filter(|p| deck::valid_asset_path(p)) else { return not_found() };
+
+    let file = key.rsplit('/').next().unwrap_or_default();
+    if let Some(id) = file.strip_prefix(SLIDE_PREFIX).and_then(|f| f.strip_suffix(".html")) {
+        let open = state.open.lock().unwrap();
+        let Some(slide) = open.deck.slides.iter().find(|s| s.id == id) else { return not_found() };
+        let Some(source) = open.deck.sources.get(&slide.source) else { return not_found() };
+        let still = request.uri().query().is_some_and(|q| q.contains("still"));
+        let body = html::document(source, slide, still).into_bytes();
+        return base().header(header::CONTENT_TYPE, mime(file)).body(body).unwrap();
+    }
+
+    let Some(bytes) = state.open.lock().unwrap().assets.get(key).cloned() else { return not_found() };
+    let response = base().header(header::CONTENT_TYPE, mime(file));
+    let wanted = request.headers().get(header::RANGE).and_then(|v| v.to_str().ok());
+    match wanted.and_then(|v| range(v, bytes.len())) {
+        Some((start, end)) => response
+            .status(StatusCode::PARTIAL_CONTENT)
+            .header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{}", bytes.len()))
+            .body(bytes[start..=end].to_vec())
+            .unwrap(),
+        None => response.body(bytes.to_vec()).unwrap(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::range;
+
+    #[test]
+    fn ranges() {
+        assert_eq!(range("bytes=0-1", 10), Some((0, 1)));
+        assert_eq!(range("bytes=5-", 10), Some((5, 9)));
+        assert_eq!(range("bytes=-3", 10), Some((7, 9)));
+        assert_eq!(range("bytes=2-99", 10), Some((2, 9)));
+        assert_eq!(range("bytes=10-", 10), None);
+        assert_eq!(range("bytes=0-", 0), None);
+    }
+}

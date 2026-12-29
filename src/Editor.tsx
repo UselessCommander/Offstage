@@ -1,0 +1,412 @@
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { open, save as saveDialog } from '@tauri-apps/plugin-dialog'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { type Deck, type Slide, slideUrl } from './deck'
+import { Dialog } from './Dialog'
+import { Displays } from './Displays'
+import { example } from './example'
+import { SlideFrame } from './SlideFrame'
+import { useDeck } from './useDeck'
+
+type Imported = { deck: Deck; warnings: string[] }
+type Opened = { deck: Deck; path: string | null }
+type Modal =
+  | { kind: 'paste' }
+  | { kind: 'displays' }
+  | { kind: 'recovery' }
+  | { kind: 'mirror' }
+  | { kind: 'failed'; message: string }
+  | { kind: 'unsaved'; proceed: () => void }
+
+const blank = {
+  source: {
+    htmlAttrs: ' lang="da"',
+    bodyAttrs: '',
+    head: '<style>body{font-family:system-ui,sans-serif;background:#fff;color:#1b1f1d}section{padding:130px 150px}h1{font-size:130px;line-height:1.05;margin:0 0 50px}p{font-size:46px;line-height:1.45;margin:0}</style>',
+    scripts: '',
+  },
+  html: '<section>\n  <h1>Overskrift</h1>\n  <p>Tekst</p>\n</section>',
+}
+
+const fileName = (path: string) => path.split(/[\\/]/).pop()!.replace(/\.deck$/i, '')
+
+export function Editor() {
+  const [message, setMessage] = useState('')
+  const { deck, ready, dirty, replace, change, undo, redo, canUndo, canRedo, sync, save } = useDeck(setMessage)
+  const [selected, setSelected] = useState('')
+  const [path, setPath] = useState<string | null>(null)
+  const [showCode, setShowCode] = useState(false)
+  const [modal, setModal] = useState<Modal | null>(null)
+  const [pasted, setPasted] = useState('')
+  const [starting, setStarting] = useState(false)
+  const [dragged, setDragged] = useState<string | null>(null)
+  const [dropAt, setDropAt] = useState<number | null>(null)
+
+  const slides = deck?.slides ?? []
+  const index = Math.max(0, slides.findIndex((s) => s.id === selected))
+  const slide: Slide | undefined = slides[index]
+
+  const attempt = useCallback(async (work: () => Promise<unknown>) => {
+    try {
+      await work()
+    } catch (e) {
+      setMessage(String(e))
+    }
+  }, [])
+
+  useEffect(() => {
+    void attempt(async () => {
+      replace(await invoke<Deck>('get_deck'), true)
+      const report = await invoke<{ was_mirrored: boolean }>('display_report').catch(() => null)
+      if (report?.was_mirrored) setModal({ kind: 'mirror' })
+      else if (await invoke<boolean>('has_recovery')) setModal({ kind: 'recovery' })
+    })
+  }, [attempt, replace])
+
+  useEffect(() => {
+    const listening = listen<number>('present-ended', (e) => {
+      setDeckIndex.current(e.payload)
+    })
+    return () => void listening.then((off) => off())
+  }, [])
+  const setDeckIndex = useRef((_: number) => {})
+  setDeckIndex.current = (i) => setSelected(slides[i]?.id ?? '')
+
+  useEffect(() => {
+    if (deck) void getCurrentWindow().setTitle(`${deck.title} – Sufflør`)
+  }, [deck?.title])
+
+  // Gemmer selv kort efter hver ændring: i filen, eller som sikkerhedskopi, hvis der ikke er en endnu.
+  useEffect(() => {
+    if (!deck || !dirty || !deck.slides.length) return
+    const timer = setTimeout(() => attempt(() => save(path)), 1500)
+    return () => clearTimeout(timer)
+  }, [deck, dirty, path, save, attempt])
+
+  const saveAs = () =>
+    attempt(async () => {
+      const chosen = await saveDialog({
+        defaultPath: `${(deck?.title || 'Præsentation').replace(/[\\/:*?"<>|]/g, '-')}.deck`,
+        filters: [{ name: 'Sufflør', extensions: ['deck'] }],
+      })
+      if (!chosen) return
+      await save(chosen)
+      setPath(chosen)
+    })
+  const saveNow = () => (path ? attempt(() => save(path)) : saveAs())
+
+  /** Uden fil findes arbejdet kun som sikkerhedskopi, og den bliver overskrevet. */
+  const guarded = (proceed: () => void) => {
+    if (slides.length && !path) setModal({ kind: 'unsaved', proceed })
+    else void attempt(async () => {
+      if (dirty && path) await save(path)
+      proceed()
+    })
+  }
+
+  const createNew = () =>
+    guarded(() => attempt(async () => {
+      replace(await invoke<Deck>('new_deck'), true)
+      setPath(null)
+      setMessage('')
+    }))
+
+  const load = (opened: Opened) => {
+    replace(opened.deck, true)
+    setPath(opened.path)
+    setSelected(opened.deck.slides[0]?.id ?? '')
+    setMessage('')
+  }
+
+  const openFile = () =>
+    guarded(() => attempt(async () => {
+      const chosen = await open({ filters: [{ name: 'Sufflør', extensions: ['deck'] }] })
+      if (chosen) load(await invoke<Opened>('open_deck', { path: chosen }))
+    }))
+
+  const addImported = ({ deck: added, warnings }: Imported) => {
+    change((d) => {
+      const at = d.slides.length ? index + 1 : 0
+      return {
+        ...d,
+        title: d.slides.length ? d.title : added.title,
+        sources: { ...d.sources, ...added.sources },
+        slides: [...d.slides.slice(0, at), ...added.slides, ...d.slides.slice(at)],
+      }
+    })
+    setSelected(added.slides[0].id)
+    setMessage(warnings.join(' '))
+  }
+
+  const importFile = () =>
+    attempt(async () => {
+      const chosen = await open({ filters: [{ name: 'HTML', extensions: ['html', 'htm'] }] })
+      if (chosen) addImported(await invoke<Imported>('import_file', { path: chosen }))
+    })
+  const importText = (html: string) =>
+    attempt(async () => addImported(await invoke<Imported>('import_text', { html })))
+
+  const addBlank = () =>
+    attempt(async () => {
+      const [id, sourceId] = await Promise.all([invoke<string>('create_id'), invoke<string>('create_id')])
+      // Et nyt slide arver stilen fra det valgte.
+      const like = slide
+      const added: Slide = like
+        ? { ...like, id, notes: '', html: blank.html }
+        : { id, source: sourceId, notes: '', before: '', after: '', html: blank.html }
+      change((d) => ({
+        ...d,
+        sources: like ? d.sources : { ...d.sources, [sourceId]: blank.source },
+        slides: [...d.slides.slice(0, index + 1), added, ...d.slides.slice(index + 1)],
+      }))
+      setSelected(id)
+    })
+
+  const duplicate = () =>
+    attempt(async () => {
+      const id = await invoke<string>('create_id')
+      change((d) => ({ ...d, slides: d.slides.flatMap((s) => (s.id === slide?.id ? [s, { ...s, id }] : [s])) }))
+      setSelected(id)
+    })
+
+  const remove = () => {
+    if (!slide) return
+    setSelected((slides[index + 1] ?? slides[index - 1])?.id ?? '')
+    change((d) => ({ ...d, slides: d.slides.filter((s) => s.id !== slide.id) }))
+  }
+
+  const move = (id: string, to: number) => {
+    const from = slides.findIndex((s) => s.id === id)
+    const target = from < to ? to - 1 : to
+    if (from < 0 || target === from || target < 0 || target >= slides.length) return
+    change((d) => {
+      const rest = d.slides.filter((s) => s.id !== id)
+      rest.splice(target, 0, d.slides[from])
+      return { ...d, slides: rest }
+    })
+  }
+
+  const edit = (part: Partial<Slide>, key: string) =>
+    change((d) => ({ ...d, slides: d.slides.map((s) => (s.id === slide?.id ? { ...s, ...part } : s)) }), key + slide?.id)
+
+  const present = async (single = false) => {
+    if (!slides.length || starting) return
+    setStarting(true)
+    setModal(null)
+    try {
+      await sync()
+      await invoke('present_start', { index, single })
+    } catch (e) {
+      setModal({ kind: 'failed', message: String(e) })
+    }
+    setStarting(false)
+  }
+
+  const onKey = useRef((_: KeyboardEvent) => {})
+  onKey.current = (e) => {
+    if (modal) return
+    const command = e.metaKey || e.ctrlKey
+    const typing = (e.target as HTMLElement).closest('input, textarea')
+    const key = e.key.toLowerCase()
+    if (command && key === 's') void (e.shiftKey ? saveAs() : saveNow())
+    else if (command && key === 'o') openFile()
+    else if (command && key === 'z') (e.shiftKey ? redo : undo)()
+    else if (command && key === 'y') redo()
+    else if (e.key === 'F5' || (command && e.key === 'Enter')) void present()
+    else if (typing) return
+    else if (e.altKey && e.key === 'ArrowUp' && slide) move(slide.id, index - 1)
+    else if (e.altKey && e.key === 'ArrowDown' && slide) move(slide.id, index + 2)
+    else if (e.key === 'ArrowUp' && slides[index - 1]) setSelected(slides[index - 1].id)
+    else if (e.key === 'ArrowDown' && slides[index + 1]) setSelected(slides[index + 1].id)
+    else if (e.key === 'Delete' || e.key === 'Backspace') remove()
+    else return
+    e.preventDefault()
+  }
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => onKey.current(e)
+    addEventListener('keydown', listener)
+    return () => removeEventListener('keydown', listener)
+  }, [])
+
+  useEffect(() => {
+    document.querySelector('.thumb[aria-current=true]')?.scrollIntoView({ block: 'nearest' })
+  }, [selected])
+
+  if (!deck || !ready) return null
+  const close = () => setModal(null)
+  const shown = ready.slides.find((s) => s.id === slide?.id)
+  const status = !slides.length ? '' : dirty ? 'Gemmer …' : path ? `Gemt i ${fileName(path)}` : 'Ikke gemt som fil endnu'
+
+  return (
+    <main className="editor">
+      <header className="bar">
+        <input
+          className="title"
+          aria-label="Titel"
+          value={deck.title}
+          onChange={(e) => change((d) => ({ ...d, title: e.target.value }), 'title')}
+        />
+        <span className="muted status">{status}</span>
+        <span className="spacer" />
+        <button className="quiet" onClick={createNew}>Ny</button>
+        <button className="quiet" onClick={openFile}>Åbn</button>
+        <button className="quiet" onClick={saveNow} disabled={!slides.length}>Gem</button>
+        <button className="quiet" onClick={undo} disabled={!canUndo}>Fortryd</button>
+        <button className="quiet" onClick={redo} disabled={!canRedo}>Gentag</button>
+        <button className="quiet" onClick={() => setModal({ kind: 'displays' })}>Skærme</button>
+        <button className="primary" onClick={() => present()} disabled={!slides.length || starting}>
+          {starting ? 'Starter …' : 'Præsentér'}
+        </button>
+      </header>
+
+      {message && (
+        <p className="message" role="status">
+          <span>{message}</span>
+          <button className="quiet" onClick={() => setMessage('')}>Skjul</button>
+        </p>
+      )}
+
+      {!slide ? (
+        <section className="empty">
+          <h1>Start med din HTML</h1>
+          <p>Hver &lt;section&gt; bliver til et slide. Talenoter kan ligge i &lt;aside class="notes"&gt;, eller du kan skrive dem her.</p>
+          <div className="row">
+            <button className="primary" onClick={importFile}>Vælg HTML-fil</button>
+            <button onClick={() => setModal({ kind: 'paste' })}>Indsæt kode</button>
+            <button onClick={addBlank}>Tomt slide</button>
+            <button className="quiet" onClick={() => importText(example)}>Se et eksempel</button>
+          </div>
+        </section>
+      ) : (
+        <div className="work">
+          <aside className="list">
+            <ol onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDropAt(null)}>
+              {slides.map((s, i) => {
+                const still = ready.slides.find((r) => r.id === s.id)
+                return (
+                  <li
+                    key={s.id}
+                    draggable
+                    className={dropAt === i ? 'drop-before' : dropAt === i + 1 && i === slides.length - 1 ? 'drop-after' : ''}
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('text/plain', s.id)
+                      e.dataTransfer.effectAllowed = 'move'
+                      setDragged(s.id)
+                    }}
+                    onDragEnd={() => { setDragged(null); setDropAt(null) }}
+                    onDragOver={(e) => {
+                      if (!dragged) return
+                      e.preventDefault()
+                      const box = e.currentTarget.getBoundingClientRect()
+                      setDropAt(e.clientY < box.top + box.height / 2 ? i : i + 1)
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      if (dragged && dropAt !== null) move(dragged, dropAt)
+                      setDragged(null)
+                      setDropAt(null)
+                    }}
+                  >
+                    <button className="thumb" aria-current={s.id === slide.id} aria-label={`Slide ${i + 1}`} onClick={() => setSelected(s.id)}>
+                      <span className="number">{i + 1}</span>
+                      <span className="mini">
+                        {still && <LazyFrame url={slideUrl(ready, still, true)} title={`Slide ${i + 1}`} />}
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ol>
+            <div className="add">
+              <button onClick={importFile}>HTML-fil</button>
+              <button onClick={() => setModal({ kind: 'paste' })}>Kode</button>
+              <button onClick={addBlank}>Tomt</button>
+            </div>
+          </aside>
+
+          <section className="center">
+            <div className="tools">
+              <div className="tabs">
+                <button aria-pressed={!showCode} onClick={() => setShowCode(false)}>Slide</button>
+                <button aria-pressed={showCode} onClick={() => setShowCode(true)}>HTML</button>
+              </div>
+              <span className="spacer" />
+              <button className="quiet" onClick={duplicate}>Dublér</button>
+              <button className="quiet" onClick={remove}>Slet</button>
+            </div>
+            {showCode ? (
+              <textarea className="code" aria-label="HTML" spellCheck={false} value={slide.html} onChange={(e) => edit({ html: e.target.value }, 'html')} />
+            ) : (
+              <div className="stage">{shown && <SlideFrame key={shown.id} url={slideUrl(ready, shown)} title="Valgt slide" />}</div>
+            )}
+            <label className="notes">
+              <span>Noter</span>
+              <textarea value={slide.notes} placeholder="Kun du ser dem, når du præsenterer" onChange={(e) => edit({ notes: e.target.value }, 'notes')} />
+            </label>
+          </section>
+        </div>
+      )}
+
+      {modal?.kind === 'paste' && (
+        <Dialog title="Indsæt HTML" onClose={close}>
+          <textarea className="code" aria-label="HTML-kode" spellCheck={false} value={pasted} onChange={(e) => setPasted(e.target.value)} />
+          <div className="row">
+            <button className="primary" disabled={!pasted.trim()} onClick={() => { void importText(pasted); setPasted(''); close() }}>Lav slides</button>
+          </div>
+        </Dialog>
+      )}
+      {modal?.kind === 'displays' && <Dialog title="Skærme" onClose={close}><Displays /></Dialog>}
+      {modal?.kind === 'recovery' && (
+        <Dialog title="Du har en præsentation, der ikke blev gemt" onClose={close}>
+          <p>Vil du fortsætte, hvor du slap?</p>
+          <div className="row">
+            <button className="primary" onClick={() => { close(); void attempt(async () => load(await invoke<Opened>('open_recovery'))) }}>Fortsæt</button>
+            <button onClick={() => { close(); void attempt(() => invoke('new_deck')) }}>Slet den</button>
+          </div>
+        </Dialog>
+      )}
+      {modal?.kind === 'mirror' && (
+        <Dialog title="Skærmene er stadig udvidet" onClose={close}>
+          <p>Sufflør lukkede uventet midt i en præsentation. Før det var skærmene dubleret.</p>
+          <div className="row">
+            <button className="primary" onClick={() => { close(); void attempt(() => invoke('display_action', { action: 'mirror' })) }}>Dublér igen</button>
+            <button onClick={() => { close(); void attempt(() => invoke('display_action', { action: 'forget' })) }}>Behold udvidet</button>
+          </div>
+        </Dialog>
+      )}
+      {modal?.kind === 'failed' && (
+        <Dialog title="Kunne ikke starte på den eksterne skærm" onClose={close}>
+          <p>{modal.message}</p>
+          <p>Du kan vise slides uden noter på denne skærm. Tryk N undervejs for at slå noterne til.</p>
+          <div className="row">
+            <button className="primary" onClick={() => present()}>Prøv igen</button>
+            <button onClick={() => present(true)}>Vis på én skærm</button>
+          </div>
+        </Dialog>
+      )}
+      {modal?.kind === 'unsaved' && (
+        <Dialog title="Gem præsentationen først?" onClose={close}>
+          <p>Den er ikke gemt som fil og forsvinder, når du går videre.</p>
+          <div className="row">
+            <button className="primary" onClick={() => { close(); void saveAs() }}>Gem som fil</button>
+            <button onClick={() => { const { proceed } = modal; close(); proceed() }}>Fortsæt uden at gemme</button>
+          </div>
+        </Dialog>
+      )}
+    </main>
+  )
+}
+
+/** Indlæser først miniaturen, når den er ved at være synlig. */
+function LazyFrame({ url, title }: { url: string; title: string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [near, setNear] = useState(false)
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { rootMargin: '400px' })
+    observer.observe(ref.current!)
+    return () => observer.disconnect()
+  }, [])
+  return <span ref={ref}>{near && <SlideFrame url={url} title={title} still />}</span>
+}

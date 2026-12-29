@@ -1,0 +1,217 @@
+//! Datamodel og .deck-filen: en zip med manifest.json, slides/ og assets/.
+
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::File;
+use std::io::{Read, Write};
+use std::path::Path;
+use std::sync::Arc;
+use zip::write::SimpleFileOptions;
+
+pub const VERSION: u32 = 1;
+const MAX_UNPACKED: u64 = 2 * 1024 * 1024 * 1024;
+
+/// Det, som alle slides fra samme HTML-fil deler.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Source {
+    pub html_attrs: String,
+    pub body_attrs: String,
+    pub head: String,
+    /// Scripts, der lå uden for slides.
+    pub scripts: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Slide {
+    pub id: String,
+    pub source: String,
+    pub notes: String,
+    /// Åbne- og lukketags for de elementer, sliden lå i. CSS kan afhænge af dem.
+    pub before: String,
+    pub after: String,
+    /// Ligger i sin egen fil i .deck, så manifestet er til at læse.
+    #[serde(default)]
+    pub html: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Deck {
+    pub version: u32,
+    pub title: String,
+    pub sources: BTreeMap<String, Source>,
+    pub slides: Vec<Slide>,
+}
+
+impl Default for Deck {
+    fn default() -> Self {
+        Self { version: VERSION, title: "Uden titel".into(), sources: BTreeMap::new(), slides: Vec::new() }
+    }
+}
+
+/// Nøgle: "<source>/<sti>".
+pub type Assets = HashMap<String, Arc<Vec<u8>>>;
+
+/// Id'er bliver til filnavne og URL'er, så de må kun være simple.
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+pub fn valid_asset_path(path: &str) -> bool {
+    !path.contains(['\\', ':', '\0']) && path.split('/').all(|p| !p.is_empty() && p != "." && p != "..")
+}
+
+pub fn validate(deck: &Deck) -> Result<(), String> {
+    let mut seen = HashSet::new();
+    for slide in &deck.slides {
+        if !valid_id(&slide.id) || !seen.insert(&slide.id) {
+            return Err("Filen har et ugyldigt slide-id.".into());
+        }
+        if !deck.sources.contains_key(&slide.source) {
+            return Err("Filen mangler opsætningen til et slide.".into());
+        }
+    }
+    if !deck.sources.keys().all(|id| valid_id(id)) {
+        return Err("Filen har et ugyldigt kilde-id.".into());
+    }
+    Ok(())
+}
+
+pub fn save(path: &Path, deck: &Deck, assets: &Assets) -> Result<(), String> {
+    validate(deck)?;
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".tmp");
+    let temporary = std::path::PathBuf::from(temporary);
+    let result = write_zip(&temporary, deck, assets)
+        .and_then(|_| std::fs::rename(&temporary, path).map_err(|e| e.to_string()));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    result.map_err(|e| format!("Kunne ikke gemme: {e}"))
+}
+
+fn write_zip(path: &Path, deck: &Deck, assets: &Assets) -> Result<(), String> {
+    let text = |e: &dyn std::fmt::Display| e.to_string();
+    let mut zip = zip::ZipWriter::new(File::create(path).map_err(|e| text(&e))?);
+    let options = SimpleFileOptions::default().large_file(false);
+    let mut add = |name: String, bytes: &[u8]| -> Result<(), String> {
+        zip.start_file(name, options).map_err(|e| text(&e))?;
+        zip.write_all(bytes).map_err(|e| text(&e))
+    };
+
+    let mut manifest = deck.clone();
+    manifest.version = VERSION;
+    // Kilder, der ikke længere bruges af noget slide, ryger ud ved gem.
+    manifest.sources.retain(|id, _| deck.slides.iter().any(|s| &s.source == id));
+    for slide in &mut manifest.slides {
+        add(format!("slides/{}.html", slide.id), slide.html.as_bytes())?;
+        slide.html.clear();
+    }
+    add("manifest.json".into(), &serde_json::to_vec_pretty(&manifest).map_err(|e| text(&e))?)?;
+    for (key, bytes) in assets {
+        let source = key.split('/').next().unwrap_or_default();
+        if manifest.sources.contains_key(source) {
+            add(format!("assets/{key}"), bytes)?;
+        }
+    }
+    zip.finish().and_then(|file| file.sync_all().map_err(Into::into)).map_err(|e| text(&e))
+}
+
+pub fn open(path: &Path) -> Result<(Deck, Assets), String> {
+    let broken = |e: &dyn std::fmt::Display| format!("Kunne ikke åbne filen: {e}");
+    let mut zip = zip::ZipArchive::new(File::open(path).map_err(|e| broken(&e))?).map_err(|e| broken(&e))?;
+    let mut manifest = None;
+    let mut slides = HashMap::new();
+    let mut assets = Assets::new();
+    let mut remaining = MAX_UNPACKED;
+
+    for i in 0..zip.len() {
+        let entry = zip.by_index(i).map_err(|e| broken(&e))?;
+        if entry.is_dir() {
+            continue;
+        }
+        let name = entry.name().map_err(|e| broken(&e))?.into_owned();
+        if !valid_asset_path(&name) {
+            return Err(format!("Filen har en ugyldig sti: {name}"));
+        }
+        let mut bytes = Vec::new();
+        entry.take(remaining + 1).read_to_end(&mut bytes).map_err(|e| broken(&e))?;
+        if bytes.len() as u64 > remaining {
+            return Err("Filen er for stor til at åbne.".into());
+        }
+        remaining -= bytes.len() as u64;
+        if name == "manifest.json" {
+            manifest = Some(serde_json::from_slice::<Deck>(&bytes).map_err(|e| broken(&e))?);
+        } else if let Some(id) = name.strip_prefix("slides/").and_then(|n| n.strip_suffix(".html")) {
+            slides.insert(id.to_string(), String::from_utf8(bytes).map_err(|e| broken(&e))?);
+        } else if let Some(key) = name.strip_prefix("assets/") {
+            assets.insert(key.to_string(), Arc::new(bytes));
+        }
+    }
+
+    let mut deck = manifest.ok_or("Det er ikke en .deck-fil.")?;
+    if deck.version > VERSION {
+        return Err("Filen er lavet med en nyere version af Sufflør.".into());
+    }
+    validate(&deck)?;
+    for slide in &mut deck.slides {
+        slide.html = slides.remove(&slide.id).ok_or("Filen mangler et slide.")?;
+    }
+    Ok((deck, assets))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> (Deck, Assets) {
+        let mut deck = Deck { title: "Prøve æøå".into(), ..Deck::default() };
+        deck.sources.insert("a1".into(), Source { head: "<style>h1{}</style>".into(), ..Source::default() });
+        deck.slides.push(Slide {
+            id: "s1".into(),
+            source: "a1".into(),
+            notes: "Husk\nat smile".into(),
+            before: "<main>".into(),
+            after: "</main>".into(),
+            html: "<section>Hej</section>".into(),
+        });
+        let assets = Assets::from([("a1/r/billede.png".into(), Arc::new(vec![1, 2, 3]))]);
+        (deck, assets)
+    }
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("suffloer-{}-{name}", std::process::id()))
+    }
+
+    #[test]
+    fn save_and_open_gives_the_same_deck() {
+        let (deck, assets) = sample();
+        let path = temp("rundtur.deck");
+        save(&path, &deck, &assets).unwrap();
+        save(&path, &deck, &assets).unwrap();
+        assert_eq!(open(&path).unwrap(), (deck, assets));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn rejects_escaping_paths() {
+        let path = temp("ond.deck");
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        zip.start_file("assets/../../ond.sh", SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"x").unwrap();
+        zip.finish().unwrap();
+        assert!(open(&path).unwrap_err().contains("ugyldig sti"));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn failed_save_keeps_the_old_file() {
+        let (mut deck, assets) = sample();
+        let path = temp("gammel.deck");
+        save(&path, &deck, &assets).unwrap();
+        deck.slides[0].id = "../x".into();
+        assert!(save(&path, &deck, &assets).is_err());
+        assert_eq!(open(&path).unwrap().0.slides[0].id, "s1");
+        std::fs::remove_file(path).unwrap();
+    }
+}
