@@ -4,11 +4,18 @@ import type { CanvasApi, CanvasState, Info } from './Canvas'
 const FONTS = ['system-ui', 'Helvetica Neue', 'Arial', 'Avenir Next', 'Futura', 'Gill Sans', 'Georgia', 'Playfair Display', 'DM Sans', 'Didot', 'Times New Roman', 'Menlo', 'Courier New']
 const WEIGHTS = [[300, 'Let'], [400, 'Normal'], [500, 'Medium'], [600, 'Halvfed'], [700, 'Fed'], [800, 'Ekstra fed'], [900, 'Sort']] as const
 
+export type Tab = 'design' | 'layers' | 'data'
 type Props = {
   state: CanvasState
   canvas: () => CanvasApi | null
   onReplaceImage: () => void
   onPrototype: (what: 'edit' | 'picture' | 'try') => void
+  tab: Tab
+  setTab: (tab: Tab) => void
+  /** Fanen med databiblioteket. */
+  data: ReactNode
+  /** Indstillinger for det valgte diagram. */
+  chart: ReactNode
 }
 
 /** Udkast mens man skriver. Værdien bruges ved Enter, piletaster og når feltet forlades. */
@@ -88,9 +95,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-export function Panel({ state, canvas, onReplaceImage, onPrototype }: Props) {
+export function Panel({ state, canvas, onReplaceImage, onPrototype, tab, setTab, data, chart }: Props) {
   const { info, layers, palette, background } = state
-  const [tab, setTab] = useState<'design' | 'layers'>('design')
   const command = (name: string) => {
     canvas()?.send('command', { name })
     canvas()?.focus()
@@ -105,8 +111,9 @@ export function Panel({ state, canvas, onReplaceImage, onPrototype }: Props) {
       <div className="tabs">
         <button aria-pressed={tab === 'design'} onClick={() => setTab('design')}>Design</button>
         <button aria-pressed={tab === 'layers'} onClick={() => setTab('layers')}>Lag</button>
+        <button aria-pressed={tab === 'data'} onClick={() => setTab('data')}>Data</button>
       </div>
-      {tab === 'layers' ? (
+      {tab === 'data' ? data : tab === 'layers' ? (
         <ul className="layers">
           {layers.map((l) => (
             <li key={l.path}>
@@ -125,7 +132,7 @@ export function Panel({ state, canvas, onReplaceImage, onPrototype }: Props) {
       ) : (
         <div className="design">
           {info ? (
-            <Selected info={info} palette={palette} canvas={canvas} command={command} onReplaceImage={onReplaceImage} onPrototype={onPrototype} />
+            <Selected info={info} palette={palette} canvas={canvas} command={command} onReplaceImage={onReplaceImage} onPrototype={onPrototype} chart={chart} />
           ) : (
             <>
               {background && (
@@ -147,8 +154,8 @@ export function Panel({ state, canvas, onReplaceImage, onPrototype }: Props) {
   )
 }
 
-function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype }: {
-  info: Info; palette: string[]; canvas: Props['canvas']; command: (name: string) => void; onReplaceImage: () => void; onPrototype: Props['onPrototype']
+function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype, chart }: {
+  info: Info; palette: string[]; canvas: Props['canvas']; command: (name: string) => void; onReplaceImage: () => void; onPrototype: Props['onPrototype']; chart: ReactNode
 }) {
   const style = (styles: Record<string, string>) => canvas()?.send('style', { styles, key: Object.keys(styles).join() })
   const geometry = (part: Record<string, number>) => canvas()?.send('geometry', part)
@@ -201,6 +208,8 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype 
           <ColorField label="Farve" value={info.color} palette={palette} onChange={(color) => style({ color })} />
         </Section>
       )}
+
+      {info.chart && one && chart}
 
       {info.prototype && one && (
         <Section title="Prototype">

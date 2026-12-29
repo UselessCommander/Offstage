@@ -34,12 +34,15 @@
     return all.length === 1 && !isText(all[0]) && !isMedia(all[0]) ? all[0] : null
   }
   const inside = (el) => roots().some((r) => r.contains(el))
+  const isChart = (el) => el.hasAttribute('data-chart')
   const isPrototype = (el) => el.hasAttribute('data-prototype')
-  const isMedia = (el) => /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName) || isPrototype(el)
+  const isMedia = (el) => /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName) || isPrototype(el) || isChart(el)
+  /** Skaleres som tekst: hjørnerne ændrer størrelsen, og siderne ændrer bredden. */
+  const isFlowing = (el) => isText(el) || isChart(el)
   const hasText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim())
   const isText = (el) => el instanceof HTMLElement && !isMedia(el) && (hasText(el) || (TEXT_TAGS.includes(el.tagName) && !el.children.length))
   const isLocked = (el) => el.hasAttribute('data-locked')
-  const kind = (el) => (isPrototype(el) ? 'prototype' : el.tagName === 'svg' ? 'svg' : /^(IMG|PICTURE)$/.test(el.tagName) ? 'image' : el.tagName === 'VIDEO' ? 'video' : isText(el) ? 'text' : 'box')
+  const kind = (el) => (isPrototype(el) ? 'prototype' : isChart(el) ? 'chart' : el.tagName === 'svg' ? 'svg' : /^(IMG|PICTURE)$/.test(el.tagName) ? 'image' : el.tagName === 'VIDEO' ? 'video' : isText(el) ? 'text' : 'box')
 
   function html() {
     const box = document.createElement('div')
@@ -213,7 +216,7 @@
     const { position } = css(el)
     if (position === 'absolute' || position === 'fixed') {
       if (!el.style.width) setWidth(el, before.w)
-      if (!el.style.height && !isText(el)) setHeight(el, before.h)
+      if (!el.style.height && !isFlowing(el)) setHeight(el, before.h)
     } else if (position !== 'relative') {
       el.style.position = 'relative'
     }
@@ -242,8 +245,8 @@
     const style = css(el)
     const flow = style.position === 'relative'
     const margins = [px(style.marginRight), px(style.marginBottom)]
-    const text = isText(el)
-    const fonts = text ? [el, ...el.querySelectorAll('*')].map((e) => [e, px(css(e).fontSize), px(css(e).lineHeight)]) : []
+    const text = isFlowing(el)
+    const fonts = isChart(el) ? [[el, px(css(el).fontSize), px(css(el).lineHeight)]] : text ? [el, ...el.querySelectorAll('*')].map((e) => [e, px(css(e).fontSize), px(css(e).lineHeight)]) : []
     if (flow) el.style.flexShrink = '0'
     /** sx/sy: hvilken side der trækkes i. Modsatte side bliver stående. */
     return (w, h, sx, sy, fontScale = 1) => {
@@ -340,7 +343,7 @@
     return div
   }
   function addHandles(frame, el, b) {
-    const sides = isText(el) ? [[1, 0], [-1, 0]] : [[1, 0], [-1, 0], [0, 1], [0, -1]]
+    const sides = isFlowing(el) ? [[1, 0], [-1, 0]] : [[1, 0], [-1, 0], [0, 1], [0, -1]]
     const roomy = Math.min(b.w, b.h) * scale > 34
     const wide = b.w * scale > 34
     const flat = b.h < 14
@@ -421,7 +424,7 @@
   function pick(target) {
     let el = target instanceof Element ? target : target?.parentElement
     if (!el || !inside(el)) return null
-    el = el.closest('[data-prototype]') ?? el.closest('svg')?.parentElement?.closest('svg') ?? el.closest('svg') ?? el.closest('picture') ?? el
+    el = el.closest('[data-prototype], [data-chart]') ?? el.closest('svg')?.parentElement?.closest('svg') ?? el.closest('svg') ?? el.closest('picture') ?? el
     while (el.parentElement && !isMedia(el) && css(el).display.startsWith('inline') && isText(el.parentElement) && inside(el.parentElement)) el = el.parentElement
     if (el === slideRoot() || isBackdrop(el) || isInvisible(el) || el.closest('[data-locked]')) return null
     return el
@@ -557,7 +560,7 @@
     let from = null
     let lines = null
     const corner = sx && sy
-    const text = isText(el)
+    const text = isFlowing(el)
     begin(e, (dx, dy, ev) => {
       if (!resize) {
         resize = sizer(el)
@@ -597,7 +600,7 @@
       items ??= movable().map((el) => [el, sizer(el), box(el)])
       const s = Math.max(0.05, (from.width + sx * dx) / from.width, (from.height + sy * dy) / from.height)
       for (const [el, resize, b] of items) {
-        resize(b.w * s, isText(el) ? null : b.h * s, 0, 0, isText(el) ? s : 1)
+        resize(b.w * s, isFlowing(el) ? null : b.h * s, 0, 0, isFlowing(el) ? s : 1)
         centerAt(el, anchor.x + (b.cx - anchor.x) * s, anchor.y + (b.cy - anchor.y) * s)
       }
     }, () => changed())
@@ -774,7 +777,7 @@
   function detach(el, b) {
     Object.assign(el.style, { position: 'absolute', margin: '0', right: 'auto', bottom: 'auto', left: '0px', top: '0px' })
     setWidth(el, b.w)
-    if (!isText(el)) setHeight(el, b.h)
+    if (!isFlowing(el)) setHeight(el, b.h)
     centerAt(el, b.cx, b.cy)
   }
   function duplicate(offset = 30, save = true) {
@@ -849,6 +852,14 @@
     changed()
   }
 
+  /** Et langt spørgsmål skal kunne være på slidet med det samme. */
+  function fit(el) {
+    for (let i = 0; i < 4; i++) {
+      const height = el.getBoundingClientRect().height
+      if (height <= H * 0.8) return
+      el.style.fontSize = `${round(px(css(el).fontSize) * Math.max(0.5, (H * 0.78) / height))}px`
+    }
+  }
   function insert(text, edit) {
     const template = document.createElement('template')
     template.innerHTML = text
@@ -859,6 +870,7 @@
       const least = el.tagName === 'P' ? 40 : 96
       if (px(css(el).fontSize) < least) el.style.fontSize = `${least}px`
     }
+    if (isChart(el)) fit(el)
     const settle = () => {
       const natural = el.naturalWidth || el.videoWidth
       if (natural) {
@@ -1008,6 +1020,7 @@
     const type = kind(el)
     if (type === 'text') return el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40) || 'Tom tekst'
     if (type === 'prototype') return 'Prototype'
+    if (type === 'chart') return `Diagram: ${(el.getAttribute('aria-label') ?? '').split('. ')[0].slice(0, 32)}`
     if (type === 'box') {
       const words = el.textContent.trim().replace(/\s+/g, ' ').slice(0, 28)
       return words ? `Boks: ${words}` : 'Form'
@@ -1071,6 +1084,7 @@
       borderColor: hex(own.borderTopColor),
       shadow: own.boxShadow !== 'none',
       fit: own.objectFit,
+      chart: isChart(el) ? el.getAttribute('data-chart') : null,
       prototype: isPrototype(el) ? { url: el.dataset.prototype, size: el.dataset.size ?? '1440x900' } : null,
     }
   }
@@ -1203,6 +1217,11 @@
       selected[0].setAttribute('src', m.src)
       if (css(selected[0]).objectFit === 'fill') selected[0].style.objectFit = 'cover'
       changed()
+    } else if (m.type === 'chart' && selected[0] && isChart(selected[0])) {
+      selected[0].setAttribute('data-chart', m.data)
+      selected[0].setAttribute('aria-label', m.label)
+      selected[0].innerHTML = m.html
+      changed('chart')
     } else if (m.type === 'prototype' && selected[0] && isPrototype(selected[0])) {
       const el = selected[0]
       // Skifter skærmen form, bliver bredden stående.

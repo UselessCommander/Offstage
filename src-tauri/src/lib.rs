@@ -1,5 +1,6 @@
 mod ai;
 mod collab;
+mod data;
 mod deck;
 mod display;
 mod fonts;
@@ -296,6 +297,10 @@ pub fn run() {
             ai::ai_enable,
             ai::ai_program,
             ai::ai_reply,
+            data::data_read,
+            data::data_list,
+            data::data_save,
+            data::data_delete,
             snapshot::snapshot_open,
             snapshot::snapshot_take,
             snapshot::snapshot_close,

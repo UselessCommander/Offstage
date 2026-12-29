@@ -82,6 +82,17 @@ I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 | Pile, Skift+pile | Flyt 1 eller 10 pixels |
 | Esc | Vælg boksen udenom |
 
+## Diagrammer fra spørgeskemaer
+
+Åbn fanen **Data** til højre, og importér en fil fra Excel, CSV eller LibreOffice. Den kan komme fra Forms, Google eller SurveyMonkey, eller være en lille tabel med færdige tal.
+
+- Hvert spørgsmål bliver til et diagram i listen. Klik på et for at sætte det på slidet, eller sæt flueben ved flere og tryk **Lav slides**.
+- Offstage kender enkeltvalg, flervalg, skalaer, skemaer med flere udsagn og tal. Svar som "meget enig" til "meget uenig" kommer i den rigtige rækkefølge. Spørgsmål i træk med samme skala bliver samlet i ét skema, som du kan dele op igen.
+- Der bliver kun talt, aldrig analyseret. Procenter er af dem, der har svaret på spørgsmålet. Under 20 svar vises antal i stedet, men det kan ændres.
+- **Biblioteket** er det samme i alle præsentationer. Er der kommet flere svar, så tryk **Hent nye tal** eller **Opdatér fra ny fil**. Så får alle diagrammer i den åbne præsentation de nye tal og beholder deres udseende. Åbner du en anden præsentation med ældre tal, siger fanen **Data** til, og ét klik opdaterer den.
+- **Gem udseende i biblioteket** gør et diagrams type, farve og titel til standard for spørgsmålet.
+- Navne, mails, tidspunkter og fritekst bliver ikke vist. Biblioteket og dine slides indeholder kun optællinger. Har kun få svaret, kan en optælling stadig pege på en person.
+
 ## Prototyper
 
 Tryk **Prototype**, indsæt et link, og vælg den skærm, siden er lavet til. Det kan være Figma, en hjemmeside eller `localhost`.
@@ -163,6 +174,7 @@ Tryk **Eksportér**, og vælg PDF eller PNG, hele præsentationen eller ét slid
 - `src-tauri/src/import.rs`, `inspect.js`, `capture.js` og `src/import/`: undersøger og deler almindelige sider
 - `src/export/` og `src/camera.ts`: PDF, PNG og billeder af slides
 - `src-tauri/src/prototype.rs`, `remote.js` og `src/Mirror.tsx`: prototyper, fjernstyring og livebillede
+- `src-tauri/src/data.rs` og `src/data/`: læser regneark, tæller svar og tegner diagrammer
 - `src/ai/`: det, en AI kan gøre
 - `src/collab/`: fletning (Yjs), deltagere og dialog
 - `src/`: brugerfladen i React

@@ -266,3 +266,31 @@ progress { width: 100%; accent-color: var(--accent); }
 .growing span { place-self: center; font-size: 28px; color: #1b211f; }
 .panel .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .panel .actions button:last-child { grid-column: 1 / -1; }
+
+/* Data og diagrammer */
+.data, .data-empty { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.data-empty { gap: 12px; padding: 18px 14px; align-items: start; }
+.data-head { display: grid; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
+.data-head .row { display: flex; gap: 6px; }
+.data-head select { flex: 1; }
+.data-head input { padding: 6px 10px; font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
+.data-new { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; background: var(--warn); border-radius: 4px; }
+.questions { flex: 1; overflow: hidden auto; list-style: none; padding: 0 12px; }
+.questions > li { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.question { display: flex; gap: 8px; align-items: start; line-height: 1.3; }
+.question input { margin: 2px 0 0; accent-color: var(--accent); }
+.mini-chart { display: block; width: 100%; height: auto; margin: 8px 0 4px; padding: 10px; background: #fff; color: #14181a; border: 1px solid var(--line); text-align: left; white-space: normal; font-weight: 400; }
+.mini-chart > span { display: block; max-height: 150px; overflow: hidden; font-size: 9.5px; line-height: 1.3; pointer-events: none; }
+.mini-chart:hover { border-color: var(--accent); }
+.question-foot { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
+.data-foot { display: grid; gap: 10px; border: 0 !important; }
+.data-foot summary { cursor: pointer; }
+.actions.even button:last-child { grid-column: auto; }
+.data-pick { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
+.panel textarea { font: inherit; color: inherit; padding: 6px 8px; }
+.data-foot .row { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Cmd+A må ikke markere hele appen. */
+.editor { -webkit-user-select: none; user-select: none; }
+.editor :is(input, textarea) { -webkit-user-select: text; user-select: text; }
+.panel .stack { display: grid; gap: 4px; }
+.panel .stack select { width: 100%; }

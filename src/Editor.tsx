@@ -8,6 +8,11 @@ import { AiDialog } from './ai/AiDialog'
 import { useAi } from './ai/useAi'
 import { Avatars, CollabDialog } from './collab/CollabDialog'
 import { useCollab } from './collab/useCollab'
+import { type Chart, chartHtml, chartInner, chartLabel, makeChart, readChart, renew } from './data/chart'
+import { ChartSection } from './data/ChartSection'
+import { DataPanel } from './data/DataPanel'
+import type { Dataset, Question } from './data/survey'
+import { useData } from './data/useData'
 import { type Deck, editUrl, type Slide, slideUrl } from './deck'
 import { Dialog } from './Dialog'
 import { Displays } from './Displays'
@@ -16,7 +21,7 @@ import { example } from './example'
 import logo from './logo.svg'
 import { Importer, type Input } from './import/Importer'
 import { insertable, mediaHtml, mediaTypes } from './insert'
-import { Panel } from './Panel'
+import { Panel, type Tab } from './Panel'
 import { type Page, pictureHtml, prototypeHtml } from './prototype'
 import { PrototypeDialog } from './PrototypeDialog'
 import { StartPage } from './StartPage'
@@ -80,6 +85,8 @@ export function Editor() {
   const ai = useAi(store, () => slide?.id)
   // Værten henter skrifttyper for alle, så de ikke bliver hentet flere gange.
   useFonts(collab.status === 'guest' ? null : ready, rewrite, setMessage)
+  const data = useData(setMessage)
+  const [tab, setTab] = useState<Tab>('design')
   const clip = useRef<Clip | null>(null)
   /** Hvor der sidst blev klikket. Afgør, om Slet gælder slidet eller elementet. */
   const area = useRef<'list' | 'canvas'>('list')
@@ -304,6 +311,106 @@ export function Editor() {
     if (slide && from && from !== slide.source) await invoke('share_assets', { from, to: slide.source })
     canvas.current?.send('insertClip', { html })
   })
+  // ---------- Diagrammer ----------
+
+  const slideWidth = slide?.width ?? 1920
+  const backdrop = canvasState?.background?.color || '#ffffff'
+  /** Farverne på slidet. Mangler der en tydelig, bruges den, som resten af præsentationens CSS har. */
+  const colors = () => {
+    const css = slide && deck ? deck.sources[slide.source].head.replace(/url\([^)]*\)/g, '').match(/#[0-9a-f]{6}\b|#[0-9a-f]{3}\b/gi) ?? [] : []
+    const long = css.map((c) => (c.length === 4 ? `#${[...c.slice(1)].map((x) => x + x).join('')}` : c).toLowerCase())
+    return [canvasState?.palette ?? [], [...new Set(long)]]
+  }
+  const chartFor = (set: Dataset, q: Question) => makeChart(set.id, q, colors(), backdrop)
+  const insertChart = (set: Dataset, q: Question) => {
+    const scale = slideWidth / 1920
+    insertHtml(chartHtml(chartFor(set, q), `position:absolute;margin:0;width:${Math.round(1240 * scale)}px;font-size:${Math.round(32 * scale)}px;line-height:1.35`))
+  }
+  /** Ét slide pr. spørgsmål, med samme baggrund og overskrift som det valgte slide. */
+  const chartSlides = (set: Dataset, questions: Question[]) => attempt(async () => {
+    if (!slide) return
+    const scale = slideWidth / 1920
+    const px = (n: number) => `${Math.round(n * scale)}px`
+    const like = new DOMParser().parseFromString(slide.html, 'text/html').body
+    const root = like.children.length === 1 ? like.children[0].cloneNode(false) as Element : null
+    const heading = like.querySelector('h1, h2')?.cloneNode(false) as Element | undefined
+    const made = await Promise.all(questions.map(async (q): Promise<Slide> => {
+      const box = root?.cloneNode(false) as HTMLElement | undefined ?? document.createElement('section')
+      const title = (heading?.cloneNode(false) ?? document.createElement('h2')) as HTMLElement
+      title.textContent = q.title
+      title.setAttribute('style', `position:absolute;margin:0;left:${px(130)};top:${px(90)};width:${px(1660)};font-size:${px(q.title.length > 70 ? 50 : 62)};line-height:1.12;text-align:left`)
+      const c = chartFor(set, q)
+      const chart: Chart = { ...c, view: { ...c.view, showTitle: false } }
+      const holder = document.createElement('div')
+      holder.innerHTML = chartHtml(chart, `position:absolute;margin:0;left:${px(130)};top:${px(290)};width:${px(1660)};font-size:${px(34)};line-height:1.35`)
+      const el = holder.firstElementChild as HTMLElement
+      // Mål højden her, så skriften passer til pladsen.
+      holder.style.cssText = `position:fixed;left:-9999px;top:0;width:${px(1920)};visibility:hidden`
+      document.body.append(holder)
+      const room = 700 * scale
+      // Få svar skal også fylde slidet, men teksten må ikke blive større end overskriften.
+      let size = 34 * scale
+      for (let i = 0; i < 4; i++) {
+        size = Math.max(15 * scale, Math.min(50 * scale, size * Math.min(1.5, (room * 0.94) / el.getBoundingClientRect().height)))
+        el.style.fontSize = `${Math.floor(size)}px`
+      }
+      while (size > 15 * scale && el.getBoundingClientRect().height > room) el.style.fontSize = `${Math.floor(size *= 0.95)}px`
+      holder.remove()
+      box.append(title, el)
+      return { ...slide, id: await invoke<string>('create_id'), notes: '', scroll: undefined, html: box.outerHTML }
+    }))
+    change((d) => ({ ...d, slides: [...d.slides.slice(0, index + 1), ...made, ...d.slides.slice(index + 1)] }))
+    setSelected(made[0].id)
+  })
+  /** Nye svar: alle diagrammer fra datasættet får de nye tal og beholder udseendet. */
+  const spreadData = (set: Dataset) => {
+    const byKey = new Map(set.questions.flatMap((q) => [q, ...(q.parts ?? [])]).map((q) => [q.key, q]))
+    let count = 0
+    const renewed = (html: string) => {
+      if (!html.includes('data-chart')) return html
+      const body = new DOMParser().parseFromString(html, 'text/html').body
+      let touched = false
+      for (const el of body.querySelectorAll('[data-chart]')) {
+        const old = readChart(el.getAttribute('data-chart'))
+        const q = old?.set === set.id ? byKey.get(old.key) : undefined
+        if (!old || !q) continue
+        const next = renew(old, q)
+        const json = JSON.stringify(next)
+        if (json === el.getAttribute('data-chart')) continue
+        el.setAttribute('data-chart', json)
+        el.setAttribute('aria-label', chartLabel(next))
+        el.innerHTML = chartInner(next)
+        touched = true
+        count++
+      }
+      return touched ? body.innerHTML : html
+    }
+    const now = store.now()
+    if (!now) return
+    const next = now.slides.map((s) => ({ ...s, html: renewed(s.html) }))
+    if (count) store.changeOutside((d) => ({ ...d, slides: d.slides.map((s) => next.find((n) => n.id === s.id) ?? s) }))
+    setMessage(count ? `Nye tal er hentet, og ${count === 1 ? '1 diagram' : `${count} diagrammer`} i præsentationen er opdateret.` : 'Nye tal er hentet. Der var ingen diagrammer i præsentationen, som skulle ændres.')
+  }
+  const importData = () => attempt(async () => {
+    const updated = await data.importFile()
+    if (updated) spreadData(updated)
+  })
+  const updateData = (set: Dataset, pick: boolean) => attempt(async () => {
+    const updated = await data.update(set, pick)
+    if (updated) spreadData(updated)
+  })
+  const chart = readChart(canvasState?.info?.chart)
+  const setChart = (next: Chart) => canvas.current?.send('chart', { data: JSON.stringify(next), label: chartLabel(next), html: chartInner(next) })
+  const chartSet = data.sets.find((s) => s.set.id === chart?.set)?.set
+  const chartSection = chart && (
+    <ChartSection
+      chart={chart}
+      known={!!chartSet && chartSet.questions.some((q) => q.key === chart.key || q.parts?.some((p) => p.key === chart.key))}
+      onChange={setChart}
+      onStandard={() => chartSet && attempt(() => data.change(chartSet, chart.key, (q) => ({ ...q, title: chart.title, view: chart.view })))}
+    />
+  )
+
   const selectedPrototype = (): Page | null => {
     const found = canvasState?.info?.prototype
     if (!found) return null
@@ -538,6 +645,7 @@ export function Editor() {
                   <button onClick={() => insert('body')}>Tekst</button>
                   <button onClick={insertMedia}>Billede</button>
                   <button onClick={() => setModal({ kind: 'prototype', current: null })}>Prototype</button>
+                  <button onClick={() => setTab('data')}>Data</button>
                   <select aria-label="Indsæt form" value="" onChange={(e) => insert(e.target.value as keyof typeof insertable)}>
                     <option value="" disabled>Form</option>
                     <option value="rectangle">Rektangel</option>
@@ -591,7 +699,9 @@ export function Editor() {
           </section>
           {mode === 'edit' && canvasState && (
             <div className="panel-area" onPointerDown={() => { area.current = 'canvas' }}>
-              <Panel state={canvasState} canvas={() => canvas.current} onReplaceImage={replaceImage} onPrototype={onPrototype} />
+              <Panel state={canvasState} canvas={() => canvas.current} onReplaceImage={replaceImage} onPrototype={onPrototype}
+                tab={tab} setTab={setTab} chart={chartSection}
+                data={<DataPanel data={data} deck={deck} onInsert={insertChart} onSlides={chartSlides} onImport={importData} onUpdate={updateData} onSpread={spreadData} />} />
             </div>
           )}
         </div>
@@ -624,6 +734,20 @@ export function Editor() {
       )}
       {modal?.kind === 'export' && (
         <ExportDialog deck={deck} index={index} sync={sync} onClose={close} onDone={(m) => { close(); setMessage(m) }} />
+      )}
+      {data.choice && (
+        <Dialog title="Hvilket ark har svarene?" onClose={() => data.setChoice(null)}>
+          <div className="stack">
+            {data.choice.names.map((name) => (
+              <button key={name} onClick={() => attempt(async () => {
+                const { book } = data.choice!
+                const known = data.sets.find((s) => s.set.path === book.path && s.set.sheet === name)?.set ?? null
+                const updated = await data.take(book, name, known)
+                if (updated) spreadData(updated)
+              })}>{name}</button>
+            ))}
+          </div>
+        </Dialog>
       )}
       {modal?.kind === 'prototype' && slide && (
         <PrototypeDialog source={slide.source} current={modal.current} onClose={close} onDone={prototypeDone(modal.current)} />

@@ -132,6 +132,7 @@
       for (let p = el; p && p !== document.body; p = p.parentElement) {
         const c = getComputedStyle(p)
         const b = p.getBoundingClientRect()
+        if (p.closest('[data-chart]')) continue
         if (p.tagName !== 'SECTION' && /hidden|clip/.test(c.overflow) && (r.bottom > b.bottom + 3 || r.right > b.right + 3)) {
           found.push(`Clipped by its box: ${name(el)}`)
           break

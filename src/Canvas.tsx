@@ -5,7 +5,7 @@ import type { CanvasChange } from './useDeck'
 
 export type Info = {
   count: number
-  kind: 'text' | 'image' | 'video' | 'svg' | 'box' | 'prototype' | 'mixed'
+  kind: 'text' | 'image' | 'video' | 'svg' | 'box' | 'prototype' | 'chart' | 'mixed'
   hasText: boolean
   locked: boolean
   grouped: boolean
@@ -33,6 +33,8 @@ export type Info = {
   fit: string
   /** Link og skærm, når det er en prototype. */
   prototype: { url: string; size: string } | null
+  /** Diagrammets tal og udseende som JSON. */
+  chart: string | null
 }
 export type Layer = { path: string; name: string; kind: Info['kind']; depth: number; locked: boolean; selected: boolean }
 export type CanvasState = {
