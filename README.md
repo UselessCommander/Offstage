@@ -33,6 +33,8 @@ Dublering er afprøvet på en Mac. Resten af listen mangler. Start med **Skærme
 - [ ] Skærme med forskellig skalering, fx 150 % og 100 %
 - [ ] Clicker
 - [ ] Appen tvangslukkes under en præsentation (Mac: dubleringen kommer selv igen. Windows: appen tilbyder det ved næste start)
+- [ ] Kollab på samme wi-fi
+- [ ] Kollab med hver sit internet, fx den ene på mobilens hotspot
 - [ ] AirPlay eller Miracast, hvis du bruger det
 
 ## Taster under præsentation
@@ -66,6 +68,22 @@ I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 | Pile, Skift+pile | Flyt 1 eller 10 pixels |
 | Esc | Vælg boksen udenom |
 
+## Samarbejde
+
+1. Værten trykker **Kollab**, **Start samarbejde** og sender koden.
+2. De andre trykker **Kollab** i deres egen Sufflør og indsætter koden.
+
+Forbindelsen går direkte mellem computerne med [iroh](https://docs.iroh.computer) og er krypteret. Der skal ikke åbnes porte i routeren. Kan I ikke nå hinanden direkte, går trafikken krypteret gennem irohs offentlige mellemled. De er beregnet til test og har begrænset hastighed, så brug jeres egne til fast brug (`presets::N0` i `src-tauri/src/collab.rs`).
+
+- Alle med koden kan se og ændre alt. Koden virker, til værten stopper.
+- Alle skal have samme version af Sufflør.
+- Værtens computer skal være tændt med Sufflør åben. Ryger forbindelsen, kan alle arbejde videre, og ændringerne flettes, når den er tilbage.
+- Når samarbejdet stopper, har alle en kopi. Gem den som fil. Har du den åben, næste gang du deltager, bliver dine ændringer flettet ind.
+- Fortryd rammer kun dine egne ændringer.
+- Retter to personer den samme egenskab på det samme element samtidig, vinder den ene.
+- Under **HTML** bliver koden først delt, når du klikker ud af feltet.
+- Imens du præsenterer, kan de andre rette, men publikum ser først ændringerne på slides, der ikke er indlæst endnu.
+
 ## HTML
 
 - Hver yderste `<section>` bliver et slide på 1920 × 1080. Uden `<section>` bruges `.slide`, og ellers bliver hele siden ét slide.
@@ -89,4 +107,6 @@ I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 - `src-tauri/src/html.rs`: HTML til slides
 - `src-tauri/src/deck.rs`: .deck-formatet
 - `src-tauri/src/protocol.rs`: serverer slides til de isolerede iframes
+- `src-tauri/src/collab.rs`: forbindelsen mellem computere
+- `src/collab/`: fletning (Yjs), deltagere og dialog
 - `src/`: brugerfladen i React

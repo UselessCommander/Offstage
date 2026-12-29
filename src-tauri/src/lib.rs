@@ -1,3 +1,4 @@
+mod collab;
 mod deck;
 mod display;
 mod fonts;
@@ -10,7 +11,7 @@ use display::DisplayManager;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 
@@ -18,6 +19,10 @@ use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 struct Open {
     deck: Deck,
     assets: Assets,
+    /// Det fælles dokument fra sidste samarbejde, så senere ændringer kan flettes.
+    shared: Vec<u8>,
+    /// Det, der præsenteres. Andre kan slette slides imens.
+    showing: Option<Deck>,
 }
 
 struct AppState {
@@ -28,6 +33,9 @@ struct AppState {
     /// Holdes under skærmskift, så to skift aldrig kører samtidig.
     switching: Mutex<()>,
     awake: Mutex<Option<keepawake::KeepAwake>>,
+    collab: Mutex<Option<Arc<collab::Session>>>,
+    /// Siger til, når en fil fra en anden deltager er kommet. Hører til `open`.
+    arrived: Condvar,
 }
 
 fn new_id() -> String {
@@ -147,7 +155,8 @@ fn create_id() -> String {
 
 #[tauri::command]
 fn get_deck(state: State<AppState>) -> Deck {
-    state.open.lock().unwrap().deck.clone()
+    let open = state.open.lock().unwrap();
+    open.showing.as_ref().unwrap_or(&open.deck).clone()
 }
 
 #[tauri::command]
@@ -168,8 +177,8 @@ fn new_deck(app: AppHandle, state: State<AppState>) -> Deck {
 }
 
 fn open_from(state: &AppState, path: &Path) -> Result<Deck, String> {
-    let (deck, assets) = deck::open(path)?;
-    *state.open.lock().unwrap() = Open { deck: deck.clone(), assets };
+    let (deck, assets, shared) = deck::open(path)?;
+    *state.open.lock().unwrap() = Open { deck: deck.clone(), assets, shared, showing: None };
     Ok(deck)
 }
 
@@ -183,18 +192,30 @@ fn open_deck(app: AppHandle, state: State<AppState>, path: PathBuf) -> Result<Op
 /// Uden sti gemmes en sikkerhedskopi, som tilbydes næste gang appen åbner.
 #[tauri::command(async)]
 fn save_deck(app: AppHandle, state: State<AppState>, path: Option<PathBuf>) -> Result<(), String> {
-    let (deck, assets) = {
+    let (deck, assets, shared) = {
         let open = state.open.lock().unwrap();
-        (open.deck.clone(), open.assets.clone())
+        (open.deck.clone(), open.assets.clone(), open.shared.clone())
     };
     let recovery = recovery_path(&app)?;
     match path {
         Some(path) => {
-            deck::save(&path, &deck, &assets)?;
+            deck::save(&path, &deck, &assets, &shared)?;
             let _ = std::fs::remove_file(recovery);
             Ok(())
         }
-        None => deck::save(&recovery, &deck, &assets),
+        None => deck::save(&recovery, &deck, &assets, &shared),
+    }
+}
+
+#[tauri::command]
+fn get_shared(state: State<AppState>) -> tauri::ipc::Response {
+    tauri::ipc::Response::new(state.open.lock().unwrap().shared.clone())
+}
+
+#[tauri::command]
+fn set_shared(state: State<AppState>, request: tauri::ipc::Request<'_>) {
+    if let tauri::ipc::InvokeBody::Raw(bytes) = request.body() {
+        state.open.lock().unwrap().shared = bytes.clone();
     }
 }
 
@@ -218,9 +239,16 @@ pub fn run() {
             last_session: Mutex::default(),
             switching: Mutex::default(),
             awake: Mutex::default(),
+            collab: Mutex::default(),
+            arrived: Condvar::new(),
         })
-        .register_uri_scheme_protocol("slide", |context, request| {
-            protocol::respond(&context.app_handle().state::<AppState>(), &request)
+        .register_asynchronous_uri_scheme_protocol("slide", |context, request, responder| {
+            let app = context.app_handle().clone();
+            if protocol::must_wait(&app.state::<AppState>(), &request) {
+                std::thread::spawn(move || responder.respond(protocol::respond(&app.state::<AppState>(), &request, true)));
+            } else {
+                responder.respond(protocol::respond(&app.state::<AppState>(), &request, false));
+            }
         })
         .invoke_handler(tauri::generate_handler![
             import_file,
@@ -235,7 +263,14 @@ pub fn run() {
             new_deck,
             open_deck,
             save_deck,
+            get_shared,
+            set_shared,
             has_recovery,
+            collab::collab_host,
+            collab::collab_deck,
+            collab::collab_join,
+            collab::collab_send,
+            collab::collab_stop,
             open_recovery,
             present::present_start,
             present::present_stop,
@@ -263,6 +298,7 @@ pub fn run() {
     app.run(|app, event| {
         if let RunEvent::Exit = event {
             present::on_exit(app);
+            tauri::async_runtime::block_on(collab::end(app));
         }
     });
 }

@@ -12,6 +12,14 @@
   let lastHtml = ''
   let source = ''
   let clip = null
+  // Samarbejde: hvilken udgave lærredet viser, og hvor mange ændringer det selv har sendt.
+  let live = false
+  let rev = 0
+  let seq = 0
+  let postponed = null
+  let composing = false
+  let gestureId = ''
+  let peers = []
 
   const send = (type, data = {}) => parent.postMessage({ suffloer: 'canvas', type, ...data }, '*')
   const css = (el) => getComputedStyle(el)
@@ -34,41 +42,103 @@
 
   function html() {
     const box = document.createElement('div')
-    for (const node of sfNodes()) box.append(node.cloneNode(true))
-    for (const el of box.querySelectorAll(TEMPORARY.map((a) => `[${a}]`).join())) {
-      const added = el.getAttribute('data-sf-cls')
-      if (added) el.classList.remove(...added.split(' '))
-      if (added && !el.classList.length) el.removeAttribute('class')
-      TEMPORARY.forEach((a) => el.removeAttribute(a))
-    }
+    for (const node of cleaned()) box.append(node)
     return box.innerHTML.trim()
   }
+  /** Kopier af indholdet uden appens midlertidige spor, med samme opbygning som det, der vises. */
+  function cleaned() {
+    return sfNodes().map((node) => {
+      const copy = node.cloneNode(true)
+      if (copy.nodeType !== 1) return copy
+      for (const el of [copy, ...copy.querySelectorAll('*')]) {
+        const added = el.getAttribute('data-sf-cls')
+        if (added) el.classList.remove(...added.split(' '))
+        if (added && !el.classList.length) el.removeAttribute('class')
+        TEMPORARY.forEach((a) => el.removeAttribute(a))
+      }
+      return copy
+    })
+  }
 
-  function load(text) {
-    if (text === lastHtml) return
-    const paths = selected.map(pathOf)
-    editing = null
-    const old = sfNodes()
+  const signature = (node) => (node.nodeType === 1 ? node.outerHTML : node.nodeType + (node.data ?? ''))
+  /**
+   * Ændrer kun det, der er anderledes. Så bliver markøren stående, hvor du skriver,
+   * og det valgte forbliver valgt, selv om andre retter imens.
+   */
+  function morph(parentNode, shown, clean, wanted, end) {
+    const pairs = align(clean.map(signature), wanted.map(signature), (i, j) =>
+      clean[i].nodeType === wanted[j].nodeType && clean[i].nodeName === wanted[j].nodeName)
+    for (const [i, j] of pairs) {
+      if (j < 0) shown[i].remove()
+      else if (i < 0) {
+        const later = pairs.find(([a, b]) => b > j && a >= 0)
+        parentNode.insertBefore(document.importNode(wanted[j], true), later ? shown[later[0]] : end)
+      } else if (signature(clean[i]) !== signature(wanted[j])) {
+        const [node, before, after] = [shown[i], clean[i], wanted[j]]
+        if (node.nodeType !== 1) {
+          const { at, remove, insert } = textChange(node.data, after.data)
+          node.replaceData(at, remove, insert)
+          continue
+        }
+        for (const { name } of [...before.attributes]) if (!after.hasAttribute(name)) node.removeAttribute(name)
+        for (const { name, value } of after.attributes) if (before.getAttribute(name) !== value) node.setAttribute(name, value)
+        const extra = node.getAttribute('data-sf-cls')
+        if (extra) node.classList.add(...extra.split(' '))
+        morph(node, [...node.childNodes], [...before.childNodes], [...after.childNodes], null)
+      }
+    }
+  }
+
+  function load(m) {
+    // Har du ændret noget, som ikke er nået frem, er denne udgave forældet. Der kommer en ny.
+    if (m.rev !== undefined && m.seen < seq) return
+    if (gesture || composing) {
+      postponed = m
+      return
+    }
+    if (m.rev !== undefined) {
+      rev = m.rev
+      send('loaded', { rev })
+    }
+    if (m.html === lastHtml) return
     const template = document.createElement('template')
-    template.innerHTML = text
+    template.innerHTML = m.html
+    const old = sfNodes()
     const end = [...commentNodes()].find((n) => n.data === 'sf-end')
-    old.forEach((n) => n.remove())
-    end.before(document.importNode(template.content, true))
+    morph(end.parentNode, old, cleaned(), [...template.content.childNodes], end)
     sfReveal(roots())
-    lastHtml = text
-    selected = paths.map(byPath).filter(Boolean)
+    lastHtml = html()
+    if (editing && !editing.isConnected) {
+      editing = null
+      range = null
+    }
     refresh()
+  }
+  function loadPostponed() {
+    const m = postponed
+    postponed = null
+    if (m) load(m)
   }
   function* commentNodes() {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_COMMENT)
     while (walker.nextNode()) yield walker.currentNode
   }
 
+  /** Viser de andre dit træk, mens det sker. */
+  let shownAt = 0
+  function changedLive() {
+    if (!live || performance.now() - shownAt < 60) return
+    shownAt = performance.now()
+    const next = html()
+    if (next === lastHtml) return
+    lastHtml = next
+    send('change', { html: next, key: 'drag', rev, seq: ++seq, gesture: gestureId })
+  }
   function changed(key = '') {
     const next = html()
     if (next !== lastHtml) {
       lastHtml = next
-      send('change', { html: next, key })
+      send('change', { html: next, key, rev, seq: ++seq, gesture: gestureId })
     }
     refresh()
   }
@@ -213,7 +283,12 @@
     .handle{pointer-events:auto;touch-action:none;width:calc(11px/var(--s));height:calc(11px/var(--s));margin:calc(-5.5px/var(--s));background:#fff;border:calc(1.5px/var(--s)) solid #1a8f6d;border-radius:calc(2px/var(--s))}
     .handle::after{content:'';position:absolute;inset:calc(-6px/var(--s))}
     .rotate{border-radius:50%;cursor:grab}
-  </style><div class="layer"></div>`
+    .peer{border:calc(2px/var(--s)) solid var(--c)}
+    .name{left:calc(-2px/var(--s));bottom:100%;padding:0 calc(5px/var(--s));background:var(--c);color:#fff;font:600 calc(11px/var(--s))/1.5 system-ui,sans-serif;white-space:nowrap}
+    .cursor{width:0;height:0;transition:left .09s linear,top .09s linear}
+    .cursor svg{position:absolute;width:calc(18px/var(--s));height:calc(18px/var(--s));overflow:visible}
+    .cursor .name{left:calc(13px/var(--s));top:calc(15px/var(--s));bottom:auto}
+  </style><div class="layer"></div><div class="cursors"></div>`
   const layer = shadow.querySelector('.layer')
   const ref = document.createElement('div')
   ref.style.cssText = 'position:absolute;visibility:hidden'
@@ -233,6 +308,7 @@
   function draw() {
     host.style.setProperty('--s', String(scale))
     layer.textContent = ''
+    drawPeers()
     if (hover?.isConnected && !selected.includes(hover) && !gesture) {
       const b = box(hover)
       shape('hover', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle)
@@ -277,6 +353,54 @@
     else knob.style.top = `${-24 / scale}px`
   }
 
+  // ---------- De andre ----------
+
+  const cursors = new Map()
+  const cursorLayer = shadow.querySelector('.cursors')
+  function drawPeers() {
+    for (const peer of peers) {
+      for (const path of peer.paths ?? []) {
+        const el = byPath(path)
+        if (!el) continue
+        const b = box(el)
+        const frame = shape('peer', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle)
+        frame.style.setProperty('--c', peer.color)
+        nameTag(frame, peer)
+      }
+    }
+    for (const [id, div] of cursors) if (!peers.some((p) => p.id === id && p.x !== undefined)) {
+      div.remove()
+      cursors.delete(id)
+    }
+    for (const peer of peers) {
+      if (peer.x === undefined) continue
+      let div = cursors.get(peer.id)
+      if (!div) {
+        div = document.createElement('div')
+        div.className = 'cursor'
+        div.innerHTML = '<svg viewBox="0 0 18 18"><path d="M1 1l5.5 15 2.6-6.4L15.5 7z" fill="var(--c)" stroke="#fff" stroke-width="1.5"/></svg>'
+        nameTag(div, peer)
+        cursorLayer.append(div)
+        cursors.set(peer.id, div)
+      }
+      div.style.setProperty('--c', peer.color)
+      div.style.left = `${peer.x}px`
+      div.style.top = `${peer.y}px`
+    }
+  }
+  function nameTag(parentEl, peer) {
+    const tag = document.createElement('div')
+    tag.className = 'name'
+    tag.textContent = peer.name
+    parentEl.append(tag)
+  }
+  let cursorAt = 0
+  function sendCursor(e) {
+    if (!live || (e && performance.now() - cursorAt < 45)) return
+    cursorAt = performance.now()
+    send('cursor', e ? { x: Math.round(e.clientX), y: Math.round(e.clientY) } : {})
+  }
+
   // ---------- Vælg ----------
 
   /** Store tomme flader er baggrund. Ellers ville hvert klik ramme den yderste div. */
@@ -319,6 +443,7 @@
     e.stopPropagation()
     window.focus()
     const start = { x: e.clientX, y: e.clientY }
+    gestureId = newId()
     gesture = {
       id: e.pointerId,
       move: (ev) => move(ev.clientX - start.x, ev.clientY - start.y, ev),
@@ -327,8 +452,12 @@
     document.documentElement.setPointerCapture?.(e.pointerId)
   }
   addEventListener('pointermove', (e) => {
+    sendCursor(e)
     if (gesture) {
-      if (e.pointerId === gesture.id) gesture.move(e)
+      if (e.pointerId === gesture.id) {
+        gesture.move(e)
+        if (!marquee) changedLive()
+      }
       draw()
       return
     }
@@ -345,11 +474,14 @@
     guides = []
     marquee = null
     end?.(e)
+    gestureId = ''
     draw()
+    loadPostponed()
   }
   addEventListener('pointerup', finishGesture, true)
   addEventListener('pointercancel', finishGesture, true)
   document.documentElement.addEventListener('pointerleave', () => {
+    sendCursor(null)
     if (!gesture) { hover = null; draw() }
   })
 
@@ -556,6 +688,11 @@
     el.blur()
     changed('text')
   }
+  addEventListener('compositionstart', () => { composing = true }, true)
+  addEventListener('compositionend', () => {
+    composing = false
+    loadPostponed()
+  }, true)
   addEventListener('input', () => editing && changed('text'), true)
   document.addEventListener('selectionchange', () => {
     const selection = getSelection()
@@ -740,7 +877,7 @@
     } else settle()
   }
 
-  function align(side) {
+  function alignTo(side) {
     const list = movable()
     if (!list.length) return
     const frame = list.length > 1 ? union(list) : { left: 0, top: 0, right: W, bottom: H }
@@ -849,12 +986,12 @@
     back: () => order('back'),
     forward: () => order('forward'),
     backward: () => order('backward'),
-    alignLeft: () => align('left'),
-    alignCenter: () => align('center'),
-    alignRight: () => align('right'),
-    alignTop: () => align('top'),
-    alignMiddle: () => align('middle'),
-    alignBottom: () => align('bottom'),
+    alignLeft: () => alignTo('left'),
+    alignCenter: () => alignTo('center'),
+    alignRight: () => alignTo('right'),
+    alignTop: () => alignTo('top'),
+    alignMiddle: () => alignTo('middle'),
+    alignBottom: () => alignTo('bottom'),
     distributeX: () => distribute(true),
     distributeY: () => distribute(false),
     left: () => nudge(-1, 0),
@@ -939,6 +1076,7 @@
     draw()
     const back = backgroundTarget()
     send('state', {
+      selection: live ? selected.map(pathOf) : [],
       info: info(),
       layers: layers(),
       palette: palette(),
@@ -1045,7 +1183,11 @@
     if (m.type === 'load') {
       if (m.source !== undefined) source = m.source
       if (m.clip) clip = m.clip
-      load(m.html)
+      live = !!m.live
+      load(m)
+    } else if (m.type === 'peers') {
+      peers = m.peers
+      draw()
     } else if (m.type === 'scale') {
       scale = m.scale || 1
       draw()

@@ -4,12 +4,15 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open, save as saveDialog } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Canvas, type CanvasApi, type CanvasKey, type CanvasState, type Clip } from './Canvas'
+import { Avatars, CollabDialog } from './collab/CollabDialog'
+import { useCollab } from './collab/useCollab'
 import { type Deck, editUrl, type Slide, slideUrl } from './deck'
 import { Dialog } from './Dialog'
 import { Displays } from './Displays'
 import { example } from './example'
 import { insertable, mediaHtml, mediaTypes } from './insert'
 import { Panel } from './Panel'
+import { SharedTextarea } from './SharedTextarea'
 import { SlideFrame } from './SlideFrame'
 import { useDeck } from './useDeck'
 import { useFonts } from './useFonts'
@@ -19,6 +22,7 @@ type Opened = { deck: Deck; path: string | null }
 type Modal =
   | { kind: 'paste' }
   | { kind: 'displays' }
+  | { kind: 'collab' }
   | { kind: 'recovery' }
   | { kind: 'mirror' }
   | { kind: 'failed'; message: string }
@@ -38,13 +42,25 @@ const fileName = (path: string) => path.split(/[\\/]/).pop()!.replace(/\.deck$/i
 
 export function Editor() {
   const [message, setMessage] = useState('')
-  const { deck, ready, revision, dirty, replace, change, rewrite, undo, redo, canUndo, canRedo, sync, save } = useDeck(setMessage)
-  useFonts(ready, rewrite, setMessage)
+  const store = useDeck(setMessage)
+  const { deck, ready, revision, dirty, replace, change, rewrite, undo, redo, canUndo, canRedo, sync, save } = store
   const [selected, setSelected] = useState('')
   const [path, setPath] = useState<string | null>(null)
   const [mode, setMode] = useState<'edit' | 'play' | 'html'>('edit')
   const [canvasState, setCanvasState] = useState<CanvasState | null>(null)
   const canvas = useRef<CanvasApi>(null)
+  const collab = useCollab({
+    store,
+    canvas,
+    onJoined: (first) => {
+      setPath(null)
+      setSelected(first)
+      setMode('edit')
+    },
+    onMessage: setMessage,
+  })
+  // Værten henter skrifttyper for alle, så de ikke bliver hentet flere gange.
+  useFonts(collab.status === 'guest' ? null : ready, rewrite, setMessage)
   const clip = useRef<Clip | null>(null)
   /** Hvor der sidst blev klikket. Afgør, om Slet gælder slidet eller elementet. */
   const area = useRef<'list' | 'canvas'>('list')
@@ -55,7 +71,11 @@ export function Editor() {
   const [dropAt, setDropAt] = useState<number | null>(null)
 
   const slides = deck?.slides ?? []
-  const index = Math.max(0, slides.findIndex((s) => s.id === selected))
+  // Sletter en anden det slide, du står på, bliver du samme sted i rækken.
+  const lastIndex = useRef(0)
+  const found = slides.findIndex((s) => s.id === selected)
+  const index = Math.max(0, found >= 0 ? found : Math.min(lastIndex.current, slides.length - 1))
+  lastIndex.current = index
   const slide: Slide | undefined = slides[index]
 
   const attempt = useCallback(async (work: () => Promise<unknown>) => {
@@ -117,7 +137,7 @@ export function Editor() {
   }
 
   const createNew = () =>
-    guarded(() => attempt(async () => {
+    !collab.active && guarded(() => attempt(async () => {
       replace(await invoke<Deck>('new_deck'), true)
       setPath(null)
       setMessage('')
@@ -131,7 +151,7 @@ export function Editor() {
   }
 
   const openFile = () =>
-    guarded(() => attempt(async () => {
+    !collab.active && guarded(() => attempt(async () => {
       const chosen = await open({ filters: [{ name: 'Sufflør', extensions: ['deck'] }] })
       if (chosen) load(await invoke<Opened>('open_deck', { path: chosen }))
     }))
@@ -279,6 +299,7 @@ export function Editor() {
     onKey.current(new KeyboardEvent('keydown', { key: k.key, metaKey: k.meta, ctrlKey: k.ctrl, shiftKey: k.shift, altKey: k.alt }))
 
   useEffect(() => setCanvasState(null), [slide?.id, mode])
+  useEffect(() => collab.look({ slide: slide?.id, x: undefined, y: undefined, paths: [] }), [slide?.id, mode, collab.look])
 
   useEffect(() => {
     document.querySelector('.thumb[aria-current=true]')?.scrollIntoView({ block: 'nearest' })
@@ -300,12 +321,14 @@ export function Editor() {
         />
         <span className="muted status">{status}</span>
         <span className="spacer" />
-        <button className="quiet" onClick={createNew}>Ny</button>
-        <button className="quiet" onClick={openFile}>Åbn</button>
+        <button className="quiet" onClick={createNew} disabled={collab.active}>Ny</button>
+        <button className="quiet" onClick={openFile} disabled={collab.active}>Åbn</button>
         <button className="quiet" onClick={saveNow} disabled={!slides.length}>Gem</button>
         <button className="quiet" onClick={undo} disabled={!canUndo}>Fortryd</button>
         <button className="quiet" onClick={redo} disabled={!canRedo}>Gentag</button>
         <button className="quiet" onClick={() => setModal({ kind: 'displays' })}>Skærme</button>
+        <button className="quiet" aria-pressed={collab.active} onClick={() => setModal({ kind: 'collab' })}>Kollab</button>
+        <Avatars people={collab.people} />
         <button className="primary" onClick={() => present()} disabled={!slides.length || starting}>
           {starting ? 'Starter …' : 'Præsentér'}
         </button>
@@ -361,6 +384,9 @@ export function Editor() {
                   >
                     <button className="thumb" aria-current={s.id === slide.id} aria-label={`Slide ${i + 1}`} onClick={() => setSelected(s.id)}>
                       <span className="number">{i + 1}</span>
+                      <span className="here">
+                        {collab.people.filter((p) => p.slide === s.id).map((p) => <i key={p.id} style={{ background: p.color }} title={p.name} />)}
+                      </span>
                       <span className="mini">
                         {still && <LazyFrame url={slideUrl(ready, still, true)} title={`Slide ${i + 1}`} />}
                       </span>
@@ -403,23 +429,28 @@ export function Editor() {
               <button className="quiet" onClick={remove}>Slet slide</button>
             </div>
             {mode === 'html' ? (
-              <textarea className="code" aria-label="HTML" spellCheck={false} value={slide.html} onChange={(e) => edit({ html: e.target.value }, 'html')} />
+              <CodeEditor key={slide.id} value={slide.html} shared={collab.active} onChange={(html) => edit({ html }, 'html')} />
             ) : (
               <div className="stage">
                 {shown && mode === 'play' && <SlideFrame key={shown.id} url={slideUrl(ready, shown)} title="Valgt slide" />}
                 {shown && mode === 'edit' && (
                   <Canvas
-                    key={editUrl(ready, shown)}
+                    key={`${editUrl(ready, shown)} ${collab.active}`}
                     ref={canvas}
                     url={editUrl(ready, shown)}
                     html={slide.html}
                     source={slide.source}
                     revision={revision}
                     clip={clip}
-                    onChange={(html, key) => edit({ html }, key && `canvas-${key}`)}
+                    onLoad={(first) => store.canvasLoad(slide.id, first)}
+                    onLoaded={store.canvasLoaded}
+                    onReady={collab.showPeers}
+                    onCursor={collab.look}
+                    onChange={(change) => store.canvasChange(slide.id, change)}
                     onState={(state) => {
                       if (state.info) area.current = 'canvas'
                       setCanvasState(state)
+                      collab.look({ paths: state.selection })
                     }}
                     onKey={canvasKey}
                     onFile={dropFile}
@@ -431,7 +462,7 @@ export function Editor() {
             )}
             <label className="notes">
               <span>Noter</span>
-              <textarea value={slide.notes} placeholder="Kun du ser dem, når du præsenterer" onChange={(e) => edit({ notes: e.target.value }, 'notes')} />
+              <SharedTextarea key={slide.id} value={slide.notes} placeholder="Kun du ser dem, når du præsenterer" onChange={(notes) => edit({ notes }, 'notes')} />
             </label>
           </section>
           {mode === 'edit' && canvasState && (
@@ -448,6 +479,11 @@ export function Editor() {
           <div className="row">
             <button className="primary" disabled={!pasted.trim()} onClick={() => { void importText(pasted); setPasted(''); close() }}>Lav slides</button>
           </div>
+        </Dialog>
+      )}
+      {modal?.kind === 'collab' && (
+        <Dialog title="Arbejd sammen" onClose={close}>
+          <CollabDialog collab={collab} empty={!slides.length} guarded={(proceed) => guarded(() => { setModal({ kind: 'collab' }); proceed() })} onDone={close} />
         </Dialog>
       )}
       {modal?.kind === 'displays' && <Dialog title="Skærme" onClose={close}><Displays /></Dialog>}
@@ -489,6 +525,27 @@ export function Editor() {
         </Dialog>
       )}
     </main>
+  )
+}
+
+/**
+ * Under et samarbejde bliver koden først delt, når du forlader feltet.
+ * Halvfærdige tags ville ellers blive rettet, mens du skriver dem.
+ */
+function CodeEditor({ value, shared, onChange }: { value: string; shared: boolean; onChange: (html: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  return (
+    <textarea
+      className="code"
+      aria-label="HTML"
+      spellCheck={false}
+      value={draft ?? value}
+      onChange={(e) => (shared ? setDraft(e.target.value) : onChange(e.target.value))}
+      onBlur={() => {
+        if (draft !== null && draft !== value) onChange(draft)
+        setDraft(null)
+      }}
+    />
   )
 }
 

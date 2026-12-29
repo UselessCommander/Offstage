@@ -2,6 +2,7 @@
 
 use crate::{deck, html, AppState};
 use percent_encoding::percent_decode_str;
+use std::time::{Duration, Instant};
 use tauri::http::{header, Request, Response, StatusCode};
 
 const SLIDE_PREFIX: &str = "__slide-";
@@ -51,7 +52,38 @@ fn nonce() -> String {
     format!("{:016x}{:016x}", RandomState::new().hash_one(0), RandomState::new().hash_one(1))
 }
 
-pub fn respond(state: &AppState, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+fn key_of(request: &Request<Vec<u8>>) -> Option<String> {
+    let path = percent_decode_str(request.uri().path()).decode_utf8_lossy().into_owned();
+    path.strip_prefix("/s/").filter(|p| deck::valid_asset_path(p)).map(str::to_string)
+}
+
+fn slide_id(key: &str) -> Option<&str> {
+    key.rsplit('/').next()?.strip_prefix(SLIDE_PREFIX)?.strip_suffix(".html")
+}
+
+/// Et billede fra en anden deltager kan være på vej, når slidet allerede vises.
+pub fn must_wait(state: &AppState, request: &Request<Vec<u8>>) -> bool {
+    let Some(key) = key_of(request) else { return false };
+    // Låsene tages hver for sig, fordi wait_for tager dem i modsat rækkefølge.
+    let active = state.collab.lock().unwrap().is_some();
+    active && slide_id(&key).is_none() && !state.open.lock().unwrap().assets.contains_key(&key)
+}
+
+fn wait_for(state: &AppState, key: &str) {
+    let start = Instant::now();
+    let mut open = state.open.lock().unwrap();
+    while !open.assets.contains_key(key) {
+        let Some(session) = state.collab.lock().unwrap().clone() else { return };
+        // Er filen annonceret, er den på vej. Ellers ventes kun kort på besked om den.
+        let patience = if session.expected.lock().unwrap().contains_key(key) { 120 } else { 4 };
+        if start.elapsed() > Duration::from_secs(patience) {
+            return;
+        }
+        open = state.arrived.wait_timeout(open, Duration::from_millis(300)).unwrap().0;
+    }
+}
+
+pub fn respond(state: &AppState, request: &Request<Vec<u8>>, wait: bool) -> Response<Vec<u8>> {
     // Iframes er isolerede og har ingen origin, så skrifttyper og moduler kræver CORS.
     let base = || {
         Response::builder()
@@ -61,14 +93,16 @@ pub fn respond(state: &AppState, request: &Request<Vec<u8>>) -> Response<Vec<u8>
     };
     let not_found = || base().status(StatusCode::NOT_FOUND).body(Vec::new()).unwrap();
 
-    let path = percent_decode_str(request.uri().path()).decode_utf8_lossy().into_owned();
-    let Some(key) = path.strip_prefix("/s/").filter(|p| deck::valid_asset_path(p)) else { return not_found() };
-
+    let Some(key) = key_of(request) else { return not_found() };
     let file = key.rsplit('/').next().unwrap_or_default();
-    if let Some(id) = file.strip_prefix(SLIDE_PREFIX).and_then(|f| f.strip_suffix(".html")) {
+    if let Some(id) = slide_id(&key) {
         let open = state.open.lock().unwrap();
-        let Some(slide) = open.deck.slides.iter().find(|s| s.id == id) else { return not_found() };
-        let Some(source) = open.deck.sources.get(&slide.source) else { return not_found() };
+        let decks = [Some(&open.deck), open.showing.as_ref()];
+        let found = decks.into_iter().flatten().find_map(|d| {
+            let slide = d.slides.iter().find(|s| s.id == id)?;
+            Some((slide, d.sources.get(&slide.source)?))
+        });
+        let Some((slide, source)) = found else { return not_found() };
         let query = request.uri().query().unwrap_or_default();
         let mode = match query {
             q if q.contains("&edit") => html::Mode::Edit,
@@ -79,7 +113,10 @@ pub fn respond(state: &AppState, request: &Request<Vec<u8>>) -> Response<Vec<u8>
         return base().header(header::CONTENT_TYPE, mime(file)).body(body).unwrap();
     }
 
-    let Some(bytes) = state.open.lock().unwrap().assets.get(key).cloned() else { return not_found() };
+    if wait {
+        wait_for(state, &key);
+    }
+    let Some(bytes) = state.open.lock().unwrap().assets.get(&key).cloned() else { return not_found() };
     let response = base().header(header::CONTENT_TYPE, mime(file));
     let wanted = request.headers().get(header::RANGE).and_then(|v| v.to_str().ok());
     match wanted.and_then(|v| range(v, bytes.len())) {

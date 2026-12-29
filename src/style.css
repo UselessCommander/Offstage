@@ -148,6 +148,20 @@ select { font: inherit; color: inherit; padding: 6px 8px; border: 1px solid var(
 .layers button[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 18%, transparent); font-weight: 600; }
 .layers em { font-style: normal; color: var(--muted); }
 
+/* Samarbejde */
+.avatars { display: flex; margin: 0 2px; }
+.avatars span { width: 28px; height: 28px; margin-left: -6px; display: grid; place-items: center; border: 2px solid var(--panel); border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; }
+.thumb { position: relative; }
+.thumb .here { position: absolute; left: 0; top: 22px; display: grid; gap: 3px; }
+.thumb .here i { width: 10px; height: 10px; border-radius: 50%; }
+.invite { height: 92px; font: 12px/1.45 ui-monospace, Consolas, monospace; word-break: break-all; }
+.people { list-style: none; display: grid; gap: 6px; }
+.people li { display: flex; align-items: center; gap: 8px; }
+.people i { width: 12px; height: 12px; border-radius: 50%; }
+dialog .stack { display: grid; gap: 8px; }
+dialog .stack + .stack { padding-top: 14px; border-top: 1px solid var(--line); }
+dialog input.name { padding: 7px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
+
 /* Publikum */
 [data-view=audience], [data-view=audience] body { background: #000; }
 .audience { height: 100%; position: relative; background: #000; }

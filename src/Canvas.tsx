@@ -1,5 +1,7 @@
 import { type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 
+import type { CanvasChange } from './useDeck'
+
 export type Info = {
   count: number
   kind: 'text' | 'image' | 'video' | 'svg' | 'box' | 'mixed'
@@ -35,6 +37,8 @@ export type CanvasState = {
   layers: Layer[]
   palette: string[]
   editing: boolean
+  /** Stien til hvert valgt element. Kun under samarbejde. */
+  selection: string[]
   background: { color: string; image: boolean } | null
 }
 export type CanvasKey = { key: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean }
@@ -51,7 +55,12 @@ type Props = {
   source: string
   revision: number
   clip: { current: Clip | null }
-  onChange: (html: string, key: string) => void
+  /** Giver indhold og udgave under et samarbejde, ellers null. */
+  onLoad: (first: boolean) => { html: string; rev: number; seen: number } | null
+  onLoaded: (rev: number) => void
+  onReady: () => void
+  onCursor: (point: { x?: number; y?: number }) => void
+  onChange: (change: CanvasChange) => void
   onState: (state: CanvasState) => void
   onKey: (key: CanvasKey) => void
   onFile: (name: string, bytes: ArrayBuffer) => void
@@ -65,6 +74,7 @@ export function Canvas({ ref, url, html, source, revision, clip, ...on }: Props)
   const frame = useRef<HTMLIFrameElement>(null)
   const [scale, setScale] = useState(0)
   const [ready, setReady] = useState(false)
+  const loaded = useRef(false)
   const latest = useRef({ html, on })
   latest.current = { html, on }
 
@@ -89,7 +99,9 @@ export function Canvas({ ref, url, html, source, revision, clip, ...on }: Props)
       const { on } = latest.current
       const m = e.data
       if (m.type === 'ready') setReady(true)
-      else if (m.type === 'change') on.onChange(m.html, m.key)
+      else if (m.type === 'change') on.onChange(m)
+      else if (m.type === 'loaded') on.onLoaded(m.rev)
+      else if (m.type === 'cursor') on.onCursor({ x: m.x, y: m.y })
       else if (m.type === 'state') on.onState(m)
       else if (m.type === 'key') on.onKey(m)
       else if (m.type === 'file') on.onFile(m.name, m.bytes)
@@ -102,7 +114,12 @@ export function Canvas({ ref, url, html, source, revision, clip, ...on }: Props)
   }, [clip])
 
   useEffect(() => {
-    if (ready) send('load', { html: latest.current.html, source, clip: clip.current })
+    if (!ready) return
+    const { html, on } = latest.current
+    const shared = on.onLoad(!loaded.current)
+    send('load', { html, ...shared, live: !!shared, source, clip: clip.current })
+    if (!loaded.current) on.onReady()
+    loaded.current = true
   }, [ready, revision, source, send, clip])
   useEffect(() => {
     if (ready) send('scale', { scale })

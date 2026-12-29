@@ -158,11 +158,13 @@ pub fn present_start(app: AppHandle, state: State<AppState>, index: usize, singl
     if state.session.lock().unwrap().is_some() {
         return Ok(());
     }
-    let count = state.open.lock().unwrap().deck.slides.len();
+    let shown = state.open.lock().unwrap().deck.clone();
+    let count = shown.slides.len();
     if count == 0 {
         return Err("Der er ingen slides at vise.".into());
     }
     let displays = if single { None } else { prepare(&app)? };
+    state.open.lock().unwrap().showing = Some(shown);
     let number = {
         let mut last = state.last_session.lock().unwrap();
         *last += 1;
@@ -261,6 +263,7 @@ fn finish(app: &AppHandle) {
             let _ = window.destroy();
         }
     }
+    state.open.lock().unwrap().showing = None;
     *state.awake.lock().unwrap() = None;
     if state.displays.restore().is_ok() {
         clear_marker(app);

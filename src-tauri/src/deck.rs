@@ -8,6 +8,9 @@ use std::path::Path;
 use std::sync::Arc;
 use zip::write::SimpleFileOptions;
 
+/// Det fælles dokument fra et samarbejde (Yjs).
+const SHARED: &str = "shared.bin";
+
 pub const VERSION: u32 = 1;
 const MAX_UNPACKED: u64 = 2 * 1024 * 1024 * 1024;
 
@@ -80,12 +83,12 @@ pub fn validate(deck: &Deck) -> Result<(), String> {
     Ok(())
 }
 
-pub fn save(path: &Path, deck: &Deck, assets: &Assets) -> Result<(), String> {
+pub fn save(path: &Path, deck: &Deck, assets: &Assets, shared: &[u8]) -> Result<(), String> {
     validate(deck)?;
     let mut temporary = path.as_os_str().to_owned();
     temporary.push(".tmp");
     let temporary = std::path::PathBuf::from(temporary);
-    let result = write_zip(&temporary, deck, assets)
+    let result = write_zip(&temporary, deck, assets, shared)
         .and_then(|_| std::fs::rename(&temporary, path).map_err(|e| e.to_string()));
     if result.is_err() {
         let _ = std::fs::remove_file(&temporary);
@@ -93,7 +96,7 @@ pub fn save(path: &Path, deck: &Deck, assets: &Assets) -> Result<(), String> {
     result.map_err(|e| format!("Kunne ikke gemme: {e}"))
 }
 
-fn write_zip(path: &Path, deck: &Deck, assets: &Assets) -> Result<(), String> {
+fn write_zip(path: &Path, deck: &Deck, assets: &Assets, shared: &[u8]) -> Result<(), String> {
     let text = |e: &dyn std::fmt::Display| e.to_string();
     let mut zip = zip::ZipWriter::new(File::create(path).map_err(|e| text(&e))?);
     let options = SimpleFileOptions::default().large_file(false);
@@ -111,6 +114,9 @@ fn write_zip(path: &Path, deck: &Deck, assets: &Assets) -> Result<(), String> {
         slide.html.clear();
     }
     add("manifest.json".into(), &serde_json::to_vec_pretty(&manifest).map_err(|e| text(&e))?)?;
+    if !shared.is_empty() {
+        add(SHARED.into(), shared)?;
+    }
     for (key, bytes) in assets {
         let source = key.split('/').next().unwrap_or_default();
         // Indsatte billeder, der er slettet igen, skal ikke fylde i filen.
@@ -124,12 +130,13 @@ fn write_zip(path: &Path, deck: &Deck, assets: &Assets) -> Result<(), String> {
     zip.finish().and_then(|file| file.sync_all().map_err(Into::into)).map_err(|e| text(&e))
 }
 
-pub fn open(path: &Path) -> Result<(Deck, Assets), String> {
+pub fn open(path: &Path) -> Result<(Deck, Assets, Vec<u8>), String> {
     let broken = |e: &dyn std::fmt::Display| format!("Kunne ikke åbne filen: {e}");
     let mut zip = zip::ZipArchive::new(File::open(path).map_err(|e| broken(&e))?).map_err(|e| broken(&e))?;
     let mut manifest = None;
     let mut slides = HashMap::new();
     let mut assets = Assets::new();
+    let mut shared = Vec::new();
     let mut remaining = MAX_UNPACKED;
 
     for i in 0..zip.len() {
@@ -149,6 +156,8 @@ pub fn open(path: &Path) -> Result<(Deck, Assets), String> {
         remaining -= bytes.len() as u64;
         if name == "manifest.json" {
             manifest = Some(serde_json::from_slice::<Deck>(&bytes).map_err(|e| broken(&e))?);
+        } else if name == SHARED {
+            shared = bytes;
         } else if let Some(id) = name.strip_prefix("slides/").and_then(|n| n.strip_suffix(".html")) {
             slides.insert(id.to_string(), String::from_utf8(bytes).map_err(|e| broken(&e))?);
         } else if let Some(key) = name.strip_prefix("assets/") {
@@ -164,7 +173,7 @@ pub fn open(path: &Path) -> Result<(Deck, Assets), String> {
     for slide in &mut deck.slides {
         slide.html = slides.remove(&slide.id).ok_or("Filen mangler et slide.")?;
     }
-    Ok((deck, assets))
+    Ok((deck, assets, shared))
 }
 
 #[cfg(test)]
@@ -194,9 +203,9 @@ mod tests {
     fn save_and_open_gives_the_same_deck() {
         let (deck, assets) = sample();
         let path = temp("rundtur.deck");
-        save(&path, &deck, &assets).unwrap();
-        save(&path, &deck, &assets).unwrap();
-        assert_eq!(open(&path).unwrap(), (deck, assets));
+        save(&path, &deck, &assets, b"yjs").unwrap();
+        save(&path, &deck, &assets, b"yjs").unwrap();
+        assert_eq!(open(&path).unwrap(), (deck, assets, b"yjs".to_vec()));
         std::fs::remove_file(path).unwrap();
     }
 
@@ -207,8 +216,8 @@ mod tests {
         assets.insert(format!("a1/r/r/r/r/{MEDIA}/a.png"), Arc::new(vec![1]));
         assets.insert(format!("a1/r/r/r/r/{MEDIA}/b.png"), Arc::new(vec![2]));
         let path = temp("medier.deck");
-        save(&path, &deck, &assets).unwrap();
-        let (_, saved) = open(&path).unwrap();
+        save(&path, &deck, &assets, b"yjs").unwrap();
+        let (_, saved, _) = open(&path).unwrap();
         assert!(saved.keys().any(|k| k.ends_with("a.png")) && !saved.keys().any(|k| k.ends_with("b.png")));
         std::fs::remove_file(path).unwrap();
     }
@@ -228,9 +237,9 @@ mod tests {
     fn failed_save_keeps_the_old_file() {
         let (mut deck, assets) = sample();
         let path = temp("gammel.deck");
-        save(&path, &deck, &assets).unwrap();
+        save(&path, &deck, &assets, b"yjs").unwrap();
         deck.slides[0].id = "../x".into();
-        assert!(save(&path, &deck, &assets).is_err());
+        assert!(save(&path, &deck, &assets, b"yjs").is_err());
         assert_eq!(open(&path).unwrap().0.slides[0].id, "s1");
         std::fs::remove_file(path).unwrap();
     }

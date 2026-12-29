@@ -1,0 +1,201 @@
+import * as Y from 'yjs'
+import type { Deck, Slide, Source } from '../deck'
+import { parse, patch, patchText, render } from './html'
+
+/** Hvor en ændring kommer fra. Kun dine egne kan fortrydes. */
+export const LOCAL = 'local'
+export const CANVAS = 'canvas'
+export const REMOTE = 'remote'
+const SYSTEM = 'system'
+
+type Slides = Y.Map<Y.Map<unknown>>
+const validId = (id: string) => /^[a-zA-Z0-9-]{1,64}$/.test(id)
+const slidesOf = (doc: Y.Doc) => doc.getMap('slides') as Slides
+const htmlOf = (doc: Y.Doc, id: string) => slidesOf(doc).get(id)?.get('html') as Y.XmlFragment | undefined
+
+/** Præsentationen som et fælles dokument, hvor samtidige ændringer flettes. */
+export class SharedDeck {
+  readonly doc = new Y.Doc()
+  readonly undo: Y.UndoManager
+  private rendered = new Map<string, string>()
+  private gesture = ''
+
+  constructor(state?: Uint8Array | null) {
+    if (state?.length) Y.applyUpdate(this.doc, state, SYSTEM)
+    this.undo = new Y.UndoManager([this.doc.getMap('meta'), this.doc.getMap('sources'), slidesOf(this.doc)], {
+      trackedOrigins: new Set([LOCAL, CANVAS]),
+      captureTimeout: 500,
+    })
+    slidesOf(this.doc).observeDeep((events) => {
+      for (const event of events) {
+        const id = event.path[0]
+        if (typeof id === 'string') this.rendered.delete(id)
+        else for (const key of (event as Y.YMapEvent<unknown>).keysChanged ?? []) this.rendered.delete(key)
+      }
+    })
+  }
+
+  get id() {
+    return this.doc.getMap('meta').get('id') as string | undefined
+  }
+  get empty() {
+    return slidesOf(this.doc).size === 0
+  }
+  state = () => Y.encodeStateAsUpdate(this.doc)
+  apply = (update: Uint8Array) => Y.applyUpdate(this.doc, update, REMOTE)
+
+  html(id: string) {
+    let html = this.rendered.get(id)
+    if (html === undefined) {
+      const fragment = htmlOf(this.doc, id)
+      html = fragment ? render(fragment) : ''
+      this.rendered.set(id, html)
+    }
+    return html
+  }
+
+  deck(version: number): Deck {
+    const sources: Record<string, Source> = {}
+    this.doc.getMap('sources').forEach((value, id) => {
+      const s = value as Y.Map<string>
+      const text = (key: string) => String(s.get(key) ?? '')
+      if (validId(id)) sources[id] = { htmlAttrs: text('htmlAttrs'), bodyAttrs: text('bodyAttrs'), head: text('head'), scripts: text('scripts') }
+    })
+    const slides: Slide[] = []
+    for (const id of this.order()) {
+      const s = slidesOf(this.doc).get(id)!
+      const source = String(s.get('source') ?? '')
+      if (!validId(id) || !sources[source]) continue
+      slides.push({
+        id,
+        source,
+        notes: String(s.get('notes') ?? ''),
+        before: String(s.get('before') ?? ''),
+        after: String(s.get('after') ?? ''),
+        html: this.html(id),
+      })
+    }
+    return { version, title: String(this.doc.getMap('meta').get('title') ?? ''), sources, slides }
+  }
+
+  private position = (id: string) => Number(slidesOf(this.doc).get(id)?.get('order')) || 0
+  private order = () => [...slidesOf(this.doc).keys()].sort((a, b) => this.position(a) - this.position(b) || (a < b ? -1 : 1))
+
+  /** Skriver forskellen mellem det fælles dokument og `next`. */
+  commit(next: Deck, undoable = true) {
+    this.gesture = ''
+    this.undo.captureTimeout = 500
+    this.doc.transact(() => {
+      const meta = this.doc.getMap('meta')
+      if (!meta.has('id')) meta.set('id', crypto.randomUUID())
+      if (meta.get('title') !== next.title) meta.set('title', next.title)
+
+      const sources = this.doc.getMap('sources') as Y.Map<Y.Map<string>>
+      for (const [id, source] of Object.entries(next.sources)) {
+        if (!sources.has(id)) sources.set(id, new Y.Map<string>())
+        const shared = sources.get(id)!
+        for (const [key, value] of Object.entries(source)) if (shared.get(key) !== value) shared.set(key, value)
+      }
+
+      const slides = slidesOf(this.doc)
+      const keep = new Set(next.slides.map((s) => s.id))
+      for (const id of [...slides.keys()]) if (!keep.has(id)) slides.delete(id)
+      for (const slide of next.slides) {
+        if (!slides.has(slide.id)) {
+          slides.set(slide.id, new Y.Map<unknown>([['html', new Y.XmlFragment()], ['notes', new Y.Text()]]))
+        }
+        const shared = slides.get(slide.id)!
+        for (const key of ['source', 'before', 'after'] as const) if (shared.get(key) !== slide[key]) shared.set(key, slide[key])
+        const notes = shared.get('notes') as Y.Text
+        if (notes.toString() !== slide.notes) patchText(notes, slide.notes)
+        if (this.html(slide.id) !== slide.html) patch(shared.get('html') as Y.XmlFragment, parse(slide.html))
+      }
+      this.reorder(next.slides.map((s) => s.id))
+    }, undoable ? LOCAL : SYSTEM)
+  }
+
+  /** Giver kun de flyttede slides en ny plads, så to personer kan flytte hver sit. */
+  private reorder(ids: string[]) {
+    const has = (id: string) => slidesOf(this.doc).get(id)!.has('order')
+    // Længste rækkefølge, der allerede passer.
+    const best: number[] = []
+    const from: number[] = []
+    ids.forEach((id, i) => {
+      best[i] = has(id) ? 1 : 0
+      from[i] = -1
+      if (has(id)) for (let j = 0; j < i; j++) {
+        if (best[j] && this.position(ids[j]) < this.position(id) && best[j] + 1 > best[i]) {
+          best[i] = best[j] + 1
+          from[i] = j
+        }
+      }
+    })
+    const fixed = new Set<number>()
+    for (let i = best.indexOf(Math.max(0, ...best)); i >= 0 && best[i]; i = from[i]) fixed.add(i)
+    let previous: number | null = null
+    ids.forEach((id, i) => {
+      if (!fixed.has(i)) {
+        const next = ids.findIndex((_, j) => j > i && fixed.has(j))
+        const after = next < 0 ? null : this.position(ids[next])
+        // Antallet af nye i træk afgør afstanden, og lidt tilfældighed skiller samtidige flytninger ad.
+        const count = (next < 0 ? ids.length : next) - i
+        const step = after === null ? 1 : (after - (previous ?? after - count - 1)) / (count + 1)
+        const base: number = previous ?? (after === null ? 0 : after - count - 1)
+        slidesOf(this.doc).get(id)!.set('order', base + step * (0.9 + Math.random() * 0.2))
+      }
+      previous = this.position(id)
+    })
+  }
+
+  /** Alt i ét træk med musen bliver ét fortryd-trin. */
+  startGesture(key: string) {
+    if (key && key === this.gesture) this.undo.captureTimeout = Number.MAX_SAFE_INTEGER
+    else {
+      if (key) this.undo.stopCapturing()
+      this.undo.captureTimeout = 500
+    }
+    this.gesture = key
+  }
+}
+
+/**
+ * Forbindelsen til lærredet, som altid er en anelse bagud. `shadow` er præcis det, lærredet har vist,
+ * så forskellen måles mod det. Ellers ville en gammel kopi overskrive andres nye ændringer.
+ */
+export class CanvasLink {
+  private shadow = new Y.Doc({ gc: false })
+  private vector: Uint8Array
+  private waiting: { rev: number; update: Uint8Array }[] = []
+  private rev = 0
+  private seen = 0
+
+  constructor(private deck: SharedDeck, private slide: string) {
+    Y.applyUpdate(this.shadow, deck.state())
+    this.vector = Y.encodeStateVector(this.shadow)
+  }
+
+  load() {
+    this.rev++
+    this.waiting.push({ rev: this.rev, update: Y.encodeStateAsUpdate(this.deck.doc, this.vector) })
+    this.vector = Y.encodeStateVector(this.deck.doc)
+    return { html: this.deck.html(this.slide), rev: this.rev, seen: this.seen }
+  }
+
+  loaded(rev: number) {
+    while (this.waiting.length && this.waiting[0].rev <= rev) Y.applyUpdate(this.shadow, this.waiting.shift()!.update)
+  }
+
+  /** Giver true, når lærredet mangler noget og skal have en ny udgave. */
+  change(html: string, rev: number, seq: number, gesture: string) {
+    this.loaded(rev)
+    this.seen = seq
+    const fragment = htmlOf(this.shadow, this.slide)
+    if (fragment && htmlOf(this.deck.doc, this.slide)) {
+      const before = Y.encodeStateVector(this.shadow)
+      this.shadow.transact(() => patch(fragment, parse(html)))
+      this.deck.startGesture(gesture)
+      Y.applyUpdate(this.deck.doc, Y.encodeStateAsUpdate(this.shadow, before), CANVAS)
+    }
+    return rev < this.rev
+  }
+}

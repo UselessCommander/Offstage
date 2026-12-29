@@ -336,6 +336,8 @@ const BRIDGE: &str = include_str!("bridge.js");
 
 const REVEAL: &str = include_str!("reveal.js");
 const EDIT: &str = include_str!("edit.js");
+/// Skrevet som modul, fordi frontend også bruger den.
+static ALIGN: LazyLock<String> = LazyLock::new(|| include_str!("align.js").replace("export function", "function"));
 
 /// Midlertidige markeringer fra reveal.js. De gemmes aldrig.
 const REVEALED: &str = "<style>[data-sf-show]{opacity:1!important;visibility:visible!important}\
@@ -357,7 +359,7 @@ pub fn document(source: &Source, slide: &Slide, mode: Mode, nonce: &str) -> Stri
     } else {
         // Kun appens eget script må køre. Ellers ville slidens scripts ændre den HTML, der gemmes.
         let policy = format!("<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'nonce-{nonce}'\">");
-        let run = if mode == Mode::Edit { EDIT } else { "addEventListener('load',()=>sfReveal(sfNodes().filter(n=>n.nodeType===1)))" };
+        let run = if mode == Mode::Edit { format!("{}\n{EDIT}", *ALIGN) } else { "addEventListener('load',()=>sfReveal(sfNodes().filter(n=>n.nodeType===1)))".to_string() };
         (policy, format!("{STILL}{REVEALED}<script nonce=\"{nonce}\">{REVEAL}\n{run}</script>"), "")
     };
     let Source { html_attrs, body_attrs, head, .. } = source;

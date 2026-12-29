@@ -1,6 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { CANVAS, CanvasLink, type SharedDeck } from './collab/shared'
 import type { Deck } from './deck'
+
+export type CanvasChange = { html: string; key: string; rev: number; seq: number; gesture: string }
 
 const LIMIT = 100
 
@@ -18,6 +21,11 @@ export function useDeck(onError: (message: string) => void) {
   const lastEdit = useRef({ key: '', at: 0 })
   const sending = useRef<Promise<unknown>>(Promise.resolve())
 
+  /** Under et samarbejde bor præsentationen her, og `deck` er kun et billede af den. */
+  const shared = useRef<SharedDeck | null>(null)
+  const link = useRef<CanvasLink | null>(null)
+  const [undoable, setUndoable] = useState<{ undo: boolean; redo: boolean } | null>(null)
+
   const show = useCallback((next: Deck) => {
     current.current = next
     setDeck(next)
@@ -32,10 +40,40 @@ export function useDeck(onError: (message: string) => void) {
     setFuture([])
   }, [show])
 
+  /** Går ind i et samarbejde (eller ud igen med null). */
+  const attach = useCallback((next: SharedDeck | null) => {
+    shared.current = next
+    link.current = null
+    setPast([])
+    setFuture([])
+    setUndoable(next && { undo: false, redo: false })
+    if (!next) return
+    const version = current.current?.version ?? 1
+    show(next.deck(version))
+    next.doc.on('update', (_: Uint8Array, origin: unknown) => {
+      if (shared.current !== next) return
+      show(next.deck(version))
+      if (origin !== CANVAS) setRevision((r) => r + 1)
+    })
+    const stack = () => setUndoable({ undo: next.undo.undoStack.length > 0, redo: next.undo.redoStack.length > 0 })
+    next.undo.on('stack-item-added', stack)
+    next.undo.on('stack-item-popped', stack)
+    next.undo.on('stack-cleared', stack)
+  }, [show])
+
+  /** Det, lærredet skal vise. `first` er, når det lige er indlæst. */
+  const canvasLoad = useCallback((slide: string, first: boolean) => {
+    if (!shared.current) return null
+    if (first || !link.current) link.current = new CanvasLink(shared.current, slide)
+    return link.current.load()
+  }, [])
+  const canvasLoaded = useCallback((rev: number) => link.current?.loaded(rev), [])
+
   /** Ændringer med samme nøgle lige efter hinanden bliver til ét fortryd-trin. */
   const change = useCallback((edit: (deck: Deck) => Deck, key = '') => {
     const before = current.current
     if (!before) return
+    if (shared.current) return shared.current.commit(edit(before))
     const now = Date.now()
     const merge = key !== '' && key === lastEdit.current.key && now - lastEdit.current.at < 1200
     lastEdit.current = { key, at: now }
@@ -44,9 +82,18 @@ export function useDeck(onError: (message: string) => void) {
     show(edit(before))
   }, [show])
 
+  const canvasChange = useCallback((slide: string, m: CanvasChange) => {
+    if (shared.current) {
+      if (link.current?.change(m.html, m.rev, m.seq, m.gesture)) setRevision((r) => r + 1)
+      return
+    }
+    change((d) => ({ ...d, slides: d.slides.map((s) => (s.id === slide ? { ...s, html: m.html } : s)) }), m.key && `canvas-${m.key}${slide}`)
+  }, [change])
+
   /** Retter hele historikken, så fortryd ikke bringer det gamle tilbage. */
   const rewrite = useCallback((edit: (deck: Deck) => Deck) => {
     if (!current.current) return
+    if (shared.current) return shared.current.commit(edit(current.current), false)
     show(edit(current.current))
     setPast((p) => p.map(edit))
     setFuture((f) => f.map(edit))
@@ -54,6 +101,7 @@ export function useDeck(onError: (message: string) => void) {
   }, [show])
 
   const undo = () => {
+    if (shared.current) return void shared.current.undo.undo()
     const target = past.at(-1)
     if (!target || !deck) return
     lastEdit.current.key = ''
@@ -63,6 +111,7 @@ export function useDeck(onError: (message: string) => void) {
     setRevision((r) => r + 1)
   }
   const redo = () => {
+    if (shared.current) return void shared.current.undo.redo()
     const target = future[0]
     if (!target || !deck) return
     lastEdit.current.key = ''
@@ -85,18 +134,37 @@ export function useDeck(onError: (message: string) => void) {
     return run
   }, [])
 
+  // Venter på en pause, men højst et sekund, når andre ændrer noget hele tiden.
+  const waitingSince = useRef(0)
   useEffect(() => {
-    if (!deck || deck === ready) return
-    const timer = setTimeout(() => sync().catch((e) => onError(String(e))), 250)
+    if (!deck || deck === ready) {
+      waitingSince.current = 0
+      return
+    }
+    waitingSince.current ||= Date.now()
+    const wait = Math.max(0, Math.min(250, waitingSince.current + 1000 - Date.now()))
+    const timer = setTimeout(() => {
+      waitingSince.current = 0
+      sync().catch((e) => onError(String(e)))
+    }, wait)
     return () => clearTimeout(timer)
   }, [deck, ready, sync, onError])
 
   const save = useCallback(async (path: string | null) => {
     await sync()
     const written = current.current
+    if (shared.current) await invoke('set_shared', shared.current.state())
     await invoke('save_deck', { path })
     setSaved(written)
   }, [sync])
 
-  return { deck, ready, revision, dirty: deck !== saved, replace, change, rewrite, undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, sync, save }
+  /** Sørger for, at der bliver gemt, selv om slides er de samme. */
+  const touch = useCallback(() => setSaved(null), [])
+
+  return {
+    deck, ready, revision, dirty: deck !== saved, replace, change, rewrite, undo, redo,
+    canUndo: undoable ? undoable.undo : past.length > 0,
+    canRedo: undoable ? undoable.redo : future.length > 0,
+    sync, save, touch, attach, canvasLoad, canvasLoaded, canvasChange,
+  }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "suffloer"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 
 [lib]
@@ -21,6 +21,10 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 percent-encoding = "2"
 keepawake = "0.6"
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+iroh = "1.7.0"
+tokio = { version = "1.55.1", features = ["sync", "time", "io-util", "macros"] }
+postcard = { version = "1.2.0", features = ["alloc"] }
+data-encoding = "2.12.0"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Devices_Display", "Win32_Graphics_Gdi"] }
