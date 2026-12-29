@@ -14,13 +14,13 @@ export function AiDialog({ ai }: { ai: Ai }) {
   const [copied, setCopied] = useState(false)
   useEffect(() => void invoke<string>('ai_program').then(setProgram), [])
 
-  const config = JSON.stringify({ mcpServers: { suffloer: { command: program, args: ['--mcp'] } } }, null, 2)
+  const config = JSON.stringify({ mcpServers: { offstage: { command: program, args: ['--mcp'] } } }, null, 2)
   const quoted = /^[\w./:\\-]+$/.test(program) ? program : `"${program}"`
-  const snippet = client === 'code' ? `claude mcp add --scope user suffloer -- ${quoted} --mcp` : config
+  const snippet = client === 'code' ? `claude mcp add --scope user offstage -- ${quoted} --mcp` : config
   const steps = {
     code: 'Kør denne linje i terminalen, og start en ny Claude Code-session.',
     desktop: 'Åbn Indstillinger, Udvikler, Rediger konfiguration. Indsæt dette i filen, og genstart Claude.',
-    cursor: 'Indsæt dette i filen ~/.cursor/mcp.json, og slå suffloer til under MCP i Cursors indstillinger.',
+    cursor: 'Indsæt dette i filen ~/.cursor/mcp.json, og slå offstage til under MCP i Cursors indstillinger.',
   }[client]
 
   const copy = async () => {
@@ -46,7 +46,7 @@ export function AiDialog({ ai }: { ai: Ai }) {
             ))}
           </div>
           <p>{steps}</p>
-          {client !== 'code' && <p className="muted">Har filen allerede andre servere, så tilføj kun delen med suffloer.</p>}
+          {client !== 'code' && <p className="muted">Har filen allerede andre servere, så tilføj kun delen med offstage.</p>}
           <pre className="snippet">{snippet}</pre>
           <div className="row"><button className="primary" onClick={copy}>{copied ? 'Kopieret' : 'Kopiér'}</button></div>
         </div>

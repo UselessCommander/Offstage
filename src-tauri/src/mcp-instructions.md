@@ -1,4 +1,4 @@
-Sufflør is a presentation app. These tools read and change the presentation the person has open right now; they see every change live and can undo each call.
+Offstage is a presentation app. These tools read and change the presentation the person has open right now; they see every change live and can undo each call.
 
 Slides
 - A slide is HTML on a fixed 1920 x 1080 canvas. Each top-level <section> is one slide. Write for that size: headings about 90-150 px, body text at least 28 px, generous margins.

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-const FOLDER: &str = "suffloer-fonts";
+const FOLDER: &str = "offstage-fonts";
 const MAX_FILE: u64 = 30 * 1024 * 1024;
 
 /// Kun kendte skrifttypetjenester. Fremmed HTML må ikke få appen til at hente alt muligt.

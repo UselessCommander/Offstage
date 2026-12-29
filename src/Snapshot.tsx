@@ -18,13 +18,13 @@ export function Snapshot() {
   useEffect(() => {
     if (!url) return
     const receive = (e: MessageEvent) => {
-      if (e.data?.suffloer === 'measured' && Array.isArray(e.data.problems)) void emitTo('main', 'snapshot-ready', e.data.problems.map(String))
+      if (e.data?.offstage === 'measured' && Array.isArray(e.data.problems)) void emitTo('main', 'snapshot-ready', e.data.problems.map(String))
     }
     addEventListener('message', receive)
     const frame = document.querySelector('iframe')!
     let timer = 0
     const loaded = () => {
-      timer = window.setTimeout(() => frame.contentWindow?.postMessage({ suffloer: 'measure' }, '*'), SETTLE)
+      timer = window.setTimeout(() => frame.contentWindow?.postMessage({ offstage: 'measure' }, '*'), SETTLE)
     }
     frame.addEventListener('load', loaded)
     return () => {

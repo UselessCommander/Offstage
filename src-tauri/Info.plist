@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Sufflør forbinder direkte til dem, du laver præsentationen sammen med.</string>
+  <string>Offstage forbinder direkte til dem, du laver præsentationen sammen med.</string>
 </dict>
 </plist>

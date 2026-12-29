@@ -1,6 +1,6 @@
-//! Linux understøttes ikke i v1. Med SUFFLOER_SIM=mirrored|extended kan hele
+//! Linux understøttes ikke i v1. Med OFFSTAGE_SIM=mirrored|extended kan hele
 //! præsentationsforløbet afprøves på to simulerede skærme side om side.
-//! Filen i SUFFLOER_SIM_FILE kan ændres undervejs for at efterligne et kabel.
+//! Filen i OFFSTAGE_SIM_FILE kan ændres undervejs for at efterligne et kabel.
 
 use super::{Display, DisplayManager, Topology};
 use std::sync::Mutex;
@@ -12,13 +12,13 @@ pub struct Simulated {
 
 impl Simulated {
     pub fn from_env() -> Self {
-        let topology = parse(&std::env::var("SUFFLOER_SIM").unwrap_or_default());
+        let topology = parse(&std::env::var("OFFSTAGE_SIM").unwrap_or_default());
         Self { topology: Mutex::new(topology), before: Mutex::new(None) }
     }
 
     fn sync(&self) -> Topology {
         let mut topology = self.topology.lock().unwrap();
-        if let Ok(path) = std::env::var("SUFFLOER_SIM_FILE") {
+        if let Ok(path) = std::env::var("OFFSTAGE_SIM_FILE") {
             if let Ok(text) = std::fs::read_to_string(&path) {
                 *topology = parse(text.trim());
                 let _ = std::fs::remove_file(path);

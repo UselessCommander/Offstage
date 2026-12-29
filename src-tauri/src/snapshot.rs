@@ -13,7 +13,7 @@ type Picture = Result<(Vec<u8>, &'static str), String>;
 pub fn snapshot_open(app: AppHandle) -> Result<(), String> {
     snapshot_close(app.clone());
     WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("index.html".into()))
-        .title("Sufflør – forhåndsvisning")
+        .title("Offstage – forhåndsvisning")
         .inner_size(960.0, 540.0)
         .position(-8000.0, -8000.0)
         .decorations(false)

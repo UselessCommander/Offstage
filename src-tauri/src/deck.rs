@@ -53,7 +53,7 @@ impl Default for Deck {
 }
 
 /// Mappe til billeder, der er sat ind i editoren.
-pub const MEDIA: &str = "suffloer-media";
+pub const MEDIA: &str = "offstage-media";
 
 /// Nøgle: "<source>/<sti>".
 pub type Assets = HashMap<String, Arc<Vec<u8>>>;
@@ -167,7 +167,7 @@ pub fn open(path: &Path) -> Result<(Deck, Assets, Vec<u8>), String> {
 
     let mut deck = manifest.ok_or("Det er ikke en .deck-fil.")?;
     if deck.version > VERSION {
-        return Err("Filen er lavet med en nyere version af Sufflør.".into());
+        return Err("Filen er lavet med en nyere version af Offstage.".into());
     }
     validate(&deck)?;
     for slide in &mut deck.slides {
@@ -196,7 +196,7 @@ mod tests {
     }
 
     fn temp(name: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("suffloer-{}-{name}", std::process::id()))
+        std::env::temp_dir().join(format!("offstage-{}-{name}", std::process::id()))
     }
 
     #[test]

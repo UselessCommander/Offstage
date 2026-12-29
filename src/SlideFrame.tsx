@@ -25,7 +25,7 @@ export function SlideFrame({ url, title, still, hidden }: Props) {
 
   const wasHidden = useRef(hidden)
   useEffect(() => {
-    if (wasHidden.current && !hidden) frame.current?.contentWindow?.postMessage({ suffloer: 'show' }, '*')
+    if (wasHidden.current && !hidden) frame.current?.contentWindow?.postMessage({ offstage: 'show' }, '*')
     wasHidden.current = hidden
   }, [hidden])
 

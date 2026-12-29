@@ -2,7 +2,7 @@
 
 fn main() {
     if std::env::args().any(|a| a == "--mcp") {
-        return suffloer_lib::run_mcp();
+        return offstage_lib::run_mcp();
     }
-    suffloer_lib::run()
+    offstage_lib::run()
 }

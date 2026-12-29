@@ -43,7 +43,7 @@ export function useFonts(
             slides: d.slides.map((s) => (s.source === source ? { ...s, html: swap(s.html) } : s)),
           })
         }
-        if (failed) onMessage('Skrifttyperne kunne ikke hentes ned, så de mangler uden internet. Åbn præsentationen igen med internet, så prøver Sufflør igen.')
+        if (failed) onMessage('Skrifttyperne kunne ikke hentes ned, så de mangler uden internet. Åbn præsentationen igen med internet, så prøver Offstage igen.')
       }, (e) => onMessage(String(e)))
     }
   }, [deck, rewrite, onMessage])

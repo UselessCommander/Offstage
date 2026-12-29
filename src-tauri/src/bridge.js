@@ -6,12 +6,12 @@
     if (e.key !== 'Escape' && e.target.closest?.('input, textarea, select, [contenteditable]')) return
     if (e.key === ' ' && e.target.closest?.('button, a, summary, video')) return
     e.preventDefault()
-    parent.postMessage({ suffloer: 'key', key: e.key }, '*')
+    parent.postMessage({ offstage: 'key', key: e.key }, '*')
   })
 
   // Næste slide indlæses på forhånd. Start CSS-animationerne forfra, når det vises.
   addEventListener('message', (e) => {
-    if (e.source !== parent || e.data?.suffloer !== 'show') return
+    if (e.source !== parent || e.data?.offstage !== 'show') return
     for (const a of document.getAnimations()) {
       a.cancel()
       a.play()
@@ -20,11 +20,11 @@
 
   // Finder det, en AI ikke selv kan se i koden: tekst uden for slidet, overlap, lav kontrast.
   addEventListener('message', (e) => {
-    if (e.source !== parent || e.data?.suffloer !== 'measure') return
+    if (e.source !== parent || e.data?.offstage !== 'measure') return
     for (const a of document.getAnimations()) {
       try { a.finish() } catch { /* uendelige animationer har ingen slutning */ }
     }
-    parent.postMessage({ suffloer: 'measured', problems: problems().slice(0, 25) }, '*')
+    parent.postMessage({ offstage: 'measured', problems: problems().slice(0, 25) }, '*')
   })
   function problems() {
     const found = []

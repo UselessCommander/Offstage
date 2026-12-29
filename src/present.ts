@@ -64,7 +64,7 @@ export function usePresentation() {
     }
     const onMessage = (e: MessageEvent) => {
       const ours = [...document.querySelectorAll('iframe')].some((f) => f.contentWindow === e.source)
-      if (ours && e.data?.suffloer === 'key' && typeof e.data.key === 'string') press(e.data.key)
+      if (ours && e.data?.offstage === 'key' && typeof e.data.key === 'string') press(e.data.key)
     }
     addEventListener('keydown', onKey)
     addEventListener('message', onMessage)

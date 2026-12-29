@@ -52,13 +52,13 @@ export function CollabDialog({ collab, empty, guarded, onDone }: Props) {
       <>
         {hosting ? (
           <div className="stack">
-            <p>Send koden til dem, der skal være med. De indsætter den under Kollab i deres Sufflør.</p>
+            <p>Send koden til dem, der skal være med. De indsætter den under Kollab i deres Offstage.</p>
             <textarea ref={field} className="invite" aria-label="Kode" readOnly value={collab.code} onFocus={(e) => e.target.select()} />
             <div className="row"><button className="primary" onClick={copy}>{copied ? 'Kopieret' : 'Kopiér kode'}</button></div>
-            <p className="muted">Alle med koden kan se og ændre præsentationen. Din computer skal være tændt med Sufflør åben imens.</p>
+            <p className="muted">Alle med koden kan se og ændre præsentationen. Din computer skal være tændt med Offstage åben imens.</p>
           </div>
         ) : (
-          <p>{collab.online ? 'Du er forbundet til værten.' : 'Forbindelsen er væk. Sufflør prøver igen, og du kan bare arbejde videre imens.'}</p>
+          <p>{collab.online ? 'Du er forbundet til værten.' : 'Forbindelsen er væk. Offstage prøver igen, og du kan bare arbejde videre imens.'}</p>
         )}
         <div className="stack">
           <strong>Med lige nu</strong>
@@ -89,7 +89,7 @@ export function CollabDialog({ collab, empty, guarded, onDone }: Props) {
       </div>
       <div className="stack">
         <strong>Deltag med en kode</strong>
-        <textarea className="invite" aria-label="Kode fra værten" spellCheck={false} placeholder="suffloer-…" value={invitation} onChange={(e) => setInvitation(e.target.value)} />
+        <textarea className="invite" aria-label="Kode fra værten" spellCheck={false} placeholder="offstage-…" value={invitation} onChange={(e) => setInvitation(e.target.value)} />
         <div className="row"><button disabled={busy || !invitation.trim()} onClick={join}>{busy ? 'Forbinder …' : 'Deltag'}</button></div>
       </div>
       {collab.error && <p className="alert" role="alert">{collab.error}</p>}

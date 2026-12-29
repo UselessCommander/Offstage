@@ -425,7 +425,7 @@ mod tests {
 
     #[test]
     fn assets_are_copied_and_private_files_are_not() {
-        let root = std::env::temp_dir().join(format!("suffloer-assets-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("offstage-assets-{}", std::process::id()));
         let web = root.join("web");
         std::fs::create_dir_all(web.join("css")).unwrap();
         std::fs::create_dir_all(root.join("img")).unwrap();

@@ -79,7 +79,7 @@ export function Canvas({ ref, url, html, source, revision, clip, ...on }: Props)
   latest.current = { html, on }
 
   const send = useCallback((type: string, data = {}) => {
-    frame.current?.contentWindow?.postMessage({ suffloer: 'canvas', type, ...data }, '*')
+    frame.current?.contentWindow?.postMessage({ offstage: 'canvas', type, ...data }, '*')
   }, [])
   const focus = useCallback(() => frame.current?.focus(), [])
   useImperativeHandle(ref, () => ({ send, focus }), [send, focus])
@@ -95,7 +95,7 @@ export function Canvas({ ref, url, html, source, revision, clip, ...on }: Props)
 
   useEffect(() => {
     const receive = (e: MessageEvent) => {
-      if (e.source !== frame.current?.contentWindow || e.data?.suffloer !== 'canvas') return
+      if (e.source !== frame.current?.contentWindow || e.data?.offstage !== 'canvas') return
       const { on } = latest.current
       const m = e.data
       if (m.type === 'ready') setReady(true)

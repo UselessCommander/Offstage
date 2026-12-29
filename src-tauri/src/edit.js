@@ -21,7 +21,7 @@
   let gestureId = ''
   let peers = []
 
-  const send = (type, data = {}) => parent.postMessage({ suffloer: 'canvas', type, ...data }, '*')
+  const send = (type, data = {}) => parent.postMessage({ offstage: 'canvas', type, ...data }, '*')
   const css = (el) => getComputedStyle(el)
   const px = (value) => parseFloat(value) || 0
   const round = (n) => Math.round(n * 10) / 10
@@ -822,12 +822,12 @@
     copy.setAttribute('data-sf-box', [b.cx, b.cy, b.w, b.h].map(round).join(' '))
     return copy.outerHTML
   }
-  const copied = () => `<div data-suffloer="${source}">${topmost(selected).map(bake).join('')}</div>`
+  const copied = () => `<div data-offstage="${source}">${topmost(selected).map(bake).join('')}</div>`
 
   function pasteClip(text) {
     const template = document.createElement('template')
     template.innerHTML = text
-    const wrapper = template.content.querySelector('[data-suffloer]')
+    const wrapper = template.content.querySelector('[data-offstage]')
     if (!wrapper) return
     const groups = {}
     const added = [...wrapper.children].map((node) => {
@@ -1157,7 +1157,7 @@
     if (editing) return document.execCommand('insertText', false, plain)
     if (clip && !clip.system) return send('paste', { html: clip.html })
     const rich = data.getData('text/html')
-    if (rich.includes('data-suffloer')) return send('paste', { html: rich })
+    if (rich.includes('data-offstage')) return send('paste', { html: rich })
     if (data.files.length) return sendFiles(data.files)
     if (plain.trim()) {
       const p = document.createElement('p')
@@ -1179,7 +1179,7 @@
 
   addEventListener('message', (e) => {
     const m = e.data
-    if (e.source !== parent || m?.suffloer !== 'canvas') return
+    if (e.source !== parent || m?.offstage !== 'canvas') return
     if (m.type === 'load') {
       if (m.source !== undefined) source = m.source
       if (m.clip) clip = m.clip

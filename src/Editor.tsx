@@ -12,6 +12,7 @@ import { type Deck, editUrl, type Slide, slideUrl } from './deck'
 import { Dialog } from './Dialog'
 import { Displays } from './Displays'
 import { example } from './example'
+import logo from './logo.svg'
 import { insertable, mediaHtml, mediaTypes } from './insert'
 import { Panel } from './Panel'
 import { SharedTextarea } from './SharedTextarea'
@@ -109,7 +110,7 @@ export function Editor() {
   setDeckIndex.current = (i) => setSelected(slides[i]?.id ?? '')
 
   useEffect(() => {
-    if (deck) void getCurrentWindow().setTitle(`${deck.title} – Sufflør`)
+    if (deck) void getCurrentWindow().setTitle(`${deck.title} – Offstage`)
   }, [deck?.title])
 
   // Gemmer selv kort efter hver ændring: i filen, eller som sikkerhedskopi, hvis der ikke er en endnu.
@@ -123,7 +124,7 @@ export function Editor() {
     attempt(async () => {
       const chosen = await saveDialog({
         defaultPath: `${(deck?.title || 'Præsentation').replace(/[\\/:*?"<>|]/g, '-')}.deck`,
-        filters: [{ name: 'Sufflør', extensions: ['deck'] }],
+        filters: [{ name: 'Offstage', extensions: ['deck'] }],
       })
       if (!chosen) return
       await save(chosen)
@@ -156,7 +157,7 @@ export function Editor() {
 
   const openFile = () =>
     !collab.active && guarded(() => attempt(async () => {
-      const chosen = await open({ filters: [{ name: 'Sufflør', extensions: ['deck'] }] })
+      const chosen = await open({ filters: [{ name: 'Offstage', extensions: ['deck'] }] })
       if (chosen) load(await invoke<Opened>('open_deck', { path: chosen }))
     }))
 
@@ -245,7 +246,7 @@ export function Editor() {
     addMedia(await invoke<string>('add_media', new Uint8Array(bytes), { headers }))
   })
   const paste = (html: string) => attempt(async () => {
-    const from = html.match(/data-suffloer="([\w-]+)"/)?.[1]
+    const from = html.match(/data-offstage="([\w-]+)"/)?.[1]
     if (slide && from && from !== slide.source) await invoke('share_assets', { from, to: slide.source })
     canvas.current?.send('insertClip', { html })
   })
@@ -348,6 +349,7 @@ export function Editor() {
 
       {!slide ? (
         <section className="empty">
+          <img src={logo} alt="" width={72} height={72} />
           <h1>Start med din HTML</h1>
           <p>Hver &lt;section&gt; bliver til et slide. Talenoter kan ligge i &lt;aside class="notes"&gt;, eller du kan skrive dem her.</p>
           <div className="row">
@@ -505,7 +507,7 @@ export function Editor() {
       )}
       {modal?.kind === 'mirror' && (
         <Dialog title="Skærmene er stadig udvidet" onClose={close}>
-          <p>Sufflør lukkede uventet midt i en præsentation. Før det var skærmene dubleret.</p>
+          <p>Offstage lukkede uventet midt i en præsentation. Før det var skærmene dubleret.</p>
           <div className="row">
             <button className="primary" onClick={() => { close(); void attempt(() => invoke('display_action', { action: 'mirror' })) }}>Dublér igen</button>
             <button onClick={() => { close(); void attempt(() => invoke('display_action', { action: 'forget' })) }}>Behold udvidet</button>

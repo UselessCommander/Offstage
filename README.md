@@ -1,4 +1,4 @@
-# Sufflør
+# Offstage
 
 Lokal præsentationsapp, hvor slides er HTML. Når du trykker **Præsentér**, slår den skærmdublering fra, viser slides på den eksterne skærm og noter på din egen. Når du stopper, kommer dubleringen tilbage.
 
@@ -72,13 +72,13 @@ I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 ## Samarbejde
 
 1. Værten trykker **Kollab**, **Start samarbejde** og sender koden.
-2. De andre trykker **Kollab** i deres egen Sufflør og indsætter koden.
+2. De andre trykker **Kollab** i deres egen Offstage og indsætter koden.
 
 Forbindelsen går direkte mellem computerne med [iroh](https://docs.iroh.computer) og er krypteret. Der skal ikke åbnes porte i routeren. Kan I ikke nå hinanden direkte, går trafikken krypteret gennem irohs offentlige mellemled. De er beregnet til test og har begrænset hastighed, så brug jeres egne til fast brug (`presets::N0` i `src-tauri/src/collab.rs`).
 
 - Alle med koden kan se og ændre alt. Koden virker, til værten stopper.
-- Alle skal have samme version af Sufflør.
-- Værtens computer skal være tændt med Sufflør åben. Ryger forbindelsen, kan alle arbejde videre, og ændringerne flettes, når den er tilbage.
+- Alle skal have samme version af Offstage.
+- Værtens computer skal være tændt med Offstage åben. Ryger forbindelsen, kan alle arbejde videre, og ændringerne flettes, når den er tilbage.
 - Når samarbejdet stopper, har alle en kopi. Gem den som fil. Har du den åben, næste gang du deltager, bliver dine ændringer flettet ind.
 - Fortryd rammer kun dine egne ændringer.
 - Retter to personer den samme egenskab på det samme element samtidig, vinder den ene.
@@ -92,7 +92,7 @@ Tryk **AI**, slå adgangen til, og følg vejledningen for Claude Code, Claude p�
 - AI'en kan læse, tilføje, rette, flytte og slette slides, skrive noter og se et billede af resultatet. Hver handling kan fortrydes med Cmd/Ctrl+Z.
 - Adgangen er slået fra, til du selv slår den til. Forbindelsen er lokal og kræver en nøgle, som skiftes, hver gang appen åbner.
 - Det, AI'en læser, bliver sendt til udbyderen af den.
-- Flytter du Sufflør til en ny mappe, skal du kopiere opsætningen igen, fordi stien er en anden.
+- Flytter du Offstage til en ny mappe, skal du kopiere opsætningen igen, fordi stien er en anden.
 - Billeder af slides virker på Mac og Linux. På Windows får AI'en kun tjek af layoutet.
 
 ## HTML

@@ -1,4 +1,4 @@
-//! `suffloer --mcp`: en MCP-server over stdin/stdout, som Claude, Cursor og andre selv starter.
+//! `offstage --mcp`: en MCP-server over stdin/stdout, som Claude, Cursor og andre selv starter.
 //! Den viser værktøjerne og sender hvert kald videre til den åbne app (ai.rs).
 
 use crate::ai;
@@ -17,7 +17,7 @@ fn tools() -> Value {
 }
 
 fn server_info() -> Value {
-    json!({ "name": "suffloer", "title": "Sufflør", "version": env!("CARGO_PKG_VERSION") })
+    json!({ "name": "offstage", "title": "Offstage", "version": env!("CARGO_PKG_VERSION") })
 }
 
 fn error(id: Value, code: i32, message: &str) -> Value {

@@ -57,7 +57,13 @@ struct Opened {
 fn recovery_path(app: &AppHandle) -> Result<PathBuf, String> {
     let folder = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    Ok(folder.join("ikke-gemt.deck"))
+    let path = folder.join("ikke-gemt.deck");
+    // Appen hed Sufflør før. Tag en præsentation med, der ikke nåede at blive gemt dengang.
+    let old = folder.with_file_name("dk.floweffekt.suffloer").join("ikke-gemt.deck");
+    if old.exists() && !path.exists() {
+        let _ = std::fs::rename(old, &path);
+    }
+    Ok(path)
 }
 
 fn add_imported(state: &AppState, text: &str, title: &str, folder: Option<&Path>) -> html::Imported {
@@ -309,7 +315,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("Sufflør kunne ikke starte");
+        .expect("Offstage kunne ikke starte");
 
     app.run(|app, event| {
         if let RunEvent::Exit = event {

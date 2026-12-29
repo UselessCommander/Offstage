@@ -13,8 +13,8 @@ use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
-const ALPN: &[u8] = b"suffloer/1";
-const PREFIX: &str = "suffloer-";
+const ALPN: &[u8] = b"offstage/1";
+const PREFIX: &str = "offstage-";
 const MAX_FRAME: usize = 64 * 1024 * 1024;
 const MAX_ASSET: usize = 300 * 1024 * 1024;
 
@@ -280,7 +280,7 @@ async fn connect(endpoint: &Endpoint, invitation: &Invitation) -> Result<(Connec
     };
     match tokio::time::timeout(Duration::from_secs(20), attempt).await {
         Ok(result) => result,
-        Err(_) => Err("Kunne ikke få forbindelse. Er værtens Sufflør åben, og har I begge internet?".into()),
+        Err(_) => Err("Kunne ikke få forbindelse. Er værtens Offstage åben, og har I begge internet?".into()),
     }
 }
 
@@ -358,7 +358,7 @@ fn decode(code: &str) -> Result<Invitation, String> {
         .strip_prefix(PREFIX)
         .and_then(|c| data_encoding::BASE64URL_NOPAD.decode(c.as_bytes()).ok())
         .and_then(|bytes| postcard::from_bytes(&bytes).ok())
-        .ok_or_else(|| "Det ligner ikke en kode fra Sufflør. Kopiér hele koden, og prøv igen.".into())
+        .ok_or_else(|| "Det ligner ikke en kode fra Offstage. Kopiér hele koden, og prøv igen.".into())
 }
 
 #[tauri::command]
@@ -445,7 +445,7 @@ mod tests {
         let code = encode(&invitation).unwrap();
         let (a, b) = code.split_at(30);
         assert!(decode(&format!(" {a}\n{b} ")).unwrap().address == invitation.address);
-        assert!(decode("suffloer-abc").is_err() && decode("https://x.dk").is_err());
+        assert!(decode("offstage-abc").is_err() && decode("https://x.dk").is_err());
     }
 
     #[test]

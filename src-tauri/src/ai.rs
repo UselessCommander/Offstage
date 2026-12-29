@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-const IDENTIFIER: &str = "dk.floweffekt.suffloer";
+const IDENTIFIER: &str = "dk.floweffekt.offstage";
 const MAX_REQUEST: u64 = 20 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -49,7 +49,7 @@ fn write_door(door: &Door) -> std::io::Result<()> {
 
 /// Kører i `--mcp`-processen.
 pub fn call_app(tool: &str, arguments: &Value) -> Result<Value, String> {
-    const CLOSED: &str = "Sufflør is not open, or AI access is off. Ask the person to open Sufflør, press AI at the top and turn it on.";
+    const CLOSED: &str = "Offstage is not open, or AI access is off. Ask the person to open Offstage, press AI at the top and turn it on.";
     let door: Door = door_path()
         .and_then(|p| std::fs::read(p).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
@@ -58,7 +58,7 @@ pub fn call_app(tool: &str, arguments: &Value) -> Result<Value, String> {
     let _ = stream.set_read_timeout(Some(TIMEOUT + Duration::from_secs(5)));
     writeln!(stream, "{}", json!({ "key": door.key, "tool": tool, "arguments": arguments })).map_err(|_| CLOSED)?;
     let mut reply = String::new();
-    BufReader::new(stream).read_line(&mut reply).map_err(|_| "Sufflør did not answer in time.")?;
+    BufReader::new(stream).read_line(&mut reply).map_err(|_| "Offstage did not answer in time.")?;
     let reply: Value = serde_json::from_str(&reply).map_err(|_| CLOSED)?;
     match reply["error"].as_str() {
         Some(error) => Err(error.into()),
@@ -83,7 +83,7 @@ fn serve(app: &AppHandle, stream: TcpStream, key: &str) -> Option<()> {
     state.ai.waiting.lock().unwrap().insert(id, sender);
     let call = json!({ "id": id, "tool": request["tool"], "arguments": request["arguments"] });
     let result = match app.emit_to("main", "ai-call", call) {
-        Ok(()) => receiver.recv_timeout(TIMEOUT).unwrap_or_else(|_| Err("Sufflør did not answer in time.".into())),
+        Ok(()) => receiver.recv_timeout(TIMEOUT).unwrap_or_else(|_| Err("Offstage did not answer in time.".into())),
         Err(error) => Err(error.to_string()),
     };
     state.ai.waiting.lock().unwrap().remove(&id);

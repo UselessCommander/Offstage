@@ -132,8 +132,8 @@ fn cover(window: &WebviewWindow, display: &Display) -> Result<(), String> {
 
 fn place(app: &AppHandle, displays: &[Display], swapped: bool) -> Result<(), String> {
     let (own, audience) = display::choose(displays, swapped).ok_or("Den eksterne skærm forsvandt.")?;
-    cover(&window(app, "audience", "Sufflør – præsentation")?, &audience)?;
-    let presenter = window(app, "presenter", "Sufflør – noter")?;
+    cover(&window(app, "audience", "Offstage – præsentation")?, &audience)?;
+    let presenter = window(app, "presenter", "Offstage – noter")?;
     cover(&presenter, &own)?;
     let _ = presenter.set_focus();
     Ok(())
@@ -143,7 +143,7 @@ fn open_windows(app: &AppHandle, displays: &Option<Vec<Display>>) -> Result<(), 
     match displays {
         Some(displays) => place(app, displays, false),
         None => {
-            let audience = window(app, "audience", "Sufflør – præsentation")?;
+            let audience = window(app, "audience", "Offstage – præsentation")?;
             let only = app.state::<AppState>().displays.displays()?.into_iter().next().ok_or("Fandt ingen skærm.")?;
             cover(&audience, &only)?;
             let _ = audience.set_focus();
@@ -190,8 +190,8 @@ pub fn present_start(app: AppHandle, state: State<AppState>, index: usize, singl
         .display(true)
         .idle(true)
         .reason("Præsentation i gang")
-        .app_name("Sufflør")
-        .app_reverse_domain("dk.floweffekt.suffloer")
+        .app_name("Offstage")
+        .app_reverse_domain("dk.floweffekt.offstage")
         .create()
         .ok();
     if displays.is_some() {
