@@ -60,7 +60,7 @@ const BUILTIN: &[Builtin] = &[
 
 impl Builtin {
     fn open(&self, new_id: impl FnMut() -> String) -> (Deck, Assets) {
-        let deck = html::import(self.html, self.id, new_id);
+        let deck = html::import(self.html, self.id, html::Split::Auto, new_id);
         let source = deck.sources.keys().next().cloned().unwrap_or_default();
         let assets = self.fonts.iter().map(|(name, bytes)| (format!("{source}/{}{name}", html::BASE), Arc::new(bytes.to_vec())));
         (deck, assets.collect())
@@ -155,7 +155,7 @@ fn mark(deck: &Deck) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut hasher = DefaultHasher::new();
     if let Some(slide) = deck.slides.first() {
-        (&slide.id, &slide.html, &slide.before).hash(&mut hasher);
+        (&slide.id, &slide.html, &slide.before, slide.width, slide.scroll).hash(&mut hasher);
         deck.sources.get(&slide.source).map(|s| (&s.head, &s.body_attrs)).hash(&mut hasher);
     }
     hasher.finish()
@@ -194,7 +194,7 @@ pub struct Card {
     kind: &'static str,
     title: String,
     /// Første slide til forhåndsvisningen.
-    slide: Option<(String, String)>,
+    slide: Option<(String, String, Option<u32>)>,
     version: u64,
 }
 
@@ -216,7 +216,7 @@ pub struct StartPage {
 }
 
 fn card(id: String, kind: &'static str, title: String, deck: Option<Deck>, version: u64) -> Card {
-    let slide = deck.and_then(|d| d.slides.first().map(|s| (s.source.clone(), s.id.clone())));
+    let slide = deck.and_then(|d| d.slides.first().map(|s| (s.source.clone(), s.id.clone(), s.width)));
     Card { id, kind, title, slide, version }
 }
 

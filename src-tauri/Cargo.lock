@@ -3546,7 +3546,7 @@ dependencies = [
 
 [[package]]
 name = "offstage"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "block2",
  "cairo-rs",
@@ -3569,6 +3569,7 @@ dependencies = [
  "tokio",
  "ureq",
  "webkit2gtk",
+ "webview2-com",
  "windows",
  "zip",
 ]

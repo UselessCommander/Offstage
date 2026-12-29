@@ -36,6 +36,12 @@ pub struct Slide {
     /// Ligger i sin egen fil i .deck, så manifestet er til at læse.
     #[serde(default)]
     pub html: String,
+    /// Lærredets bredde. Uden er den 1920. Sider lavet til en mindre skærm bliver så store nok til at læse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    /// En hel side, der kan scrolles under præsentationen.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scroll: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -215,6 +221,8 @@ mod tests {
             before: "<main>".into(),
             after: "</main>".into(),
             html: "<section>Hej</section>".into(),
+            width: Some(1280),
+            scroll: true,
         });
         let assets = Assets::from([("a1/r/billede.png".into(), Arc::new(vec![1, 2, 3]))]);
         (deck, assets)

@@ -18,7 +18,9 @@ export function Snapshot() {
   useEffect(() => {
     if (!url) return
     const receive = (e: MessageEvent) => {
-      if (e.data?.offstage === 'measured' && Array.isArray(e.data.problems)) void emitTo('main', 'snapshot-ready', e.data.problems.map(String))
+      if (e.data?.offstage === 'measured' && Array.isArray(e.data.problems)) {
+        void emitTo('main', 'snapshot-ready', { problems: e.data.problems.map(String), layout: e.data.layout ?? { texts: [], links: [] } })
+      }
     }
     addEventListener('message', receive)
     const frame = document.querySelector('iframe')!

@@ -1,7 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
-import { useEffect, useState } from 'react'
-import type { Deck } from './deck'
+import { emit, listen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { useEffect, useRef, useState } from 'react'
+import { type Deck, tellSlide } from './deck'
 
 export type PresentView = {
   index: number
@@ -47,6 +48,10 @@ export function usePresentation() {
   const [view, setView] = useState<PresentView | null>(null)
   const [deck, setDeck] = useState<Deck | null>(null)
   const [received, setReceived] = useState(0)
+  /** Slidet er en side, der kan scrolles. Den følges ad i begge vinduer. */
+  const scrolls = useRef('')
+  const current = view && deck?.slides[view.index]
+  scrolls.current = current?.scroll ? current.id : ''
 
   useEffect(() => {
     const update = (next: PresentView | null) => {
@@ -58,18 +63,30 @@ export function usePresentation() {
     void listening.then(() => invoke<PresentView | null>('present_view').then(update))
     void invoke<Deck>('get_deck').then(setDeck)
 
+    const own = getCurrentWindow().label
+    const scrolling = listen<{ from: string; slide: string; at: number }>('slide-scroll', ({ payload }) => {
+      if (payload.from !== own && payload.slide === scrolls.current) tellSlide(scrolls.current, { offstage: 'scroll-to', at: payload.at })
+    })
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (scrolls.current && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        e.preventDefault()
+        return tellSlide(scrolls.current, { offstage: 'scroll-by', by: e.key === 'ArrowDown' ? 1 : -1 })
+      }
       if (press(e.key)) e.preventDefault()
     }
     const onMessage = (e: MessageEvent) => {
       const ours = [...document.querySelectorAll('iframe')].some((f) => f.contentWindow === e.source)
       if (ours && e.data?.offstage === 'key' && typeof e.data.key === 'string') press(e.data.key)
+      if (ours && e.data?.offstage === 'scroll' && scrolls.current && Number.isFinite(e.data.at)) {
+        void emit('slide-scroll', { from: own, slide: scrolls.current, at: e.data.at })
+      }
     }
     addEventListener('keydown', onKey)
     addEventListener('message', onMessage)
     return () => {
       void listening.then((off) => off())
+      void scrolling.then((off) => off())
       removeEventListener('keydown', onKey)
       removeEventListener('message', onMessage)
     }

@@ -73,6 +73,8 @@ export class SharedDeck {
         before: String(s.get('before') ?? ''),
         after: String(s.get('after') ?? ''),
         html: this.html(id),
+        ...(Number(s.get('width')) > 0 && { width: Number(s.get('width')) }),
+        ...(s.get('scroll') === true && { scroll: true }),
       })
     }
     return { version, title: String(this.doc.getMap('meta').get('title') ?? ''), sources, slides }
@@ -105,7 +107,7 @@ export class SharedDeck {
           slides.set(slide.id, new Y.Map<unknown>([['html', new Y.XmlFragment()], ['notes', new Y.Text()]]))
         }
         const shared = slides.get(slide.id)!
-        for (const key of ['source', 'before', 'after'] as const) if (shared.get(key) !== slide[key]) shared.set(key, slide[key])
+        for (const key of ['source', 'before', 'after', 'width', 'scroll'] as const) if (shared.get(key) !== slide[key]) shared.set(key, slide[key])
         const notes = shared.get('notes') as Y.Text
         if (notes.toString() !== slide.notes) patchText(notes, slide.notes)
         if (this.html(slide.id) !== slide.html) patch(shared.get('html') as Y.XmlFragment, parse(slide.html))

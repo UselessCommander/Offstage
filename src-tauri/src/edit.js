@@ -1230,5 +1230,6 @@
     refresh()
     send('ready')
   })
+  addEventListener('scroll', () => draw(), { passive: true })
   document.fonts?.ready.then(() => draw())
 })()

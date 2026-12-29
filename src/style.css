@@ -62,7 +62,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .alert { padding: 8px 12px; background: var(--warn); }
 
 .frame { position: absolute; inset: 0; overflow: hidden; }
-.frame iframe { position: absolute; top: 50%; left: 50%; width: 1920px; height: 1080px; border: 0; background: #fff; }
+.frame iframe { position: absolute; top: 50%; left: 50%; border: 0; background: #fff; }
 .stage { position: relative; background: #000; }
 
 /* Editor */
@@ -230,3 +230,18 @@ dialog input.name { padding: 7px 10px; border: 1px solid var(--line); border-rad
 .notes-head { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
 .notes-head h2 { flex: 1; }
 .notes-text { flex: 1; min-height: 0; overflow-y: auto; white-space: pre-wrap; line-height: 1.4; }
+
+/* Import af en almindelig side */
+dialog.importer { width: min(1180px, 94vw); max-height: 94vh; }
+.import-body { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; height: min(720px, 76vh); }
+.import-page { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+.import-page[data-choice=fit], .import-page[data-choice=scroll] { height: fit-content; aspect-ratio: 16 / 9; align-self: start; width: 100%; }
+.import-page iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: #fff; }
+.import-body[data-ready=false] { height: 60px; display: block; }
+.import-body[data-ready=false] .import-page { position: fixed; inset: 0; opacity: 0; pointer-events: none; border: 0; }
+.import-side { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+.choices { display: grid; gap: 8px; }
+.choices label { display: flex; gap: 10px; align-items: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
+.choices label.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.choices input { margin: 3px 0 0; accent-color: var(--accent); }
+progress { width: 100%; accent-color: var(--accent); }

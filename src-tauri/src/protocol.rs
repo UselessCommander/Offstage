@@ -90,6 +90,9 @@ pub fn must_wait(state: &AppState, request: &Request<Vec<u8>>) -> bool {
     let Some(key) = key_of(request) else { return false };
     // Låsene tages hver for sig, fordi wait_for tager dem i modsat rækkefølge.
     let active = state.collab.lock().unwrap().is_some();
+    if state.draft.lock().unwrap().as_ref().is_some_and(|d| d.assets.contains_key(&key)) {
+        return false;
+    }
     active && slide_id(&key).is_none() && !state.open.lock().unwrap().assets.contains_key(&key)
 }
 
@@ -120,8 +123,9 @@ pub fn respond(state: &AppState, request: &Request<Vec<u8>>, wait: bool) -> Resp
     let Some(key) = key_of(request) else { return not_found() };
     let file = key.rsplit('/').next().unwrap_or_default();
     if let Some(id) = slide_id(&key) {
+        let draft = state.draft.lock().unwrap();
         let open = state.open.lock().unwrap();
-        let decks = [Some(&open.deck), open.showing.as_ref()];
+        let decks = [Some(&open.deck), open.showing.as_ref(), draft.as_ref().map(|d| &d.deck)];
         let found = decks.into_iter().flatten().find_map(|d| {
             let slide = d.slides.iter().find(|s| s.id == id)?;
             Some((slide, d.sources.get(&slide.source)?))
@@ -129,6 +133,8 @@ pub fn respond(state: &AppState, request: &Request<Vec<u8>>, wait: bool) -> Resp
         let Some((slide, source)) = found else { return not_found() };
         let query = request.uri().query().unwrap_or_default();
         let mode = match query {
+            q if q.contains("&capture") => html::Mode::Capture,
+            q if q.contains("&inspect") => html::Mode::Inspect,
             q if q.contains("&edit") => html::Mode::Edit,
             q if q.contains("&still") => html::Mode::Still,
             _ => html::Mode::Live,
@@ -140,7 +146,9 @@ pub fn respond(state: &AppState, request: &Request<Vec<u8>>, wait: bool) -> Resp
     if wait {
         wait_for(state, &key);
     }
-    let Some(bytes) = state.open.lock().unwrap().assets.get(&key).cloned() else { return not_found() };
+    let draft = || state.draft.lock().unwrap().as_ref()?.assets.get(&key).cloned();
+    let opened = state.open.lock().unwrap().assets.get(&key).cloned();
+    let Some(bytes) = opened.or_else(draft) else { return not_found() };
     let response = base().header(header::CONTENT_TYPE, mime(file));
     let wanted = request.headers().get(header::RANGE).and_then(|v| v.to_str().ok());
     match wanted.and_then(|v| range(v, bytes.len())) {

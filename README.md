@@ -35,6 +35,7 @@ Dublering er afprøvet på en Mac. Resten af listen mangler. Start med **Skærme
 - [ ] Appen tvangslukkes under en præsentation (Mac: dubleringen kommer selv igen. Windows: appen tilbyder det ved næste start)
 - [ ] Kollab på samme wi-fi
 - [ ] Kollab med hver sit internet, fx den ene på mobilens hotspot
+- [ ] Eksport til PDF og PNG: skarpe billeder, og teksten kan søges frem
 - [ ] AI: Claude eller Cursor kan lave et slide og få et billede af det
 - [ ] AirPlay eller Miracast, hvis du bruger det
 
@@ -53,6 +54,7 @@ Offstage åbner på startsiden. Klik på logoet øverst til venstre for at komme
 | --- | --- |
 | Pile, mellemrum, PageUp/PageDown | Skift slide |
 | Home / End | Første / sidste slide |
+| Pil op og ned på en side, der kan scrolles | Scroller på begge skærme. Skift slide med pil højre eller PageDown |
 | B eller . | Sort skærm |
 | N | Noter til og fra på én skærm |
 | Esc | Stop |
@@ -102,21 +104,34 @@ Tryk **AI**, slå adgangen til, og følg vejledningen for Claude Code, Claude p�
 - Adgangen er slået fra, til du selv slår den til. Forbindelsen er lokal og kræver en nøgle, som skiftes, hver gang appen åbner.
 - Det, AI'en læser, bliver sendt til udbyderen af den.
 - Flytter du Offstage til en ny mappe, skal du kopiere opsætningen igen, fordi stien er en anden.
-- Billeder af slides virker på Mac og Linux. På Windows får AI'en kun tjek af layoutet.
+- Billeder af slides er afprøvet på Linux. På Mac og Windows bruger de systemets egen browser og er kun tjekket for kodefejl.
 
 ## HTML
 
-- Hver yderste `<section>` bliver et slide på 1920 × 1080. Uden `<section>` bruges `.slide`, og ellers bliver hele siden ét slide.
+Offstage undersøger koden, før den bliver til slides.
+
+- **Et færdigt oplæg** går lige ind. Det kan være `<section>`, `.slide` eller ens blokke med et andet navn, fx `.page`. Er slides lavet i en fast størrelse, fx 1280 × 720, passer lærredet sig til.
+- **En almindelig side** giver fire valg: del den op i slides, vis det hele på ét slide, behold den som en side, der kan scrolles, eller kopiér et prompt, så en AI laver den om. Menu og footer bliver udeladt på forhånd, men kan tages med.
+- **Sider bygget med JavaScript** bliver gemt, som de ser ud, når scripts har kørt. Knapper og menuer på dem virker derfor ikke. Tailwind bliver også gemt, så det virker uden internet.
+- **React- og Vue-kildekode** kan ikke vises direkte. Du får et prompt, der laver den om.
+- Kode kopieret fra en chat må gerne have ``` og tekst omkring sig.
 - `<aside class="notes">` bliver til talenoter.
 - Relative billeder, skrifttyper, CSS, JavaScript, lyd og video kopieres med, når du vælger en fil. Andre filtyper springes over, så fremmed HTML ikke kan få fat i private filer.
 - Skrifttyper fra Google Fonts og Bunny Fonts hentes automatisk ned i præsentationen, så de virker uden internet. Det kræver internet første gang.
 - Slides kører isoleret og kan ikke nå appen eller hinanden.
 
+## Eksport
+
+Tryk **Eksportér**, og vælg PDF eller PNG, hele præsentationen eller ét slide.
+
+- I PDF'en er hvert slide et billede med usynlig tekst ovenpå, så man kan søge, kopiere og klikke på links. Tegn uden for vesteuropæiske sprog kan ses, men ikke søges frem.
+- Video bliver til et stillbillede. Af sider, der kan scrolles, kommer kun toppen med.
+
 ## Begrænsninger
 
 - Klik inde i et slide sker kun i det vindue, du klikker i. Dine klik på noteskærmen vises altså ikke for publikum.
 - Det næste slide indlæses på forhånd. CSS-animationer starter forfra, når det vises, men animationer styret af JavaScript kan være begyndt.
-- Der er endnu intet brandkit, ingen slide-overgange eller PDF-eksport.
+- Der er endnu intet brandkit og ingen slide-overgange.
 - Det, JavaScript selv tegner på et slide, kan ikke rettes med musen.
 
 ## Koden
@@ -131,6 +146,8 @@ Tryk **AI**, slå adgangen til, og følg vejledningen for Claude Code, Claude p�
 - `src-tauri/src/mcp.rs`, `ai.rs` og `snapshot.rs`: MCP-server, lokal forbindelse og billeder
 - `src-tauri/src/library.rs` og `src-tauri/templates/`: seneste filer og skabeloner
 - `src/StartPage.tsx`: startsiden
+- `src-tauri/src/import.rs`, `inspect.js`, `capture.js` og `src/import/`: undersøger og deler almindelige sider
+- `src/export/` og `src/camera.ts`: PDF, PNG og billeder af slides
 - `src/ai/`: det, en AI kan gøre
 - `src/collab/`: fletning (Yjs), deltagere og dialog
 - `src/`: brugerfladen i React

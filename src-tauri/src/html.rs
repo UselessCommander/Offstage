@@ -91,7 +91,15 @@ fn notes_text(element: ElementRef) -> String {
 }
 
 /// `new_id` giver id'er, der er unikke i resten af præsentationen.
-pub fn import(html: &str, title: &str, mut new_id: impl FnMut() -> String) -> Deck {
+#[derive(Clone, Copy)]
+pub enum Split<'a> {
+    /// `<section>`, ellers `.slide`, ellers hele siden.
+    Auto,
+    Page,
+    By(&'a str),
+}
+
+pub fn import(html: &str, title: &str, split: Split, mut new_id: impl FnMut() -> String) -> Deck {
     let mut document = Html::parse_document(html);
 
     // <base> ville ødelægge stierne, og en indbygget CSP ville blokere tastaturet.
@@ -107,11 +115,13 @@ pub fn import(html: &str, title: &str, mut new_id: impl FnMut() -> String) -> De
         document.tree.get_mut(id).unwrap().detach();
     }
 
-    let mut css = "section";
-    if document.select(&select(css)).next().is_none() && outermost(&document, ".slide").len() > 1 {
-        css = ".slide";
-    }
-    let roots: Vec<_> = outermost(&document, css).iter().map(|e| e.id()).collect();
+    let css = match split {
+        Split::Page => None,
+        Split::By(css) => Selector::parse(css).is_ok().then_some(css),
+        Split::Auto if document.select(&select("section")).next().is_none() && outermost(&document, ".slide").len() > 1 => Some(".slide"),
+        Split::Auto => Some("section"),
+    };
+    let roots: Vec<_> = css.iter().flat_map(|css| outermost(&document, css)).map(|e| e.id()).collect();
 
     // Noterne trækkes ud, før slidens HTML gemmes.
     let notes_selector = select("aside.notes");
@@ -126,13 +136,29 @@ pub fn import(html: &str, title: &str, mut new_id: impl FnMut() -> String) -> De
         }
     }
 
+    // Bliver siden ét slide, skal fælles CSS og scripts stadig ligge i kilden og ikke på slidet.
+    let mut shared = (String::new(), String::new());
+    if roots.is_empty() {
+        let found: Vec<_> = document.select(&select("body script, body style, body link")).map(|e| e.id()).collect();
+        for id in found {
+            let element = ElementRef::wrap(document.tree.get(id).unwrap()).unwrap();
+            // CSS inde i en tegning hører til den.
+            if element.ancestors().filter_map(ElementRef::wrap).any(|a| a.value().name() == "svg") {
+                continue;
+            }
+            let target = if element.value().name() == "script" { &mut shared.1 } else { &mut shared.0 };
+            target.push_str(&element.html());
+            document.tree.get_mut(id).unwrap().detach();
+        }
+    }
+
     let one = |css: &str| document.select(&select(css)).next();
     let (head, body) = (one("head"), one("body"));
     let mut source = Source {
         html_attrs: attributes(&document.root_element()),
         body_attrs: body.map(|b| attributes(&b)).unwrap_or_default(),
-        head: head.map(|h| h.inner_html()).unwrap_or_default(),
-        scripts: String::new(),
+        head: head.map(|h| h.inner_html()).unwrap_or_default() + &shared.0,
+        scripts: shared.1,
     };
     let title = one("title")
         .map(|t| t.text().collect::<String>().trim().to_string())
@@ -150,6 +176,8 @@ pub fn import(html: &str, title: &str, mut new_id: impl FnMut() -> String) -> De
             before,
             after,
             html: html.trim().to_string(),
+            width: None,
+            scroll: false,
         })
     };
 
@@ -318,15 +346,25 @@ pub fn collect_assets(html: &str, folder: Option<&Path>, source: &str, assets: &
         warnings.push(format!("Disse filer kom ikke med: {}.{hint}", list(missing)));
     }
     // Skrifttyper hentes ned lige efter import (fonts.rs), så dem skal der ikke advares om.
-    external.retain(|host| !crate::fonts::HOSTS.contains(&host.as_str()));
+    // Tailwinds CSS bliver gemt ved importen.
+    external.retain(|host| !crate::fonts::HOSTS.contains(&host.as_str()) && host != "cdn.tailwindcss.com");
     if !external.is_empty() {
         warnings.push(format!("Hentes fra nettet og virker ikke offline: {}.", list(external)));
     }
     warnings
 }
 
-const RESET: &str = "<style>:where(html,body){margin:0;width:1920px;height:1080px;overflow:hidden}\
-:where(body>section){box-sizing:border-box;width:100%;height:100%}</style>";
+/// Slidets bredde i CSS-pixels. Højden følger af 16:9, og appen skalerer det hele op eller ned.
+const WIDTH: u32 = 1920;
+
+fn reset(width: u32, height: u32) -> String {
+    format!(
+        "<style>:where(html,body){{margin:0;width:{width}px;height:{height}px;overflow:hidden}}\
+:where(body>section){{box-sizing:border-box;width:100%;height:100%}}</style>"
+    )
+}
+/// Sider, der må være højere end skærmen.
+const PAGE_RESET: &str = "<style>:where(body){margin:0}</style>";
 
 /// Statiske miniaturer kører uden scripts, så animationer springes til slutningen.
 const STILL: &str = "<style>*,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;\
@@ -334,6 +372,8 @@ animation-iteration-count:1!important;animation-fill-mode:both!important;transit
 
 const BRIDGE: &str = include_str!("bridge.js");
 
+const CAPTURE: &str = include_str!("capture.js");
+const INSPECT: &str = include_str!("inspect.js");
 const REVEAL: &str = include_str!("reveal.js");
 const EDIT: &str = include_str!("edit.js");
 /// Skrevet som modul, fordi frontend også bruger den.
@@ -351,21 +391,38 @@ pub enum Mode {
     Still,
     /// Lærredet i editoren.
     Edit,
+    /// Import: siden med sine egne scripts, så det, de laver, kan gemmes.
+    Capture,
+    /// Import: siden uden scripts, så blokkene kan måles og deles op.
+    Inspect,
 }
 
 pub fn document(source: &Source, slide: &Slide, mode: Mode, nonce: &str) -> String {
-    let (first, last, scripts) = if mode == Mode::Live {
-        (String::new(), format!("<script>{BRIDGE}</script>"), source.scripts.as_str())
+    let width = slide.width.unwrap_or(WIDTH).clamp(320, 16000);
+    let height = (width * 9 + 8) / 16;
+    let reset = if slide.scroll || matches!(mode, Mode::Capture | Mode::Inspect) { PAGE_RESET.to_string() } else { reset(width, height) };
+    let sized = |script: &str| {
+        script.replacen("const W = 1920", &format!("const W = {width}"), 1).replacen("const H = 1080", &format!("const H = {height}"), 1)
+    };
+    let (first, last, scripts) = if mode == Mode::Capture {
+        (format!("<script data-sf-own>{CAPTURE}</script>"), String::new(), source.scripts.as_str())
+    } else if mode == Mode::Live {
+        let bridge = sized(BRIDGE).replacen("const SCROLL = false", &format!("const SCROLL = {}", slide.scroll), 1);
+        (String::new(), format!("<script>{bridge}</script>"), source.scripts.as_str())
     } else {
         // Kun appens eget script må køre. Ellers ville slidens scripts ændre den HTML, der gemmes.
         let policy = format!("<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'nonce-{nonce}'\">");
-        let run = if mode == Mode::Edit { format!("{}\n{EDIT}", *ALIGN) } else { "addEventListener('load',()=>sfReveal(sfNodes().filter(n=>n.nodeType===1)))".to_string() };
+        let run = match mode {
+            Mode::Edit => format!("{}\n{}", *ALIGN, sized(EDIT)),
+            Mode::Inspect => INSPECT.to_string(),
+            _ => "addEventListener('load',()=>sfReveal(sfNodes().filter(n=>n.nodeType===1)))".to_string(),
+        };
         (policy, format!("{STILL}{REVEALED}<script nonce=\"{nonce}\">{REVEAL}\n{run}</script>"), "")
     };
     let Source { html_attrs, body_attrs, head, .. } = source;
     let Slide { before, after, html, .. } = slide;
     format!(
-        "<!doctype html><html{html_attrs}><head><meta charset=\"utf-8\">{first}{RESET}{head}{last}</head>\
+        "<!doctype html><html{html_attrs}><head><meta charset=\"utf-8\">{first}{reset}{head}{last}</head>\
 <body{body_attrs}>{before}<!--sf-start-->{html}<!--sf-end-->{after}{scripts}</body></html>"
     )
 }
@@ -376,7 +433,7 @@ mod tests {
 
     fn run(html: &str) -> Deck {
         let mut n = 0;
-        import(html, "Uden titel", || {
+        import(html, "Uden titel", Split::Auto, || {
             n += 1;
             format!("id{n}")
         })
@@ -410,6 +467,30 @@ mod tests {
         assert_eq!(deck.slides.len(), 1);
         assert_eq!(deck.slides[0].notes, "Note");
         assert_eq!(deck.slides[0].html, "<h1>Hej</h1>");
+    }
+
+    #[test]
+    fn a_whole_page_keeps_css_and_scripts_in_the_source() {
+        let html = "<style>a{}</style><section>1</section><script>go()</script><style>b{}</style><section>2</section>";
+        let deck = import(html, "x", Split::Page, || "id".into());
+        assert_eq!(deck.slides[0].html, "<section>1</section><section>2</section>");
+        assert!(deck.sources["id"].head.contains("a{}") && deck.sources["id"].head.contains("b{}"));
+        assert_eq!(deck.sources["id"].scripts, "<script>go()</script>");
+        let pages = import("<div class=page>1</div><p>x</p><div class=page>2</div>", "x", Split::By("div.page"), || "id".into());
+        assert_eq!(pages.slides.len(), 2);
+    }
+
+    #[test]
+    fn slides_can_have_their_own_width() {
+        let mut deck = run("<section>x</section>");
+        deck.slides[0].width = Some(1280);
+        let source = deck.sources.values().next().unwrap();
+        let live = document(source, &deck.slides[0], Mode::Live, "n");
+        assert!(live.contains("width:1280px;height:720px") && live.contains("const W = 1280") && live.contains("const H = 720"));
+        assert!(document(source, &deck.slides[0], Mode::Edit, "n").contains("const W = 1280"));
+        deck.slides[0].scroll = true;
+        let live = document(source, &deck.slides[0], Mode::Live, "n");
+        assert!(live.contains("const SCROLL = true") && !live.contains("overflow:hidden}"));
     }
 
     #[test]

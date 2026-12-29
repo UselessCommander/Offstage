@@ -4,6 +4,7 @@ mod deck;
 mod display;
 mod fonts;
 mod html;
+mod import;
 mod library;
 mod mcp;
 mod present;
@@ -31,6 +32,7 @@ struct Open {
 
 struct AppState {
     open: Mutex<Open>,
+    draft: Mutex<Option<import::Draft>>,
     displays: Box<dyn DisplayManager>,
     session: Mutex<Option<present::Session>>,
     last_session: Mutex<u64>,
@@ -67,26 +69,14 @@ fn recovery_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-fn add_imported(state: &AppState, text: &str, title: &str, folder: Option<&Path>) -> html::Imported {
-    let deck = html::import(text, title, new_id);
+/// Slides fra en AI. De er skrevet til Offstage og skal ikke undersøges først.
+#[tauri::command(async)]
+fn import_text(html: String) -> html::Imported {
+    let deck = html::import(&html, "Uden titel", html::Split::Auto, new_id);
     let source = deck.sources.keys().next().cloned().unwrap_or_default();
-    let mut assets = Assets::new();
-    let warnings = html::collect_assets(text, folder, &source, &mut assets);
-    state.open.lock().unwrap().assets.extend(assets);
+    // Uden en mappe er der ingen filer at tage med, kun noget at advare om.
+    let warnings = html::collect_assets(&html, None, &source, &mut Assets::new());
     html::Imported { deck, warnings }
-}
-
-/// Læser HTML. Frontend lægger selv slides ind, så det kan fortrydes.
-#[tauri::command(async)]
-fn import_file(state: State<AppState>, path: PathBuf) -> Result<html::Imported, String> {
-    let bytes = std::fs::read(&path).map_err(|e| format!("Kunne ikke læse filen: {e}"))?;
-    let title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    Ok(add_imported(&state, &String::from_utf8_lossy(&bytes), &title, path.parent()))
-}
-
-#[tauri::command(async)]
-fn import_text(state: State<AppState>, html: String) -> html::Imported {
-    add_imported(&state, &html, "Uden titel", None)
 }
 
 #[derive(Serialize)]
@@ -253,6 +243,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
             open: Mutex::default(),
+            draft: Mutex::default(),
             displays: display::create(),
             session: Mutex::default(),
             last_session: Mutex::default(),
@@ -274,7 +265,11 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            import_file,
+            import::import_open,
+            import::import_rendered,
+            import::import_split,
+            import::import_commit,
+            import::import_cancel,
             import_text,
             create_id,
             add_media_file,
@@ -301,6 +296,8 @@ pub fn run() {
             snapshot::snapshot_open,
             snapshot::snapshot_take,
             snapshot::snapshot_close,
+            snapshot::export_write,
+            snapshot::export_folder,
             collab::collab_host,
             collab::collab_deck,
             collab::collab_join,

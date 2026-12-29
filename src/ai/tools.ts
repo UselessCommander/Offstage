@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
-import { emitTo, once } from '@tauri-apps/api/event'
-import { type Deck, type Slide, slideUrl } from '../deck'
+import { withCamera } from '../camera'
+import { type Deck, heightFor, type Slide, slideUrl } from '../deck'
 import type { useDeck } from '../useDeck'
 
 type Store = ReturnType<typeof useDeck>
@@ -43,20 +43,6 @@ function replaceOnce(before: string, old: string, next: string, where: string) {
   return parts.join(next)
 }
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-/** Lytter, før `start` kører, så svaret ikke kan nå at komme først. */
-async function reply<T>(event: string, start: () => Promise<unknown>, seconds: number) {
-  let off = () => {}
-  const got = new Promise<T>((resolve) => {
-    void once<T>(event, (e) => resolve(e.payload)).then((stop) => { off = stop }).then(start)
-  })
-  try {
-    return await Promise.race([got, wait(seconds * 1000).then(() => { throw 'The slide took too long to load.' })])
-  } finally {
-    off()
-  }
-}
-
 export function makeTools(store: () => Store, selected: () => string | undefined, touched: (ids: string[]) => void) {
   const deck = () => store().now() ?? fail('No presentation is open.')
   const fail = (message: string): never => { throw message }
@@ -85,6 +71,7 @@ export function makeTools(store: () => Store, selected: () => string | undefined
       const sharing = deck().slides.flatMap((s, i) => (s.source === slide.source ? [i + 1] : []))
       return text([
         `Slide ${index + 1} (${slide.id})`,
+        slide.width && slide.width !== 1920 && `The canvas of this slide is ${slide.width} px wide and ${heightFor(slide.width)} px high, not 1920 × 1080.`,
         `--- HTML ---\n${shorten(slide.html)}`,
         `--- NOTES ---\n${slide.notes || '(none)'}`,
         slide.before && `--- WRAPPED IN ---\n${slide.before}`,
@@ -105,7 +92,7 @@ export function makeTools(store: () => Store, selected: () => string | undefined
       if (slides.length && !/<style|<link/i.test(own.head)) {
         const from = string(args, 'style_from', true)
         const like = from ? find(from).slide : slides[Math.max(0, at - 1)]
-        created = created.map((s) => ({ ...s, source: like.source, before: like.before, after: like.after }))
+        created = created.map((s) => ({ ...s, source: like.source, before: like.before, after: like.after, width: like.width }))
         sources = {}
       }
       change((d) => ({
@@ -182,17 +169,13 @@ export function makeTools(store: () => Store, selected: () => string | undefined
     view_slide: async (args) => {
       const { slide } = find(string(args, 'id'))
       await store().sync()
-      try {
-        await reply('snapshot-open', () => invoke('snapshot_open'), 15)
-        const problems = await reply<string[]>('snapshot-ready', () => emitTo('snapshot', 'snapshot-show', slideUrl(deck(), find(slide.id).slide)), 15)
+      return withCamera(false, async (shoot) => {
+        const { problems, picture } = await shoot(slideUrl(deck(), find(slide.id).slide))
         const report = problems.length ? `Layout problems:\n- ${problems.join('\n- ')}` : 'No layout problems found.'
-        const picture = await invoke<string>('snapshot_take').catch((e) => String(e))
         const match = picture.match(/^data:([^;]+);base64,(.+)$/)
         if (!match) return text(`${report}\n\nNo picture this time (${picture}). The layout check above still applies.`)
-        return [{ type: 'image', data: match[2], mimeType: match[1] }, ...text(report)]
-      } finally {
-        await invoke('snapshot_close')
-      }
+        return [{ type: 'image' as const, data: match[2], mimeType: match[1] }, ...text(report)]
+      })
     },
   }
   return tools

@@ -1,5 +1,6 @@
 import { type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 
+import { heightFor, widthOf } from './deck'
 import type { CanvasChange } from './useDeck'
 
 export type Info = {
@@ -72,7 +73,9 @@ type Props = {
 export function Canvas({ ref, url, html, source, revision, clip, ...on }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
-  const [scale, setScale] = useState(0)
+  const [space, setSpace] = useState(0)
+  const width = widthOf(url)
+  const scale = space / width
   const [ready, setReady] = useState(false)
   const loaded = useRef(false)
   const latest = useRef({ html, on })
@@ -87,7 +90,7 @@ export function Canvas({ ref, url, html, source, revision, clip, ...on }: Props)
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect
-      setScale(Math.min(width / 1920, height / 1080))
+      setSpace(Math.min(width, (height * 16) / 9))
     })
     observer.observe(box.current!)
     return () => observer.disconnect()
@@ -132,7 +135,7 @@ export function Canvas({ ref, url, html, source, revision, clip, ...on }: Props)
         src={url}
         title="Lærred"
         sandbox="allow-scripts"
-        style={{ transform: `translate(-50%, -50%) scale(${scale})` }}
+        style={{ width, height: heightFor(width), transform: `translate(-50%, -50%) scale(${scale})` }}
       />
     </div>
   )

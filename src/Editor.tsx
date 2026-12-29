@@ -11,8 +11,10 @@ import { useCollab } from './collab/useCollab'
 import { type Deck, editUrl, type Slide, slideUrl } from './deck'
 import { Dialog } from './Dialog'
 import { Displays } from './Displays'
+import { ExportDialog } from './export/ExportDialog'
 import { example } from './example'
 import logo from './logo.svg'
+import { Importer, type Input } from './import/Importer'
 import { insertable, mediaHtml, mediaTypes } from './insert'
 import { Panel } from './Panel'
 import { StartPage } from './StartPage'
@@ -21,10 +23,11 @@ import { SlideFrame } from './SlideFrame'
 import { useDeck } from './useDeck'
 import { useFonts } from './useFonts'
 
-type Imported = { deck: Deck; warnings: string[] }
 type Opened = { deck: Deck; path: string | null }
 type Modal =
   | { kind: 'paste' }
+  | { kind: 'import'; input: Input }
+  | { kind: 'export' }
   | { kind: 'displays' }
   | { kind: 'collab' }
   | { kind: 'ai' }
@@ -189,7 +192,7 @@ export function Editor() {
       if (chosen) openPath(chosen)
     })
 
-  const addImported = ({ deck: added, warnings }: Imported) => {
+  const addImported = (added: Deck, warnings: string[]) => {
     change((d) => {
       const at = d.slides.length ? index + 1 : 0
       return {
@@ -204,24 +207,32 @@ export function Editor() {
   }
 
   /** Fra startsiden bliver HTML til en ny præsentation. I editoren lægges det til den åbne. */
-  const intoNew = (work: () => Promise<unknown>) => {
-    if (view === 'editor') return void attempt(work)
-    guarded(() => attempt(async () => {
-      replace(await invoke<Deck>('new_deck'), true)
-      setPath(null)
-      setFresh(false)
-      await work()
+  const imported = (added: Deck, warnings: string[]) => {
+    setModal(null)
+    const place = async () => {
+      if (view === 'start') {
+        replace(await invoke<Deck>('new_deck'), true)
+        setPath(null)
+        setFresh(false)
+      }
+      await invoke('import_commit')
+      addImported(added, warnings)
+      setMode('edit')
       setView('editor')
-    }))
+    }
+    if (view === 'start') guarded(() => attempt(place))
+    else void attempt(place)
   }
-
+  const closeImport = () => {
+    setModal(null)
+    void invoke('import_cancel')
+  }
   const importFile = () =>
     attempt(async () => {
       const chosen = await open({ filters: [{ name: 'HTML', extensions: ['html', 'htm'] }] })
-      if (chosen) intoNew(async () => addImported(await invoke<Imported>('import_file', { path: chosen })))
+      if (chosen) setModal({ kind: 'import', input: { path: chosen } })
     })
-  const importText = (html: string) =>
-    intoNew(async () => addImported(await invoke<Imported>('import_text', { html })))
+  const importText = (html: string) => setModal({ kind: 'import', input: { html } })
 
   const addBlank = () =>
     attempt(async () => {
@@ -229,7 +240,7 @@ export function Editor() {
       // Et nyt slide arver stilen fra det valgte.
       const like = slide
       const added: Slide = like
-        ? { ...like, id, notes: '', html: blank.html }
+        ? { ...like, id, notes: '', html: blank.html, scroll: undefined }
         : { id, source: sourceId, notes: '', before: '', after: '', html: blank.html }
       change((d) => ({
         ...d,
@@ -292,7 +303,10 @@ export function Editor() {
   })
   const insert = (name: keyof typeof insertable) => {
     canvas.current?.focus()
-    canvas.current?.send('insert', insertable[name])
+    // Størrelserne er lavet til 1920. Slides med et mindre lærred skal have mindre ting.
+    const { html, ...rest }: { html: string; edit?: boolean } = insertable[name]
+    const scale = (slide?.width ?? 1920) / 1920
+    canvas.current?.send('insert', { ...rest, html: html.replace(/([\d.]+)px/g, (_, n) => `${Math.round(Number(n) * scale)}px`) })
   }
 
   const present = async (single = false) => {
@@ -404,6 +418,7 @@ export function Editor() {
         <span className="spacer" />
         <button className="quiet" onClick={saveNow} disabled={!slides.length}>Gem</button>
         <button className="quiet" disabled={!slides.length} onClick={() => { setTemplateName(deck.title); setModal({ kind: 'template' }) }}>Gem som skabelon</button>
+        <button className="quiet" disabled={!slides.length} onClick={() => setModal({ kind: 'export' })}>Eksportér</button>
         <button className="quiet" onClick={undo} disabled={!canUndo}>Fortryd</button>
         <button className="quiet" onClick={redo} disabled={!canRedo}>Gentag</button>
         <button className="quiet" onClick={() => setModal({ kind: 'displays' })}>Skærme</button>
@@ -568,9 +583,15 @@ export function Editor() {
         <Dialog title="Indsæt HTML" onClose={close}>
           <textarea className="code" aria-label="HTML-kode" spellCheck={false} value={pasted} onChange={(e) => setPasted(e.target.value)} />
           <div className="row">
-            <button className="primary" disabled={!pasted.trim()} onClick={() => { void importText(pasted); setPasted(''); close() }}>Lav slides</button>
+            <button className="primary" disabled={!pasted.trim()} onClick={() => { importText(pasted); setPasted('') }}>Lav slides</button>
           </div>
         </Dialog>
+      )}
+      {modal?.kind === 'import' && (
+        <Importer input={modal.input} onDone={imported} onClose={closeImport} onFailed={(m) => { closeImport(); setMessage(m) }} />
+      )}
+      {modal?.kind === 'export' && (
+        <ExportDialog deck={deck} index={index} sync={sync} onClose={close} onDone={(m) => { close(); setMessage(m) }} />
       )}
       {modal?.kind === 'collab' && (
         <Dialog title="Arbejd sammen" onClose={close}>

@@ -4,7 +4,7 @@ import { previewUrl } from './deck'
 import logo from './logo.svg'
 import { SlideFrame } from './SlideFrame'
 
-type Card = { id: string; kind: 'template' | 'builtin' | 'recent'; title: string; slide: [string, string] | null; version: number }
+type Card = { id: string; kind: 'template' | 'builtin' | 'recent'; title: string; slide: [string, string, number | null] | null; version: number }
 type Recent = Card & { path: string; folder: string; opened: number; favorite: boolean; exists: boolean }
 type Page = { templates: Card[]; recent: Recent[] }
 
