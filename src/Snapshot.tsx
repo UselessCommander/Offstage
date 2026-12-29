@@ -1,5 +1,5 @@
 import { emitTo, listen } from '@tauri-apps/api/event'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { SlideFrame } from './SlideFrame'
 
 /** Så lang tid får animationer og scripts til at blive færdige. */
@@ -15,7 +15,8 @@ export function Snapshot() {
     return () => void listening.then((off) => off())
   }, [])
 
-  useEffect(() => {
+  // Før siden når at blive indlæst. Med useEffect kan et hurtigt slide komme først.
+  useLayoutEffect(() => {
     if (!url) return
     const receive = (e: MessageEvent) => {
       if (e.data?.offstage === 'measured' && Array.isArray(e.data.problems)) {
