@@ -59,7 +59,7 @@ pub const MEDIA: &str = "offstage-media";
 pub type Assets = HashMap<String, Arc<Vec<u8>>>;
 
 /// Id'er bliver til filnavne og URL'er, så de må kun være simple.
-fn valid_id(id: &str) -> bool {
+pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
@@ -174,6 +174,31 @@ pub fn open(path: &Path) -> Result<(Deck, Assets, Vec<u8>), String> {
         slide.html = slides.remove(&slide.id).ok_or("Filen mangler et slide.")?;
     }
     Ok((deck, assets, shared))
+}
+
+fn entry(path: &Path, name: &str) -> Option<Vec<u8>> {
+    let mut zip = zip::ZipArchive::new(File::open(path).ok()?).ok()?;
+    let mut bytes = Vec::new();
+    zip.by_name(name).ok()?.take(MAX_UNPACKED).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
+}
+
+/// Kun manifestet, uden slides' HTML. Hurtigt nok til at vise en hel liste.
+pub fn read_manifest(path: &Path) -> Option<Deck> {
+    let deck: Deck = serde_json::from_slice(&entry(path, "manifest.json")?).ok()?;
+    validate(&deck).ok().map(|_| deck)
+}
+
+pub fn read_slide(path: &Path, id: &str) -> Option<Deck> {
+    let mut deck = read_manifest(path)?;
+    let html = String::from_utf8(entry(path, &format!("slides/{id}.html"))?).ok()?;
+    deck.slides.iter_mut().find(|s| s.id == id)?.html = html;
+    Some(deck)
+}
+
+/// `key`: "<source>/<sti>".
+pub fn read_asset(path: &Path, key: &str) -> Option<Vec<u8>> {
+    valid_asset_path(key).then(|| entry(path, &format!("assets/{key}")))?
 }
 
 #[cfg(test)]

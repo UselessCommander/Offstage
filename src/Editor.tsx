@@ -15,6 +15,7 @@ import { example } from './example'
 import logo from './logo.svg'
 import { insertable, mediaHtml, mediaTypes } from './insert'
 import { Panel } from './Panel'
+import { StartPage } from './StartPage'
 import { SharedTextarea } from './SharedTextarea'
 import { SlideFrame } from './SlideFrame'
 import { useDeck } from './useDeck'
@@ -27,6 +28,7 @@ type Modal =
   | { kind: 'displays' }
   | { kind: 'collab' }
   | { kind: 'ai' }
+  | { kind: 'template' }
   | { kind: 'recovery' }
   | { kind: 'mirror' }
   | { kind: 'failed'; message: string }
@@ -49,6 +51,10 @@ export function Editor() {
   const store = useDeck(setMessage)
   const { deck, ready, revision, dirty, replace, change, rewrite, undo, redo, canUndo, canRedo, sync, save } = store
   const [selected, setSelected] = useState('')
+  const [view, setView] = useState<'start' | 'editor'>('start')
+  /** Lige startet fra en skabelon. Uden ændringer er der intet at spørge om at gemme. */
+  const [fresh, setFresh] = useState(false)
+  const [templateName, setTemplateName] = useState('')
   const [path, setPath] = useState<string | null>(null)
   const [mode, setMode] = useState<'edit' | 'play' | 'html'>('edit')
   const [canvasState, setCanvasState] = useState<CanvasState | null>(null)
@@ -60,6 +66,8 @@ export function Editor() {
       setPath(null)
       setSelected(first)
       setMode('edit')
+      setView('editor')
+      setFresh(false)
     },
     onMessage: setMessage,
   })
@@ -110,8 +118,8 @@ export function Editor() {
   setDeckIndex.current = (i) => setSelected(slides[i]?.id ?? '')
 
   useEffect(() => {
-    if (deck) void getCurrentWindow().setTitle(`${deck.title} – Offstage`)
-  }, [deck?.title])
+    if (deck) void getCurrentWindow().setTitle(view === 'start' ? 'Offstage' : `${deck.title} – Offstage`)
+  }, [deck?.title, view])
 
   // Gemmer selv kort efter hver ændring: i filen, eller som sikkerhedskopi, hvis der ikke er en endnu.
   useEffect(() => {
@@ -127,6 +135,7 @@ export function Editor() {
         filters: [{ name: 'Offstage', extensions: ['deck'] }],
       })
       if (!chosen) return
+      if (deck?.title === 'Uden titel') change((d) => ({ ...d, title: fileName(chosen) }))
       await save(chosen)
       setPath(chosen)
     })
@@ -134,32 +143,51 @@ export function Editor() {
 
   /** Uden fil findes arbejdet kun som sikkerhedskopi, og den bliver overskrevet. */
   const guarded = (proceed: () => void) => {
-    if (slides.length && !path) setModal({ kind: 'unsaved', proceed })
+    if (slides.length && !path && !(fresh && !canUndo)) setModal({ kind: 'unsaved', proceed })
     else void attempt(async () => {
       if (dirty && path) await save(path)
       proceed()
     })
   }
 
-  const createNew = () =>
-    !collab.active && guarded(() => attempt(async () => {
-      replace(await invoke<Deck>('new_deck'), true)
-      setPath(null)
-      setMessage('')
+  const createBlank = () =>
+    guarded(() => attempt(async () => {
+      const empty = await invoke<Deck>('new_deck')
+      const [id, source] = await Promise.all([invoke<string>('create_id'), invoke<string>('create_id')])
+      const deck: Deck = {
+        ...empty,
+        sources: { [source]: blank.source },
+        slides: [{ id, source, notes: '', before: '', after: '', html: blank.html }],
+      }
+      await invoke('set_deck', { deck })
+      load({ deck, path: null }, true)
     }))
+  const fromTemplate = (card: { kind: string; id: string }) =>
+    guarded(() => attempt(async () => load(await invoke<Opened>('template_use', { kind: card.kind, id: card.id }), true)))
+  const saveTemplate = () =>
+    attempt(async () => {
+      await sync()
+      await invoke('template_save', { title: templateName })
+      setMessage(`"${templateName.trim()}" ligger nu under skabeloner på startsiden.`)
+    })
 
-  const load = (opened: Opened) => {
+  const load = (opened: Opened, isFresh = false) => {
+    setView('editor')
+    setMode('edit')
+    setFresh(isFresh)
     replace(opened.deck, true)
     setPath(opened.path)
     setSelected(opened.deck.slides[0]?.id ?? '')
     setMessage('')
   }
 
+  const openPath = (chosen: string) =>
+    guarded(() => attempt(async () => load(await invoke<Opened>('open_deck', { path: chosen }))))
   const openFile = () =>
-    !collab.active && guarded(() => attempt(async () => {
+    !collab.active && attempt(async () => {
       const chosen = await open({ filters: [{ name: 'Offstage', extensions: ['deck'] }] })
-      if (chosen) load(await invoke<Opened>('open_deck', { path: chosen }))
-    }))
+      if (chosen) openPath(chosen)
+    })
 
   const addImported = ({ deck: added, warnings }: Imported) => {
     change((d) => {
@@ -175,13 +203,25 @@ export function Editor() {
     setMessage(warnings.join(' '))
   }
 
+  /** Fra startsiden bliver HTML til en ny præsentation. I editoren lægges det til den åbne. */
+  const intoNew = (work: () => Promise<unknown>) => {
+    if (view === 'editor') return void attempt(work)
+    guarded(() => attempt(async () => {
+      replace(await invoke<Deck>('new_deck'), true)
+      setPath(null)
+      setFresh(false)
+      await work()
+      setView('editor')
+    }))
+  }
+
   const importFile = () =>
     attempt(async () => {
       const chosen = await open({ filters: [{ name: 'HTML', extensions: ['html', 'htm'] }] })
-      if (chosen) addImported(await invoke<Imported>('import_file', { path: chosen }))
+      if (chosen) intoNew(async () => addImported(await invoke<Imported>('import_file', { path: chosen })))
     })
   const importText = (html: string) =>
-    attempt(async () => addImported(await invoke<Imported>('import_text', { html })))
+    intoNew(async () => addImported(await invoke<Imported>('import_text', { html })))
 
   const addBlank = () =>
     attempt(async () => {
@@ -273,6 +313,13 @@ export function Editor() {
     const inCanvas = mode === 'edit' && area.current === 'canvas' && !!canvasState?.info
     const run = (name: string) => canvas.current?.send('command', { name })
     if (modal) return
+    if (view === 'start') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'o') {
+        e.preventDefault()
+        void openFile()
+      }
+      return
+    }
     const command = e.metaKey || e.ctrlKey
     const typing = (e.target as HTMLElement | null)?.closest?.('input, textarea, select')
     const key = e.key.toLowerCase()
@@ -300,6 +347,11 @@ export function Editor() {
     return () => removeEventListener('keydown', listener)
   }, [])
 
+  // Laver en AI slides, mens du er på startsiden, skal du kunne se dem.
+  useEffect(() => {
+    if (ai.slides.length) setView('editor')
+  }, [ai.slides])
+
   const canvasKey = (k: CanvasKey) =>
     onKey.current(new KeyboardEvent('keydown', { key: k.key, metaKey: k.meta, ctrlKey: k.ctrl, shiftKey: k.shift, altKey: k.alt }))
 
@@ -317,7 +369,31 @@ export function Editor() {
 
   return (
     <main className="editor">
+      {message && (
+        <p className="message" role="status">
+          <span>{message}</span>
+          <button className="quiet" onClick={() => setMessage('')}>Skjul</button>
+        </p>
+      )}
+      {view === 'start' ? (
+        <StartPage
+          current={slides.length ? deck.title : null}
+          onBack={() => setView('editor')}
+          onBlank={createBlank}
+          onTemplate={fromTemplate}
+          onOpen={openPath}
+          onOpenFile={openFile}
+          onImport={importFile}
+          onPaste={() => setModal({ kind: 'paste' })}
+          onJoin={() => setModal({ kind: 'collab' })}
+          onExample={() => importText(example)}
+          onError={setMessage}
+        />
+      ) : <>
       <header className="bar">
+        <button className="quiet home" onClick={() => setView('start')} disabled={collab.active} title="Startside">
+          <img src={logo} alt="Startside" width={26} height={26} />
+        </button>
         <input
           className="title"
           aria-label="Titel"
@@ -326,9 +402,8 @@ export function Editor() {
         />
         <span className="muted status">{status}</span>
         <span className="spacer" />
-        <button className="quiet" onClick={createNew} disabled={collab.active}>Ny</button>
-        <button className="quiet" onClick={openFile} disabled={collab.active}>Åbn</button>
         <button className="quiet" onClick={saveNow} disabled={!slides.length}>Gem</button>
+        <button className="quiet" disabled={!slides.length} onClick={() => { setTemplateName(deck.title); setModal({ kind: 'template' }) }}>Gem som skabelon</button>
         <button className="quiet" onClick={undo} disabled={!canUndo}>Fortryd</button>
         <button className="quiet" onClick={redo} disabled={!canRedo}>Gentag</button>
         <button className="quiet" onClick={() => setModal({ kind: 'displays' })}>Skærme</button>
@@ -340,12 +415,6 @@ export function Editor() {
         </button>
       </header>
 
-      {message && (
-        <p className="message" role="status">
-          <span>{message}</span>
-          <button className="quiet" onClick={() => setMessage('')}>Skjul</button>
-        </p>
-      )}
 
       {!slide ? (
         <section className="empty">
@@ -481,6 +550,20 @@ export function Editor() {
         </div>
       )}
 
+      </>}
+
+      {modal?.kind === 'template' && (
+        <Dialog title="Gem som skabelon" onClose={close}>
+          <form className="stack" onSubmit={(e) => { e.preventDefault(); if (templateName.trim()) { close(); void saveTemplate() } }}>
+            <label className="stack">
+              <span>Navn</span>
+              <input className="name" value={templateName} maxLength={60} onChange={(e) => setTemplateName(e.target.value)} />
+            </label>
+            <p className="muted">Alle slides, billeder, skrifttyper og noter kommer med. Findes navnet allerede, bliver den gamle skabelon erstattet.</p>
+            <div className="row"><button className="primary" disabled={!templateName.trim()}>Gem skabelon</button></div>
+          </form>
+        </Dialog>
+      )}
       {modal?.kind === 'paste' && (
         <Dialog title="Indsæt HTML" onClose={close}>
           <textarea className="code" aria-label="HTML-kode" spellCheck={false} value={pasted} onChange={(e) => setPasted(e.target.value)} />

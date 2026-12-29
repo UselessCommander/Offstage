@@ -1,6 +1,6 @@
 //! slide://localhost/s/<source>/<sti>: serverer kun indhold fra den åbne præsentation.
 
-use crate::{deck, html, AppState};
+use crate::{deck, html, library, AppState};
 use percent_encoding::percent_decode_str;
 use std::time::{Duration, Instant};
 use tauri::http::{header, Request, Response, StatusCode};
@@ -59,6 +59,30 @@ fn key_of(request: &Request<Vec<u8>>) -> Option<String> {
 
 fn slide_id(key: &str) -> Option<&str> {
     key.rsplit('/').next()?.strip_prefix(SLIDE_PREFIX)?.strip_suffix(".html")
+}
+
+/// /p/<slags>/<id>/<source>/<sti>: forhåndsvisninger på startsiden.
+pub fn is_preview(request: &Request<Vec<u8>>) -> bool {
+    request.uri().path().starts_with("/p/")
+}
+
+pub fn preview(app: &tauri::AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let path = percent_decode_str(request.uri().path()).decode_utf8_lossy().into_owned();
+    let key = path.strip_prefix("/p/").filter(|p| deck::valid_asset_path(p));
+    let found = key.and_then(|key| Some((key, library::preview(app, key, slide_id(key))?)));
+    let response = Response::builder().header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*").header(header::CACHE_CONTROL, "no-store");
+    let body = found.and_then(|(key, found)| match found {
+        library::Preview::Asset(bytes) => Some((key, bytes)),
+        library::Preview::Slide(found) => {
+            let (deck, id) = *found;
+            let slide = deck.slides.iter().find(|s| s.id == id)?;
+            Some((key, html::document(deck.sources.get(&slide.source)?, slide, html::Mode::Still, &nonce()).into_bytes()))
+        }
+    });
+    match body {
+        Some((key, bytes)) => response.header(header::CONTENT_TYPE, mime(key)).body(bytes).unwrap(),
+        None => response.status(StatusCode::NOT_FOUND).body(Vec::new()).unwrap(),
+    }
 }
 
 /// Et billede fra en anden deltager kan være på vej, når slidet allerede vises.

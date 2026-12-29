@@ -19,6 +19,10 @@ export function slideUrl(deck: Deck, slide: Slide, still = false) {
   return `${origin}s/${slide.source}/r/r/r/r/__slide-${slide.id}.html?v=${version}${still ? '&still' : ''}`
 }
 
+/** Første slide fra en fil eller skabelon, der ikke er åben. */
+export const previewUrl = (kind: string, id: string, [source, slide]: [string, string], version: number) =>
+  `${origin}p/${kind}/${id}/${source}/r/r/r/r/__slide-${slide}.html?v=${version}`
+
 /** Lærredet indlæses kun én gang pr. slide. Ændringer sendes som beskeder. */
 export function editUrl(deck: Deck, slide: Slide) {
   const version = hash(slide.before + deck.sources[slide.source].head)

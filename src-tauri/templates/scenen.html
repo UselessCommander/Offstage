@@ -1,0 +1,20 @@
+<!doctype html><html lang="da"><head><title>Scenen</title><style>
+@font-face{font-family:Schibsted Grotesk;font-weight:400;src:url(fonts/schibsted-grotesk-400.woff2)}
+@font-face{font-family:Schibsted Grotesk;font-weight:700;src:url(fonts/schibsted-grotesk-700.woff2)}
+body{font-family:Schibsted Grotesk,sans-serif;color:#f4f1ea;background:#16211d}
+section{background:#16211d;padding:120px 140px;display:flex;flex-direction:column;position:relative}
+h1{font-size:176px;line-height:.98;letter-spacing:-5px;margin:0;max-width:1500px}h2{font-size:92px;line-height:1.05;letter-spacing:-2px;margin:0 0 70px;max-width:1500px}
+p,li{font-size:42px;line-height:1.4;margin:0;max-width:1150px}
+.end{justify-content:flex-end}.mid{justify-content:center}.by{color:#e8a33d;margin-top:48px}
+.beam{position:absolute;right:0;top:0;width:1100px;height:1080px;background:linear-gradient(200deg,#e8a33d88,#e8a33d00 62%);clip-path:polygon(62% 0,84% 0,100% 100%,0 100%)}
+ol{list-style:none;margin:0;padding:0;counter-reset:n;width:1300px}ol li{counter-increment:n;display:flex;gap:56px;padding:28px 0;border-top:2px solid #35473f;font-size:52px;max-width:none}ol li::before{content:counter(n);color:#e8a33d;font-weight:700;width:50px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:100px}.two h3{font-size:50px;margin:0 0 20px;color:#e8a33d}
+.lit{background:#e8a33d;color:#16211d}.num{font-size:420px;line-height:.85;font-weight:700;letter-spacing:-18px;margin-bottom:60px}
+</style></head><body>
+<section class="end"><div class="beam"></div><h1>Titel på dit oplæg</h1><p class="by">Dit navn, anledning og dato</p><aside class="notes">Sig velkommen, og fortæl kort, hvorfor du står her.</aside></section>
+<section class="mid"><h2>Det skal vi igennem</h2><ol><li>Hvor vi står nu</li><li>Hvad vi har fundet ud af</li><li>Hvad vi foreslår</li></ol></section>
+<section class="end"><h1>Første kapitel</h1></section>
+<section class="mid"><h2>To ting, der skal ses side om side</h2><div class="two"><div><h3>Før</h3><p>Beskriv situationen, som den er i dag. Hold det til to eller tre linjer.</p></div><div><h3>Efter</h3><p>Beskriv, hvad der bliver anderledes, og for hvem.</p></div></div></section>
+<section class="lit mid"><div class="num">72 %</div><p>Skriv, hvad tallet betyder, og hvor det kommer fra.</p></section>
+<section class="end"><div class="beam"></div><h1>Tak. Spørgsmål?</h1><p class="by">navn@firma.dk</p></section>
+</body></html>

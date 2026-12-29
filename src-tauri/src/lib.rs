@@ -4,6 +4,7 @@ mod deck;
 mod display;
 mod fonts;
 mod html;
+mod library;
 mod mcp;
 mod present;
 mod protocol;
@@ -195,6 +196,8 @@ fn open_from(state: &AppState, path: &Path) -> Result<Deck, String> {
 #[tauri::command(async)]
 fn open_deck(app: AppHandle, state: State<AppState>, path: PathBuf) -> Result<Opened, String> {
     let deck = open_from(&state, &path)?;
+    let assets = state.open.lock().unwrap().assets.clone();
+    library::remember(&app, &path, &deck, &assets);
     let _ = std::fs::remove_file(recovery_path(&app)?);
     Ok(Opened { deck, path: Some(path.to_string_lossy().into_owned()) })
 }
@@ -210,6 +213,7 @@ fn save_deck(app: AppHandle, state: State<AppState>, path: Option<PathBuf>) -> R
     match path {
         Some(path) => {
             deck::save(&path, &deck, &assets, &shared)?;
+            library::remember(&app, &path, &deck, &assets);
             let _ = std::fs::remove_file(recovery);
             Ok(())
         }
@@ -260,7 +264,10 @@ pub fn run() {
         })
         .register_asynchronous_uri_scheme_protocol("slide", |context, request, responder| {
             let app = context.app_handle().clone();
-            if protocol::must_wait(&app.state::<AppState>(), &request) {
+            if protocol::is_preview(&request) {
+                // Læses fra disken, så det må ikke holde vinduet tilbage.
+                std::thread::spawn(move || responder.respond(protocol::preview(&app, &request)));
+            } else if protocol::must_wait(&app.state::<AppState>(), &request) {
                 std::thread::spawn(move || responder.respond(protocol::respond(&app.state::<AppState>(), &request, true)));
             } else {
                 responder.respond(protocol::respond(&app.state::<AppState>(), &request, false));
@@ -281,6 +288,12 @@ pub fn run() {
             save_deck,
             get_shared,
             set_shared,
+            library::start_page,
+            library::recent_favorite,
+            library::recent_remove,
+            library::template_save,
+            library::template_delete,
+            library::template_use,
             has_recovery,
             ai::ai_enable,
             ai::ai_program,

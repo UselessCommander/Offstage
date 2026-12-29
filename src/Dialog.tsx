@@ -5,7 +5,9 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   useEffect(() => {
     const dialog = ref.current!
     if (!dialog.open) dialog.showModal()
-    dialog.querySelector<HTMLElement>('textarea, .primary')?.focus()
+    const first = dialog.querySelector<HTMLElement>('input.name, textarea, .primary')
+    first?.focus()
+    if (first instanceof HTMLInputElement) first.select()
   }, [])
   return (
     <dialog ref={ref} onCancel={(e) => { e.preventDefault(); onClose() }} aria-label={title}>

@@ -38,7 +38,10 @@
     const boxes = texts.map((el) => {
       const range = document.createRange()
       range.selectNodeContents(el)
-      return range.getBoundingClientRect()
+      // Linjen er højere end bogstaverne, og det giver falske overlap ved store tal.
+      const r = range.getBoundingClientRect()
+      const air = Math.min(r.height / 4, parseFloat(getComputedStyle(el).fontSize) * 0.2)
+      return { left: r.left, right: r.right, top: r.top + air, bottom: r.bottom - air, width: r.width, height: r.height - 2 * air }
     })
     texts.forEach((el, i) => {
       const r = boxes[i]

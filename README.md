@@ -38,6 +38,15 @@ Dublering er afprøvet på en Mac. Resten af listen mangler. Start med **Skærme
 - [ ] AI: Claude eller Cursor kan lave et slide og få et billede af det
 - [ ] AirPlay eller Miracast, hvis du bruger det
 
+## Startside og skabeloner
+
+Offstage åbner på startsiden. Klik på logoet øverst til venstre for at komme tilbage til den.
+
+- **Skabeloner:** Scenen, Avis, Blok og Rolig følger med. Åbn en præsentation, og tryk **Gem som skabelon** for at lave din egen. Den tager slides, billeder, skrifttyper og noter med.
+- Gemmer du med et navn, der allerede findes, bliver den gamle skabelon erstattet.
+- **Seneste** viser de filer, du har åbnet eller gemt. Stjernen lægger en fil under **Favoritter**. **Fjern** sletter kun linjen på listen, ikke filen.
+- Skabeloner og listen ligger lokalt på din computer og bliver ikke delt i Kollab.
+
 ## Taster under præsentation
 
 | Tast | Gør |
@@ -107,7 +116,7 @@ Tryk **AI**, slå adgangen til, og følg vejledningen for Claude Code, Claude p�
 
 - Klik inde i et slide sker kun i det vindue, du klikker i. Dine klik på noteskærmen vises altså ikke for publikum.
 - Det næste slide indlæses på forhånd. CSS-animationer starter forfra, når det vises, men animationer styret af JavaScript kan være begyndt.
-- Der er endnu ingen skabeloner, brandkit, slide-overgange eller PDF-eksport.
+- Der er endnu intet brandkit, ingen slide-overgange eller PDF-eksport.
 - Det, JavaScript selv tegner på et slide, kan ikke rettes med musen.
 
 ## Koden
@@ -120,6 +129,8 @@ Tryk **AI**, slå adgangen til, og følg vejledningen for Claude Code, Claude p�
 - `src-tauri/src/protocol.rs`: serverer slides til de isolerede iframes
 - `src-tauri/src/collab.rs`: forbindelsen mellem computere
 - `src-tauri/src/mcp.rs`, `ai.rs` og `snapshot.rs`: MCP-server, lokal forbindelse og billeder
+- `src-tauri/src/library.rs` og `src-tauri/templates/`: seneste filer og skabeloner
+- `src/StartPage.tsx`: startsiden
 - `src/ai/`: det, en AI kan gøre
 - `src/collab/`: fletning (Yjs), deltagere og dialog
 - `src/`: brugerfladen i React
