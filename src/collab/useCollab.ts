@@ -46,7 +46,9 @@ const send = (kind: number, payload: Uint8Array, to = 0) => void invoke('collab_
 
 export function useCollab({ store, canvas, onJoined, onMessage }: Options) {
   const [status, setStatus] = useState<Status>('off')
-  const [code, setCode] = useState('')
+  const [codes, setCodes] = useState({ edit: '', view: '' })
+  /** Du ser kun med. */
+  const [viewing, setViewing] = useState(false)
   const [online, setOnline] = useState(true)
   const [people, setPeople] = useState<Person[]>([])
   const [error, setError] = useState('')
@@ -117,7 +119,8 @@ export function useCollab({ store, canvas, onJoined, onMessage }: Options) {
     peers.current.clear()
     setPeople([])
     setStatus('off')
-    setCode('')
+    setCodes({ edit: '', view: '' })
+    setViewing(false)
     setOnline(true)
     if (shared) {
       // Gemmes i filen, så ændringer hver for sig kan flettes næste gang.
@@ -127,15 +130,15 @@ export function useCollab({ store, canvas, onJoined, onMessage }: Options) {
     }
   }, [])
 
-  const adopt = useCallback((shared: SharedDeck) => {
+  const adopt = useCallback((shared: SharedDeck, view = false) => {
     deck.current = shared
-    latest.current.store.attach(shared)
+    latest.current.store.attach(shared, view)
     shared.doc.on('update', (update: Uint8Array, origin: unknown) => {
       if (origin !== REMOTE && deck.current === shared) send(SYNC, update)
     })
   }, [])
 
-  const listen = useCallback((waiting: SharedDeck | null) => {
+  const listen = useCallback((waiting: SharedDeck | null, view = false) => {
     const me = ++run.current
     let opening = false
     const channel = new Channel<ArrayBuffer>()
@@ -166,7 +169,7 @@ export function useCollab({ store, canvas, onJoined, onMessage }: Options) {
             invoke('set_deck', { deck: first }).then(() => {
               if (run.current !== me) return
               latest.current.store.replace(first, false)
-              adopt(shared)
+              adopt(shared, view)
               latest.current.onJoined(first.slides[0]?.id ?? '')
             }, (e) => latest.current.onMessage(String(e)))
           }
@@ -216,9 +219,9 @@ export function useCollab({ store, canvas, onJoined, onMessage }: Options) {
     try {
       const shared = await prepare()
       const channel = listen(null)
-      const invitation = await invoke<string>('collab_host', { deck: shared.id, channel })
+      const invitation = await invoke<{ edit: string; view: string }>('collab_host', { deck: shared.id, channel })
       adopt(shared)
-      setCode(invitation)
+      setCodes(invitation)
       setStatus('host')
     } catch (e) {
       setStatus('off')
@@ -229,16 +232,17 @@ export function useCollab({ store, canvas, onJoined, onMessage }: Options) {
   /** Er det en kopi af den præsentation, du har åben? Så flettes den i stedet for at blive skiftet ud. */
   const isMine = useCallback(async (invitation: string) => {
     setError('')
-    const id = await invoke<string>('collab_deck', { code: invitation }).catch((e) => {
+    const target = await invoke<{ deck: string; view: boolean }>('collab_deck', { code: invitation }).catch((e) => {
       setError(String(e))
       return null
     })
-    if (!id) return null
+    if (!target) return null
+    if (target.view) return { keep: false, view: true }
     const state = new Uint8Array(await invoke<ArrayBuffer>('get_shared'))
-    return state.length > 0 && new SharedDeck(state).id === id
+    return { keep: state.length > 0 && new SharedDeck(state).id === target.deck, view: false }
   }, [])
 
-  const join = useCallback(async (invitation: string, keep: boolean) => {
+  const join = useCallback(async (invitation: string, keep: boolean, view: boolean) => {
     setStatus('starting')
     setError('')
     try {
@@ -248,8 +252,9 @@ export function useCollab({ store, canvas, onJoined, onMessage }: Options) {
         adopt(shared)
         await invoke('collab_join', { code: invitation, fresh: false, channel })
       } else {
-        await invoke('collab_join', { code: invitation, fresh: true, channel: listen(new SharedDeck()) })
+        await invoke('collab_join', { code: invitation, fresh: true, channel: listen(new SharedDeck(), view) })
       }
+      setViewing(view)
       setStatus('guest')
       latest.current.onMessage('')
       return true
@@ -265,7 +270,7 @@ export function useCollab({ store, canvas, onJoined, onMessage }: Options) {
     await invoke('collab_stop')
   }, [detach])
 
-  return { status, active, code, online, people, error, name, setName, host, join, isMine, stop, look, showPeers }
+  return { status, active, codes, viewing, online, people, error, name, setName, host, join, isMine, stop, look, showPeers }
 }
 
 export type Collab = ReturnType<typeof useCollab>

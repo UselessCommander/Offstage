@@ -209,8 +209,103 @@
     for (const a of document.getAnimations()) {
       try { a.finish() } catch { /* uendelige animationer har ingen slutning */ }
     }
-    parent.postMessage({ offstage: 'measured', problems: problems().slice(0, 25), layout: layout() }, '*')
+    const answer = { offstage: 'measured', problems: problems().slice(0, 25), layout: layout() }
+    if (!e.data.split) return parent.postMessage(answer, '*')
+    const boxes = splitText()
+    setTimeout(() => parent.postMessage({ ...answer, boxes }, '*'), 90)
   })
+  /** Til PowerPoint: teksten tages ud som felter og gøres usynlig på slidet, så resten kan blive et billede. */
+  function splitText() {
+    const boxes = []
+    const solid = (value) => {
+      const [r, g, b, a = 1] = value.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0]
+      return { color: `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`, alpha: a }
+    }
+    const hide = []
+    const take = (el) => {
+      const s = getComputedStyle(el)
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      const lines = [...range.getClientRects()].filter((r) => r.width > 0.5)
+      if (!lines.length) return
+      let faint = 1
+      for (let p = el; p; p = p.parentElement) faint *= Number(getComputedStyle(p).opacity)
+      const runs = []
+      const walk = (node) => {
+        for (const child of node.childNodes) {
+          if (child.nodeType === 3) {
+            const c = getComputedStyle(child.parentElement)
+            const { color, alpha } = solid(c.webkitTextFillColor || c.color)
+            // Tekst med farveovergang eller usynlig fyld bliver på billedet.
+            if (alpha < 0.05 || /text/.test(c.webkitBackgroundClip || c.backgroundClip || '')) continue
+            const keep = c.whiteSpace.startsWith('pre')
+            let text = keep ? child.data : child.data.replace(/\s+/g, ' ')
+            if (!runs.length || runs.at(-1).break || /\s$/.test(runs.at(-1).text)) text = keep ? text : text.trimStart()
+            if (c.textTransform === 'uppercase') text = text.toUpperCase()
+            if (!text) continue
+            const family = c.fontFamily.split(',')[0].replace(/["']/g, '').trim()
+            const run = {
+              size: num(c.fontSize), bold: Number(c.fontWeight) >= 600, italic: c.fontStyle !== 'normal', underline: c.textDecorationLine.includes('underline'),
+              color, alpha: alpha * faint, font: /^(system-ui|sans-serif|ui-|-apple|BlinkMac)/.test(family) ? 'Arial' : family === 'serif' ? 'Georgia' : family === 'monospace' ? 'Courier New' : family,
+              spacing: num(c.letterSpacing), href: /^(https?|mailto):/.test(child.parentElement.closest('a')?.href ?? '') ? child.parentElement.closest('a').href : '',
+            }
+            text.split(keep ? '\n' : /$^/).forEach((part, i) => {
+              if (i) runs.push({ break: true, text: '' })
+              runs.push({ ...run, text: part })
+            })
+            hide.push(child)
+          } else if (child.nodeType === 1 && !/^(SCRIPT|STYLE|svg|IMG|VIDEO)$/.test(child.tagName)) {
+            if (child.tagName === 'BR') runs.push({ break: true, text: '' })
+            else {
+              const block = !getComputedStyle(child).display.startsWith('inline')
+              if (block && runs.length && !runs.at(-1).break) runs.push({ break: true, text: '' })
+              walk(child)
+              if (block && runs.length && !runs.at(-1).break) runs.push({ break: true, text: '' })
+            }
+          }
+        }
+      }
+      walk(el)
+      while (runs.length && (runs.at(-1).break || !runs.at(-1).text.trim())) runs.pop()
+      if (!runs.some((r) => r.text?.trim())) return
+      const first = lines[0]
+      const angle = angleOf(el)
+      const line = s.lineHeight !== 'normal' ? num(s.lineHeight) : Math.abs(angle) > 0.1 ? num(s.fontSize) * 1.2 : first.height
+      const rows = new Set(lines.map((r) => Math.round(r.bottom / Math.max(4, line * 0.6)))).size
+      const single = rows === 1 && !runs.some((r) => r.break)
+      const align = { start: 'left', end: 'right', '-webkit-center': 'center' }[s.textAlign] ?? s.textAlign
+      const all = range.getBoundingClientRect()
+      const outer = el.getBoundingClientRect()
+      const box = { runs, line, align, single, angle: Math.round(angle * 10) / 10 }
+      if (Math.abs(angle) > 0.1) {
+        // Et drejet felt måles, som om det stod lige, og drejes om sin midte.
+        const [w, h] = [el.offsetWidth, el.offsetHeight]
+        const pad = [num(s.paddingLeft), num(s.paddingRight), num(s.paddingTop)]
+        return boxes.push({ ...box, single: false, x: outer.left + outer.width / 2 - w / 2 + pad[0], y: outer.top + outer.height / 2 - h / 2 + pad[2], w: Math.max(4, w - pad[0] - pad[1]), h: h - pad[2] * 2 })
+      }
+      const wide = { x: outer.left + num(s.paddingLeft) + num(s.borderLeftWidth), w: outer.width - num(s.paddingLeft) - num(s.paddingRight) - num(s.borderLeftWidth) - num(s.borderRightWidth) }
+      const across = single || s.display.includes('flex') || s.display.includes('grid') || s.display.startsWith('inline') ? { x: all.left, w: all.width } : wide
+      boxes.push({ ...box, ...across, y: all.top - (line - first.height) / 2, h: Math.max(line, all.height + line - first.height) })
+    }
+    const visit = (el) => {
+      if (/^(SCRIPT|STYLE|TEMPLATE|svg|IMG|VIDEO|CANVAS|IFRAME)$/.test(el.tagName) || el.hasAttribute('data-chart') || el.hasAttribute('data-prototype')) return
+      if (getComputedStyle(el).display === 'none' || getComputedStyle(el).visibility === 'hidden') return
+      if (own(el)) {
+        if (el.checkVisibility?.({ opacityProperty: true }) !== false) take(el)
+      } else [...el.children].forEach(visit)
+    }
+    visit(document.body)
+    for (const node of hide) {
+      // Et element uden regler i CSS'en, så listens punkttegn og resten bliver stående.
+      const cover = document.createElement('sf-text')
+      cover.style.cssText = 'color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;text-decoration-color:transparent!important'
+      node.replaceWith(cover)
+      cover.append(node)
+      for (let p = cover.parentElement; p && getComputedStyle(p).display === 'inline'; p = p.parentElement) p.style.setProperty('text-decoration-color', 'transparent', 'important')
+    }
+    return boxes
+  }
+
   // Hvor ordene står, så en PDF kan søges i.
   function layout() {
     const texts = []

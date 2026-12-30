@@ -23,6 +23,9 @@ export function useDeck(onError: (message: string) => void) {
 
   /** Under et samarbejde bor præsentationen her, og `deck` er kun et billede af den. */
   const shared = useRef<SharedDeck | null>(null)
+  /** Ser du kun med i andres samarbejde, kan intet ændres. */
+  const locked = useRef(false)
+  const isLocked = useCallback(() => locked.current, [])
   const link = useRef<CanvasLink | null>(null)
   const [undoable, setUndoable] = useState<{ undo: boolean; redo: boolean } | null>(null)
 
@@ -41,8 +44,9 @@ export function useDeck(onError: (message: string) => void) {
   }, [show])
 
   /** Går ind i et samarbejde (eller ud igen med null). */
-  const attach = useCallback((next: SharedDeck | null) => {
+  const attach = useCallback((next: SharedDeck | null, viewing = false) => {
     shared.current = next
+    locked.current = viewing
     link.current = null
     setPast([])
     setFuture([])
@@ -72,7 +76,7 @@ export function useDeck(onError: (message: string) => void) {
   /** Ændringer med samme nøgle lige efter hinanden bliver til ét fortryd-trin. */
   const change = useCallback((edit: (deck: Deck) => Deck, key = '') => {
     const before = current.current
-    if (!before) return
+    if (!before || locked.current) return
     if (shared.current) {
       if (!key) shared.current.undo.stopCapturing()
       return shared.current.commit(edit(before))
@@ -93,6 +97,7 @@ export function useDeck(onError: (message: string) => void) {
   const now = useCallback(() => current.current, [])
 
   const canvasChange = useCallback((slide: string, m: CanvasChange) => {
+    if (locked.current) return
     if (shared.current) {
       if (link.current?.change(m.html, m.rev, m.seq, m.gesture)) setRevision((r) => r + 1)
       return
@@ -102,7 +107,7 @@ export function useDeck(onError: (message: string) => void) {
 
   /** Retter hele historikken, så fortryd ikke bringer det gamle tilbage. */
   const rewrite = useCallback((edit: (deck: Deck) => Deck) => {
-    if (!current.current) return
+    if (!current.current || locked.current) return
     if (shared.current) return shared.current.commit(edit(current.current), false)
     show(edit(current.current))
     setPast((p) => p.map(edit))
@@ -111,6 +116,7 @@ export function useDeck(onError: (message: string) => void) {
   }, [show])
 
   const undo = () => {
+    if (locked.current) return
     if (shared.current) return void shared.current.undo.undo()
     const target = past.at(-1)
     if (!target || !deck) return
@@ -121,6 +127,7 @@ export function useDeck(onError: (message: string) => void) {
     setRevision((r) => r + 1)
   }
   const redo = () => {
+    if (locked.current) return
     if (shared.current) return void shared.current.undo.redo()
     const target = future[0]
     if (!target || !deck) return
@@ -175,6 +182,6 @@ export function useDeck(onError: (message: string) => void) {
     deck, ready, revision, dirty: deck !== saved, replace, change, changeOutside, now, rewrite, undo, redo,
     canUndo: undoable ? undoable.undo : past.length > 0,
     canRedo: undoable ? undoable.redo : future.length > 0,
-    sync, save, touch, attach, canvasLoad, canvasLoaded, canvasChange,
+    sync, save, touch, isLocked, attach, canvasLoad, canvasLoaded, canvasChange,
   }
 }

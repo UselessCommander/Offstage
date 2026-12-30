@@ -24,6 +24,9 @@ function refuseShortened(html: string) {
   if (SHORTENED.test(html)) throw 'The HTML contains a shortened data: image from get_slide. Use edit_slide around it, so the picture is kept.'
 }
 
+/** Tråde, der ikke er løst. */
+const open = (slide: Slide) => (slide.comments ?? []).filter((c) => !c.to && !c.done)
+
 function firstWords(html: string) {
   const document = new DOMParser().parseFromString(html.replace(/<(?=\/?(p|div|h\d|li|br|td|section)\b)/gi, ' <'), 'text/html')
   document.querySelectorAll('script, style').forEach((el) => el.remove())
@@ -52,6 +55,7 @@ export function makeTools(store: () => Store, selected: () => string | undefined
     return { index, slide: deck().slides[index] }
   }
   const change = (edit: (deck: Deck) => Deck, ids: string[]) => {
+    if (store().isLocked()) fail('The person is only viewing this presentation and cannot change it.')
     store().changeOutside(edit)
     touched(ids)
   }
@@ -62,7 +66,8 @@ export function makeTools(store: () => Store, selected: () => string | undefined
     get_presentation: () => json({
       title: deck().title,
       looking_at: selected() ?? null,
-      slides: deck().slides.map((s, i) => ({ number: i + 1, id: s.id, text: firstWords(s.html), notes: s.notes ? `${s.notes.split(/\s+/).length} words` : 'none' })),
+      slides: deck().slides.map((s, i) => ({ number: i + 1, id: s.id, text: firstWords(s.html), notes: s.notes ? `${s.notes.split(/\s+/).length} words` : 'none', ...(s.hidden && { hidden: true }), ...(s.transition && { transition: s.transition }), ...(open(s).length && { open_comments: open(s).length }) })),
+      minutes: deck().minutes ?? null,
     }),
 
     get_slide: (args) => {
@@ -74,6 +79,7 @@ export function makeTools(store: () => Store, selected: () => string | undefined
         slide.width && slide.width !== 1920 && `The canvas of this slide is ${slide.width} px wide and ${heightFor(slide.width)} px high, not 1920 × 1080.`,
         `--- HTML ---\n${shorten(slide.html)}`,
         `--- NOTES ---\n${slide.notes || '(none)'}`,
+        slide.comments?.length && `--- COMMENTS (from people, about this slide) ---\n${open(slide).map((c) => `[${c.id}] ${c.author}: ${c.text}${(slide.comments ?? []).filter((r) => r.to === c.id).map((r) => `\n  reply from ${r.author}: ${r.text}`).join('')}`).join('\n') || '(all are resolved)'}`,
         slide.before && `--- WRAPPED IN ---\n${slide.before}`,
         `--- SHARED BY SLIDES ${sharing.join(', ')} ---\n${shorten(source.head).slice(0, 60000)}`,
       ].filter(Boolean).join('\n\n'))
@@ -138,6 +144,27 @@ export function makeTools(store: () => Store, selected: () => string | undefined
       const ids = deck().slides.filter((s) => s.source === slide.source).map((s) => s.id)
       change((d) => ({ ...d, sources: { ...d.sources, [slide.source]: { ...d.sources[slide.source], head: changed } } }), ids)
       return text(`Changed for ${ids.length} slide(s). Check a few with view_slide.`)
+    },
+
+    slide_settings: (args) => {
+      const { slide } = find(string(args, 'id'))
+      const part: Partial<Slide> = {}
+      if (args.transition !== undefined) {
+        if (!['none', 'fade', 'push', 'morph'].includes(String(args.transition))) fail('transition must be none, fade, push or morph.')
+        part.transition = args.transition === 'none' ? undefined : String(args.transition)
+      }
+      if (typeof args.hidden === 'boolean') part.hidden = args.hidden || undefined
+      if (!Object.keys(part).length) fail('Give transition, hidden or both.')
+      patch(slide.id, part)
+      return text('Changed.')
+    },
+
+    resolve_comment: (args) => {
+      const { slide } = find(string(args, 'id'))
+      const id = string(args, 'comment')
+      if (!slide.comments?.some((c) => c.id === id && !c.to)) fail(`There is no comment ${id} on that slide.`)
+      patch(slide.id, { comments: slide.comments!.map((c) => (c.id === id ? { ...c, done: true } : c)) })
+      return text('The comment is marked as resolved.')
     },
 
     move_slide: (args) => {

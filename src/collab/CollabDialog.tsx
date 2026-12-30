@@ -22,13 +22,15 @@ type Props = {
 export function CollabDialog({ collab, empty, guarded, onDone }: Props) {
   const [invitation, setInvitation] = useState('')
   const [copied, setCopied] = useState(false)
+  const [viewOnly, setViewOnly] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
+  const code = viewOnly ? collab.codes.view : collab.codes.edit
   const busy = collab.status === 'starting'
 
   const copy = async () => {
     field.current?.select()
     try {
-      await navigator.clipboard.writeText(collab.code)
+      await navigator.clipboard.writeText(code)
     } catch {
       document.execCommand('copy')
     }
@@ -37,10 +39,11 @@ export function CollabDialog({ collab, empty, guarded, onDone }: Props) {
   }
 
   const join = async () => {
-    const keep = await collab.isMine(invitation)
-    if (keep === null) return
+    const mine = await collab.isMine(invitation)
+    if (!mine) return
+    const { keep, view } = mine
     const go = async () => {
-      if (await collab.join(invitation, keep)) onDone()
+      if (await collab.join(invitation, keep, view)) onDone()
     }
     if (keep) void go()
     else guarded(go)
@@ -53,12 +56,16 @@ export function CollabDialog({ collab, empty, guarded, onDone }: Props) {
         {hosting ? (
           <div className="stack">
             <p>Send koden til dem, der skal være med. De indsætter den under Kollab i deres Offstage.</p>
-            <textarea ref={field} className="invite" aria-label="Kode" readOnly value={collab.code} onFocus={(e) => e.target.select()} />
+            <div className="tabs">
+              <button aria-pressed={!viewOnly} onClick={() => setViewOnly(false)}>Kan redigere</button>
+              <button aria-pressed={viewOnly} onClick={() => setViewOnly(true)}>Kan kun se</button>
+            </div>
+            <textarea ref={field} className="invite" aria-label="Kode" readOnly value={code} onFocus={(e) => e.target.select()} />
             <div className="row"><button className="primary" onClick={copy}>{copied ? 'Kopieret' : 'Kopiér kode'}</button></div>
-            <p className="muted">Alle med koden kan se og ændre præsentationen. Din computer skal være tændt med Offstage åben imens.</p>
+            <p className="muted">{viewOnly ? 'Med den her kode kan man følge med og se noter og kommentarer, men ikke ændre noget.' : 'Alle med koden kan se og ændre præsentationen.'} Din computer skal være tændt med Offstage åben imens.</p>
           </div>
         ) : (
-          <p>{collab.online ? 'Du er forbundet til værten.' : 'Forbindelsen er væk. Offstage prøver igen, og du kan bare arbejde videre imens.'}</p>
+          <p>{collab.online ? (collab.viewing ? 'Du ser med hos værten og kan ikke ændre noget.' : 'Du er forbundet til værten.') : 'Forbindelsen er væk. Offstage prøver igen, og du kan bare arbejde videre imens.'}</p>
         )}
         <div className="stack">
           <strong>Med lige nu</strong>

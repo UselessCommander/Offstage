@@ -41,6 +41,20 @@ struct Invitation {
     secret: [u8; 16],
     /// Præsentationens id, så en gæst med en kopi kan få sine ændringer flettet ind.
     deck: String,
+    /// Koden giver kun lov til at se med.
+    view: bool,
+}
+
+#[derive(Serialize)]
+pub struct Codes {
+    edit: String,
+    view: String,
+}
+
+#[derive(Serialize)]
+pub struct Target {
+    deck: String,
+    view: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
@@ -61,6 +75,8 @@ pub struct Session {
     endpoint: Endpoint,
     host: bool,
     secret: [u8; 16],
+    /// Den, der har den her i stedet, må kun se med.
+    view_secret: [u8; 16],
     peers: Mutex<HashMap<u32, Peer>>,
     next_peer: AtomicU32,
     stopped: AtomicBool,
@@ -194,7 +210,7 @@ async fn receive_assets(app: AppHandle, session: Arc<Session>, connection: Conne
 }
 
 /// Kører, til forbindelsen ryger. `me` er deltagerens nummer hos værten, og 0 hos en gæst.
-async fn talk(app: &AppHandle, session: &Arc<Session>, peer: u32, connection: Connection, send: SendStream, mut recv: RecvStream) {
+async fn talk(app: &AppHandle, session: &Arc<Session>, peer: u32, viewer: bool, connection: Connection, send: SendStream, mut recv: RecvStream) {
     let (out, frames) = unbounded_channel();
     let writer = tauri::async_runtime::spawn(write_frames(send, frames));
     let receiver = tauri::async_runtime::spawn(receive_assets(app.clone(), session.clone(), connection.clone()));
@@ -205,6 +221,8 @@ async fn talk(app: &AppHandle, session: &Arc<Session>, peer: u32, connection: Co
 
     while let Ok(mut bytes) = read_frame(&mut recv).await {
         match bytes[0] {
+            // Den, der kun ser med, kan hente og vise sin markør, men aldrig ændre noget.
+            kind::SYNC | kind::ANNOUNCE if viewer => {}
             kind::SYNC | kind::PRESENCE | kind::LEFT => {
                 if session.host {
                     if bytes[0] == kind::LEFT {
@@ -247,10 +265,11 @@ async fn welcome(app: AppHandle, session: Arc<Session>, incoming: iroh::endpoint
         let mut secret = [0u8; 16];
         recv.read_exact(&mut secret).await.ok()?;
         // Sammenlign alle bytes, så svartiden ikke røber noget.
-        let wrong = secret.iter().zip(session.secret).fold(0, |sum, (a, b)| sum | (a ^ b));
-        (wrong == 0).then_some((send, recv))
+        let is = |right: [u8; 16]| secret.iter().zip(right).fold(0, |sum, (a, b)| sum | (a ^ b)) == 0;
+        let (edit, view) = (is(session.secret), is(session.view_secret));
+        (edit || view).then_some((send, recv, !edit))
     });
-    let Ok(Some((mut send, recv))) = greeting.await else {
+    let Ok(Some((mut send, recv, viewer))) = greeting.await else {
         connection.close(WRONG_CODE.into(), b"");
         return;
     };
@@ -258,7 +277,7 @@ async fn welcome(app: AppHandle, session: Arc<Session>, incoming: iroh::endpoint
         return;
     }
     let peer = session.next_peer.fetch_add(1, Ordering::Relaxed);
-    talk(&app, &session, peer, connection, send, recv).await;
+    talk(&app, &session, peer, viewer, connection, send, recv).await;
     let left = frame(kind::LEFT, peer, &[]);
     session.send(left.clone(), 0, 0);
     session.tell_frontend(&left);
@@ -307,11 +326,12 @@ fn activate(app: &AppHandle, session: Arc<Session>) {
     tauri::async_runtime::spawn(watch_assets(app.clone(), session));
 }
 
-fn new_session(endpoint: Endpoint, host: bool, secret: [u8; 16], frontend: Channel<InvokeResponseBody>) -> Arc<Session> {
+fn new_session(endpoint: Endpoint, host: bool, secret: [u8; 16], view_secret: [u8; 16], frontend: Channel<InvokeResponseBody>) -> Arc<Session> {
     Arc::new(Session {
         endpoint,
         host,
         secret,
+        view_secret,
         peers: Mutex::default(),
         next_peer: AtomicU32::new(1),
         stopped: AtomicBool::new(false),
@@ -327,7 +347,7 @@ fn random_secret() -> [u8; 16] {
 }
 
 #[tauri::command]
-pub async fn collab_host(app: AppHandle, deck: String, channel: Channel<InvokeResponseBody>) -> Result<String, String> {
+pub async fn collab_host(app: AppHandle, deck: String, channel: Channel<InvokeResponseBody>) -> Result<Codes, String> {
     end(&app).await;
     let endpoint = Endpoint::builder(presets::N0)
         .alpns(vec![ALPN.to_vec()])
@@ -336,15 +356,17 @@ pub async fn collab_host(app: AppHandle, deck: String, channel: Channel<InvokeRe
         .map_err(|e| format!("Kunne ikke starte samarbejdet: {e}"))?;
     // Uden internet virker koden stadig på samme netværk.
     let _ = tokio::time::timeout(Duration::from_secs(6), endpoint.online()).await;
-    let invitation = Invitation { address: endpoint.addr(), secret: random_secret(), deck };
-    let session = new_session(endpoint.clone(), true, invitation.secret, channel);
+    let address = endpoint.addr();
+    let invitation = Invitation { address: address.clone(), secret: random_secret(), deck: deck.clone(), view: false };
+    let viewing = Invitation { address, secret: random_secret(), deck, view: true };
+    let session = new_session(endpoint.clone(), true, invitation.secret, viewing.secret, channel);
     activate(&app, session.clone());
     tauri::async_runtime::spawn(async move {
         while let Some(incoming) = endpoint.accept().await {
             tauri::async_runtime::spawn(welcome(app.clone(), session.clone(), incoming));
         }
     });
-    encode(&invitation)
+    Ok(Codes { edit: encode(&invitation)?, view: encode(&viewing)? })
 }
 
 fn encode(invitation: &Invitation) -> Result<String, String> {
@@ -358,12 +380,12 @@ fn decode(code: &str) -> Result<Invitation, String> {
         .strip_prefix(PREFIX)
         .and_then(|c| data_encoding::BASE64URL_NOPAD.decode(c.as_bytes()).ok())
         .and_then(|bytes| postcard::from_bytes(&bytes).ok())
-        .ok_or_else(|| "Det ligner ikke en kode fra Offstage. Kopiér hele koden, og prøv igen.".into())
+        .ok_or_else(|| "Det ligner ikke en kode fra Offstage. Kopiér hele koden, og tjek, at I har den samme version.".into())
 }
 
 #[tauri::command]
-pub fn collab_deck(code: String) -> Result<String, String> {
-    Ok(decode(&code)?.deck)
+pub fn collab_deck(code: String) -> Result<Target, String> {
+    decode(&code).map(|i| Target { deck: i.deck, view: i.view })
 }
 
 #[tauri::command]
@@ -382,13 +404,13 @@ pub async fn collab_join(app: AppHandle, code: String, fresh: bool, channel: Cha
         // Ellers ville billeder fra det, du havde åbent, blive delt med de andre.
         *app.state::<AppState>().open.lock().unwrap() = Default::default();
     }
-    let session = new_session(endpoint.clone(), false, invitation.secret, channel);
+    let session = new_session(endpoint.clone(), false, invitation.secret, invitation.secret, channel);
     activate(&app, session.clone());
     tauri::async_runtime::spawn(async move {
         let mut next = Some(first);
         loop {
             if let Some((connection, send, recv)) = next.take() {
-                talk(&app, &session, 0, connection.clone(), send, recv).await;
+                talk(&app, &session, 0, false, connection.clone(), send, recv).await;
                 if closed_code(&connection).is_some() {
                     break;
                 }
@@ -441,10 +463,11 @@ mod tests {
 
     #[test]
     fn code_survives_line_breaks() {
-        let invitation = Invitation { address: EndpointAddr::new(iroh::SecretKey::generate().public()), secret: [7; 16], deck: "d".into() };
+        let invitation = Invitation { address: EndpointAddr::new(iroh::SecretKey::generate().public()), secret: [7; 16], deck: "d".into(), view: true };
         let code = encode(&invitation).unwrap();
         let (a, b) = code.split_at(30);
         assert!(decode(&format!(" {a}\n{b} ")).unwrap().address == invitation.address);
+        assert!(decode(&code).unwrap().view);
         assert!(decode("offstage-abc").is_err() && decode("https://x.dk").is_err());
     }
 

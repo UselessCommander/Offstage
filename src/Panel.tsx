@@ -17,6 +17,7 @@ type Props = {
   /** Indstillinger for det valgte diagram. */
   chart: ReactNode
   style: ReactNode
+  comments: ReactNode
   /** Indstillinger for selve slidet, når intet er valgt. */
   slide: ReactNode
 }
@@ -98,7 +99,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-export function Panel({ state, canvas, onReplaceImage, onPrototype, tab, setTab, data, chart, slide, style: stylePanel }: Props) {
+export function Panel({ state, canvas, onReplaceImage, onPrototype, tab, setTab, data, chart, slide, style: stylePanel, comments }: Props) {
   const { info, layers, palette, background } = state
   const command = (name: string) => {
     canvas()?.send('command', { name })
@@ -117,7 +118,7 @@ export function Panel({ state, canvas, onReplaceImage, onPrototype, tab, setTab,
         <button aria-pressed={tab === 'layers'} onClick={() => setTab('layers')}>Lag</button>
         <button aria-pressed={tab === 'data'} onClick={() => setTab('data')}>Data</button>
       </div>
-      {tab === 'style' ? stylePanel : tab === 'data' ? data : tab === 'layers' ? (
+      {tab === 'comments' ? comments : tab === 'style' ? stylePanel : tab === 'data' ? data : tab === 'layers' ? (
         <ul className="layers">
           {layers.map((l) => (
             <li key={l.path}>

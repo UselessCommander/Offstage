@@ -158,8 +158,8 @@ pub fn export_write(request: tauri::ipc::Request<'_>) -> Result<(), String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("Filen var tom.".into()) };
     let path = request.headers().get("x-path").and_then(|v| v.to_str().ok()).unwrap_or_default();
     let path = std::path::PathBuf::from(percent_encoding::percent_decode_str(path).decode_utf8_lossy().into_owned());
-    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf") || e.eq_ignore_ascii_case("png")) {
-        return Err("Filen skal ende på .pdf eller .png.".into());
+    if !path.extension().is_some_and(|e| ["pdf", "png", "pptx"].iter().any(|k| e.eq_ignore_ascii_case(k))) {
+        return Err("Filen skal ende på .pdf, .png eller .pptx.".into());
     }
     std::fs::write(&path, bytes).map_err(|e| format!("Kunne ikke gemme filen: {e}"))
 }

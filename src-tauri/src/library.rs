@@ -107,6 +107,9 @@ pub fn preview(app: &AppHandle, key: &str, slide: Option<&str>) -> Option<Previe
             None => assets.get(rest).map(|bytes| Preview::Asset(bytes.to_vec())),
         };
     }
+    if kind == "history" {
+        return crate::history::preview(app, id, rest, slide);
+    }
     let path = file(app, kind, id)?;
     match slide {
         Some(slide) => Some(Preview::Slide(Box::new((deck::read_slide(&path, slide)?, slide.to_string())))),
@@ -307,6 +310,7 @@ pub fn template_save(app: AppHandle, state: State<AppState>, title: String) -> R
     let same = own_templates(&app).into_iter().find(|(_, t)| t.title.to_lowercase() == title.to_lowercase());
     let id = same.map_or_else(new_id, |(_, t)| t.id);
     deck.title = title;
+    deck.slides.iter_mut().for_each(|s| s.comments.clear());
     let path = file(&app, "template", &id).ok_or("Kunne ikke gemme skabelonen.")?;
     deck::save(&path, &deck, &assets, &[])
 }

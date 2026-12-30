@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Offstage</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;gap:12px;padding:max(14px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));background:#171a19;color:#ecefeb;font:17px/1.45 system-ui,sans-serif;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+header{display:flex;align-items:baseline;gap:12px}
+#time{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+#time[data-pace=soon]{color:#f0c04c}#time[data-pace=over]{color:#ff8a75}
+#place{margin-left:auto;color:#9aa39f;font-variant-numeric:tabular-nums}
+#next{color:#9aa39f;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#notes{flex:1;min-height:0;overflow-y:auto;font-size:21px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+#notes.none{color:#9aa39f}
+button{font:inherit;color:inherit;border:1px solid #343a38;border-radius:10px;background:#1f2322;padding:0}
+button:active{background:#2d3431}
+button[aria-pressed=true]{background:#7fc9b0;color:#10201b}
+.small{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.small button{height:48px}
+.big{display:grid;grid-template-columns:1fr 2.4fr;gap:10px}.big button{height:112px;font-size:22px;font-weight:600}
+#go{background:#7fc9b0;color:#10201b;border-color:#7fc9b0}#go:active{background:#66b299}
+#pad{display:none;height:40vh;border:1px dashed #4a524f;border-radius:10px;place-items:center;color:#9aa39f;touch-action:none;text-align:center;padding:20px}
+.laser #pad{display:grid}.laser #notes{display:none}
+#off{position:fixed;inset:0;display:grid;place-content:center;gap:8px;text-align:center;padding:32px;background:#171a19}
+#off[hidden]{display:none}#off b{font-size:22px}
+</style>
+</head>
+<body>
+<header><span id="time">00:00</span><span id="place"></span></header>
+<div id="next"></div>
+<div id="notes"></div>
+<div id="pad">Træk fingeren her for at pege på den store skærm</div>
+<div class="small"><button id="laser" aria-pressed="false">Laser</button><button id="black" aria-pressed="false">Sort skærm</button><button id="pause">Pause</button></div>
+<div class="big"><button id="back">Forrige</button><button id="go">Næste</button></div>
+<div id="off"><b>Venter på Offstage</b><span>Tryk Præsentér på computeren.</span></div>
+<script>
+const $=(id)=>document.getElementById(id),base=location.pathname.replace(/\/$/,'')
+let state=null,got=0
+const act=(action)=>fetch(base+'/act',{method:'POST',body:action}).catch(()=>{})
+const two=(n)=>String(n).padStart(2,'0')
+const format=(ms)=>{const s=Math.floor(Math.abs(ms)/1000);return two(Math.floor(s/60))+':'+two(s%60)}
+function clock(){
+  if(!state||!state.active)return
+  const gone=state.elapsed+(state.running?performance.now()-got:0),total=(state.minutes||0)*60000,left=total-gone
+  $('time').textContent=total?(left<0?'+':'')+format(left<0?left:left+999):format(gone)
+  $('time').dataset.pace=!total?'':left<0?'over':left<Math.min(120000,total/5)?'soon':''
+}
+setInterval(clock,250)
+function show(s){
+  const moved=!state||state.index!==s.index
+  state=s;got=performance.now()
+  $('off').hidden=s.active
+  if(!s.active)return
+  $('place').textContent=(s.index+1)+' af '+s.count+(s.steps?' · klik '+s.step+' af '+s.steps:'')
+  $('next').textContent=s.next?'Næste: '+s.next:'Sidste slide'
+  $('notes').textContent=s.notes||'Ingen noter til dette slide'
+  $('notes').className=s.notes?'':'none'
+  if(moved)$('notes').scrollTop=0
+  $('black').setAttribute('aria-pressed',s.black)
+  $('pause').textContent=s.running?'Pause':'Fortsæt'
+  clock()
+}
+function listen(){
+  const events=new EventSource(base+'/events')
+  events.onmessage=(e)=>show(JSON.parse(e.data))
+  events.onerror=()=>{$('off').hidden=false;$('off').firstChild.textContent='Forbindelsen er væk';$('off').lastChild.textContent='Er telefonen på samme wi-fi som computeren?';if(events.readyState===2)setTimeout(listen,2000)}
+  events.onopen=()=>{$('off').firstChild.textContent='Venter på Offstage';$('off').lastChild.textContent='Tryk Præsentér på computeren.'}
+}
+listen()
+$('go').onclick=()=>act('next');$('back').onclick=()=>act('previous');$('black').onclick=()=>act('black');$('pause').onclick=()=>act('pause')
+$('laser').onclick=()=>{const on=document.body.classList.toggle('laser');$('laser').setAttribute('aria-pressed',on);if(!on)act('laser:off')}
+let at=null,sending=false
+async function send(){if(sending||!at)return;sending=true;const p=at;at=null;await act('point:'+p);sending=false;send()}
+const pad=$('pad')
+const move=(e)=>{const r=pad.getBoundingClientRect();const c=(v)=>Math.min(1,Math.max(0,v)).toFixed(3);at=c((e.clientX-r.left)/r.width)+','+c((e.clientY-r.top)/r.height);send()}
+pad.onpointerdown=(e)=>{pad.setPointerCapture(e.pointerId);act('laser:on');move(e)}
+pad.onpointermove=(e)=>{if(e.buttons)move(e)}
+pad.onpointerup=pad.onpointercancel=()=>{at=null;act('laser:off')}
+</script>
+</body>
+</html>

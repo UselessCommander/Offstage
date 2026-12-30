@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { withCamera } from '../camera'
 import { type Deck, slideUrl } from '../deck'
 import { Dialog } from '../Dialog'
+import { makePptx, type PptxSlide } from './pptx'
 import { makePdf, type PdfPage } from './pdf'
 
 type Props = { deck: Deck; index: number; sync: () => Promise<unknown>; onClose: () => void; onDone: (message: string) => void }
@@ -36,7 +37,7 @@ const measurer = () => {
 }
 
 export function ExportDialog({ deck, index, sync, onClose, onDone }: Props) {
-  const [format, setFormat] = useState<'pdf' | 'png'>('pdf')
+  const [format, setFormat] = useState<'pdf' | 'pptx' | 'png'>('pdf')
   const [range, setRange] = useState<'all' | 'one'>('all')
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState('')
@@ -46,7 +47,8 @@ export function ExportDialog({ deck, index, sync, onClose, onDone }: Props) {
     return () => { stopped.current = true }
   }, [])
 
-  const slides = range === 'all' ? deck.slides : [deck.slides[index]]
+  // Skjulte slides kommer kun med til PowerPoint, som også kan skjule dem.
+  const slides = range === 'one' ? [deck.slides[index]] : format === 'pptx' ? deck.slides : deck.slides.filter((s) => !s.hidden)
   const name = safe(deck.title)
 
   async function run() {
@@ -54,21 +56,25 @@ export function ExportDialog({ deck, index, sync, onClose, onDone }: Props) {
     const many = format === 'png' && slides.length > 1
     const chosen = many
       ? await open({ directory: true, title: 'Vælg, hvor mappen med billeder skal ligge' })
-      : await save({ defaultPath: `${name}${range === 'one' ? ` slide ${index + 1}` : ''}.${format}`, filters: [{ name: format.toUpperCase(), extensions: [format] }] })
+      : await save({ defaultPath: `${name}${range === 'one' ? ` slide ${index + 1}` : ''}.${format}`, filters: [{ name: format === 'pptx' ? 'PowerPoint' : format.toUpperCase(), extensions: [format] }] })
     if (!chosen) return
     setProgress(0)
     try {
       await sync()
       const pages: PdfPage[] = []
       const files: Uint8Array[] = []
+      const pptx: PptxSlide[] = []
       await withCamera(true, async (shoot) => {
         for (const [i, slide] of slides.entries()) {
           if (stopped.current) return
           setProgress(i)
-          const { picture, layout } = await shoot(slideUrl(deck, slide))
+          const { picture, layout, boxes } = await shoot(slideUrl(deck, slide), format === 'pptx')
           if (format === 'pdf') {
             const { bytes, width, height } = await convert(picture, 'image/jpeg')
             pages.push({ jpeg: bytes, width, height, slideWidth: slide.width ?? 1920, layout })
+          } else if (format === 'pptx') {
+            const { bytes } = await convert(picture, 'image/jpeg')
+            pptx.push({ jpeg: bytes, width: slide.width ?? 1920, boxes, notes: slide.notes, hidden: !!slide.hidden, transition: slide.transition })
           } else files.push((await convert(picture, 'image/png')).bytes)
         }
       })
@@ -76,6 +82,9 @@ export function ExportDialog({ deck, index, sync, onClose, onDone }: Props) {
       if (format === 'pdf') {
         await write(chosen, new Uint8Array(await makePdf(deck.title, pages, measurer()).arrayBuffer()))
         onDone('PDF\'en er gemt.')
+      } else if (format === 'pptx') {
+        await write(chosen, makePptx(deck.title, pptx))
+        onDone('PowerPoint-filen er gemt.')
       } else if (many) {
         const folder = await invoke<string>('export_folder', { parent: chosen, name: `${name} billeder` })
         const digits = String(files.length).length
@@ -111,15 +120,17 @@ export function ExportDialog({ deck, index, sync, onClose, onDone }: Props) {
     <Dialog title="Eksportér" onClose={onClose}>
       <div className="choices">
         {pick('format', 'pdf', format, setFormat, 'PDF', 'Én side pr. slide. Man kan søge i teksten og klikke på links.')}
+        {pick('format', 'pptx', format, setFormat, 'PowerPoint', 'Teksten og noterne kan rettes. Former, billeder og diagrammer bliver til ét billede bagved.')}
         {pick('format', 'png', format, setFormat, 'PNG-billeder', 'Ét billede pr. slide.')}
       </div>
       <div className="choices">
-        {pick('range', 'all', range, setRange, 'Hele præsentationen', `${deck.slides.length} slides`)}
+        {pick('range', 'all', range, setRange, 'Hele præsentationen', `${range === 'all' ? slides.length : deck.slides.length} slides${range === 'all' && slides.length < deck.slides.length ? ', uden de skjulte' : ''}`)}
         {pick('range', 'one', range, setRange, 'Kun det valgte slide', `Slide ${index + 1}`)}
       </div>
       <p className="muted">Animationer vises, som de ser ud til sidst. Video bliver til et stillbillede, og af sider, der kan scrolles, kommer kun toppen med.</p>
+      {format === 'pptx' && <p className="muted">Skrifttyper følger ikke med i filen. Mangler de på den anden computer, vælger PowerPoint en anden. Klik, der viser én ting ad gangen, kommer heller ikke med.</p>}
       {error && <p role="alert">{error}</p>}
-      <div className="row"><button className="primary" onClick={run}>Eksportér</button></div>
+      <div className="row"><button className="primary" disabled={!slides.length} onClick={run}>Eksportér</button></div>
     </Dialog>
   )
 }

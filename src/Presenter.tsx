@@ -2,6 +2,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useRef, useState } from 'react'
 import { formatTime, slideUrl, stepUrl } from './deck'
 import { Mirror } from './Mirror'
+import { Dialog } from './Dialog'
+import { PhoneRemote } from './PhoneRemote'
 import { Overview } from './Overview'
 import { Pointer, zoomStyle } from './Pointer'
 import { act, closePrototype, stop, usePresentation } from './present'
@@ -20,6 +22,7 @@ export function Presenter() {
   const [size, setSize] = useState(savedSize)
   const [error, setError] = useState('')
   const [, tick] = useState(0)
+  const [phone, setPhone] = useState(false)
   const stage = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -58,6 +61,7 @@ export function Presenter() {
         </label>
         <span className="spacer" />
         <span className="clock">{new Date().toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' })}</span>
+        <button onClick={() => setPhone(true)}>Mobil</button>
         <button onClick={swap} disabled={!view.connected}>Byt skærme</button>
         <button className="stop" onClick={stop}>Stop</button>
       </header>
@@ -109,6 +113,7 @@ export function Presenter() {
           {slide.notes || <span className="muted">Ingen noter til dette slide</span>}
         </div>
       </section>
+      {phone && <Dialog title="Mobilen som fjernbetjening" onClose={() => setPhone(false)}><PhoneRemote /></Dialog>}
       {overview && <Overview deck={deck} index={view.index} onGo={goTo} />}
     </main>
   )

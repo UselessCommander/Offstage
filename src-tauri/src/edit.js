@@ -293,6 +293,7 @@
     .peer{border:calc(2px/var(--s)) solid var(--c)}
     .name{left:calc(-2px/var(--s));bottom:100%;padding:0 calc(5px/var(--s));background:var(--c);color:#fff;font:600 calc(11px/var(--s))/1.5 system-ui,sans-serif;white-space:nowrap}
     .step{left:calc(-2px/var(--s));top:calc(-2px/var(--s));min-width:calc(20px/var(--s));height:calc(20px/var(--s));padding:0 calc(5px/var(--s));display:grid;place-items:center;background:#1a8f6d;color:#fff;font:700 calc(12px/var(--s))/1 system-ui,sans-serif}
+    .pin{pointer-events:auto;cursor:pointer;left:100%;top:0;width:calc(24px/var(--s));height:calc(24px/var(--s));margin:calc(-12px/var(--s));display:grid;place-items:center;border:calc(2px/var(--s)) solid #fff;border-radius:50% 50% 50% 0;background:#b4532a;color:#fff;font:700 calc(12px/var(--s))/1 system-ui,sans-serif}
     .cursor{width:0;height:0;transition:left .09s linear,top .09s linear}
     .cursor svg{position:absolute;width:calc(18px/var(--s));height:calc(18px/var(--s));overflow:visible}
     .cursor .name{left:calc(13px/var(--s));top:calc(15px/var(--s));bottom:auto}
@@ -318,6 +319,7 @@
     layer.textContent = ''
     drawPeers()
     drawSteps()
+    drawPins()
     if (hover?.isConnected && !selected.includes(hover) && !gesture) {
       const b = box(hover)
       shape('hover', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle)
@@ -399,6 +401,29 @@
     const order = usedSteps()
     for (const el of allStepped()) el.setAttribute('data-step', String(order.indexOf(stepOf(el)) + 1))
     changed()
+  }
+
+  // ---------- Kommentarer ----------
+
+  let threads = []
+  const pinsOf = (el) => (el.getAttribute('data-comments') ?? '').split(' ').filter(Boolean)
+  function drawPins() {
+    for (const el of threads.length ? document.querySelectorAll('[data-comments]') : []) {
+      if (!inside(el)) continue
+      const b = box(el)
+      pinsOf(el).flatMap((id) => threads.find((t) => t.id === id) ?? []).forEach((thread, i) => {
+        const pin = document.createElement('div')
+        pin.className = 'pin'
+        pin.textContent = thread.number
+        pin.style.top = `${(i * 28) / scale}px`
+        pin.addEventListener('pointerdown', (e) => {
+          e.stopPropagation()
+          e.preventDefault()
+          send('thread', { id: thread.id })
+        })
+        shape('', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle).append(pin)
+      })
+    }
   }
 
   // ---------- De andre ----------
@@ -865,6 +890,7 @@
       const b = box(el)
       const copy = el.cloneNode(true)
       TEMPORARY.filter((a) => a !== 'data-sf-show').forEach((a) => copy.removeAttribute(a))
+      for (const c of [copy, ...copy.querySelectorAll('[data-comments]')]) c.removeAttribute('data-comments')
       const group = copy.getAttribute('data-group')
       if (group) copy.setAttribute('data-group', (groups[group] ??= newId()))
       el.parentElement.append(copy)
@@ -898,6 +924,7 @@
         if (!(inherits && inherited?.getPropertyValue(name) === value)) target.style.setProperty(name, value)
       }
       TEMPORARY.forEach((a) => target.removeAttribute(a))
+      target.removeAttribute('data-comments')
       target.removeAttribute('class')
       target.removeAttribute('id')
     })
@@ -1401,6 +1428,16 @@
     else if (m.type === 'insert') insert(m.html, m.edit)
     else if (m.type === 'insertMany') insertMany(m.html)
     else if (m.type === 'step') setStep(m)
+    else if (m.type === 'threads') {
+      threads = m.threads
+      draw()
+    } else if (m.type === 'comment' && selected[0]) {
+      selected[0].setAttribute('data-comments', [...pinsOf(selected[0]), m.id].join(' '))
+      changed()
+    } else if (m.type === 'findThread') {
+      const el = [...document.querySelectorAll('[data-comments]')].find((e) => pinsOf(e).includes(m.id))
+      if (el) select([el])
+    }
     else if (m.type === 'insertClip') pasteClip(m.html)
     else if (m.type === 'replaceImage' && selected[0]) {
       selected[0].removeAttribute('srcset')

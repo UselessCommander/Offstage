@@ -29,6 +29,7 @@ tokio = { version = "1.55.1", features = ["sync", "time", "io-util", "macros"] }
 postcard = { version = "1.2.0", features = ["alloc"] }
 data-encoding = "2.12.0"
 sha2 = "0.10"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 tauri-plugin-single-instance = "2"

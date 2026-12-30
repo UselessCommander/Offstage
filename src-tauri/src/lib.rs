@@ -4,10 +4,12 @@ mod data;
 mod deck;
 mod display;
 mod fonts;
+mod history;
 mod html;
 mod import;
 mod library;
 mod mcp;
+mod phone;
 mod present;
 mod protocol;
 mod prototype;
@@ -46,6 +48,7 @@ struct AppState {
     switching: Mutex<()>,
     awake: Mutex<Option<keepawake::KeepAwake>>,
     ai: ai::Ai,
+    phone: Mutex<Option<phone::Phone>>,
     collab: Mutex<Option<Arc<collab::Session>>>,
     /// Siger til, når en fil fra en anden deltager er kommet. Hører til `open`.
     arrived: Condvar,
@@ -194,6 +197,7 @@ fn open_deck(app: AppHandle, state: State<AppState>, path: PathBuf) -> Result<Op
     let deck = open_from(&state, &path)?;
     let assets = state.open.lock().unwrap().assets.clone();
     library::remember(&app, &path, &deck, &assets);
+    history::keep(&app, Some(&path), &deck, &assets, true);
     let _ = std::fs::remove_file(recovery_path(&app)?);
     Ok(Opened { deck, path: Some(path.to_string_lossy().into_owned()) })
 }
@@ -206,6 +210,7 @@ fn save_deck(app: AppHandle, state: State<AppState>, path: Option<PathBuf>) -> R
         (open.deck.clone(), open.assets.clone(), open.shared.clone())
     };
     let recovery = recovery_path(&app)?;
+    history::keep(&app, path.as_deref(), &deck, &assets, false);
     match path {
         Some(path) => {
             deck::save(&path, &deck, &assets, &shared)?;
@@ -291,6 +296,7 @@ pub fn run() {
             switching: Mutex::default(),
             awake: Mutex::default(),
             ai: ai::Ai::default(),
+            phone: Mutex::default(),
             collab: Mutex::default(),
             arrived: Condvar::new(),
         })
@@ -331,6 +337,8 @@ pub fn run() {
             library::template_delete,
             library::template_use,
             has_recovery,
+            history::history_list,
+            history::history_restore,
             file_waiting,
             update::update_check,
             update::update_install,
@@ -360,6 +368,9 @@ pub fn run() {
             prototype::prototype_frame,
             prototype::prototype_try,
             prototype::prototype_shoot,
+            phone::phone_start,
+            phone::phone_stop,
+            phone::phone_info,
             present::present_start,
             present::present_stop,
             present::present_view,

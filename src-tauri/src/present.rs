@@ -102,7 +102,13 @@ impl Session {
             }
             "black" => self.black = !self.black,
             "notes" => self.notes = !self.notes && !self.dual,
-            "laser" => self.laser = !self.laser,
+            "laser" => {
+                self.laser = match value {
+                    "on" => true,
+                    "off" => false,
+                    _ => !self.laser,
+                }
+            }
             "zoom" => {
                 let numbers: Vec<f64> = value.split(',').filter_map(|n| n.parse().ok()).collect();
                 self.zoom = match numbers[..] {

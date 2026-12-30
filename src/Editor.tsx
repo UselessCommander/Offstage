@@ -13,7 +13,7 @@ import { ChartSection } from './data/ChartSection'
 import { DataPanel } from './data/DataPanel'
 import type { Dataset, Question } from './data/survey'
 import { useData } from './data/useData'
-import { countSteps, type Deck, editUrl, type Slide, slideUrl } from './deck'
+import { type Comment, countSteps, type Deck, editUrl, type Slide, slideUrl } from './deck'
 import { Dialog } from './Dialog'
 import { Displays } from './Displays'
 import { ExportDialog } from './export/ExportDialog'
@@ -22,9 +22,12 @@ import logo from './logo.svg'
 import { Importer, type Input } from './import/Importer'
 import { Elements } from './elements/Elements'
 import { type Colors, tableHtml } from './elements/shapes'
+import { Comments, openThreads } from './Comments'
+import { HistoryDialog } from './HistoryDialog'
 import { FindDialog } from './FindDialog'
 import { LazyFrame } from './LazyFrame'
 import { insertable, mediaHtml, mediaTypes } from './insert'
+import { PhoneRemote } from './PhoneRemote'
 import { Panel, type Tab } from './Panel'
 import { PlayFrame } from './PlayFrame'
 import { type Page, pictureHtml, prototypeHtml } from './prototype'
@@ -45,6 +48,8 @@ type Modal =
   | { kind: 'export' }
   | { kind: 'update' }
   | { kind: 'find' }
+  | { kind: 'phone' }
+  | { kind: 'history' }
   | { kind: 'prototype'; current: Page | null }
   | { kind: 'displays' }
   | { kind: 'collab' }
@@ -98,6 +103,7 @@ export function Editor() {
   const data = useData(setMessage)
   const updates = useUpdate()
   const [tab, setTab] = useState<Tab>('design')
+  const [thread, setThread] = useState('')
   const clip = useRef<Clip | null>(null)
   /** Hvor der sidst blev klikket. Afgør, om Slet gælder slidet eller elementet. */
   const area = useRef<'list' | 'canvas'>('list')
@@ -342,6 +348,33 @@ export function Editor() {
     if (slide && from && from !== slide.source) await invoke('share_assets', { from, to: slide.source })
     canvas.current?.send('insertClip', { html })
   })
+  // ---------- Kommentarer ----------
+
+  const editComments = (id: string, change: (comments: Comment[]) => Comment[]) =>
+    store.change((d) => ({ ...d, slides: d.slides.map((s) => {
+      if (s.id !== id) return s
+      const next = change(s.comments ?? [])
+      return { ...s, comments: next.length ? next : undefined }
+    }) }))
+  const addComment = (words: string, to?: string) => attempt(async () => {
+    if (!slide) return
+    const id = await invoke<string>('create_id')
+    editComments(slide.id, (l) => [...l, { id, ...(to && { to }), author: collab.name.trim() || 'Gæst', text: words, at: Date.now() }])
+    if (!to && canvasState?.info) canvas.current?.send('comment', { id })
+    if (!to) setThread(id)
+  })
+  const threads = slide ? openThreads(slide) : []
+  const threadIds = threads.map((t) => t.id).join(' ')
+  const showThreads = () => canvas.current?.send('threads', { threads: threadIds.split(' ').filter(Boolean).map((id, i) => ({ id, number: i + 1 })) })
+  useEffect(showThreads, [threadIds])
+  const commentCount = slides.reduce((sum, s) => sum + openThreads(s).length, 0)
+
+  // Når du ser med hos andre, følger du værten, til du selv vælger et slide.
+  const [following, setFollowing] = useState(true)
+  const leader = collab.viewing && following ? collab.people.find((p) => p.id === 0)?.slide : undefined
+  useEffect(() => { if (leader) setSelected(leader) }, [leader])
+  useEffect(() => { if (collab.viewing) { setMode('play'); setFollowing(true) } }, [collab.viewing])
+
   // ---------- Diagrammer ----------
 
   const slideWidth = slide?.width ?? 1920
@@ -510,6 +543,8 @@ export function Editor() {
       return
     }
     const command = e.metaKey || e.ctrlKey
+    const key0 = e.key.toLowerCase()
+    if (collab.viewing && !['ArrowUp', 'ArrowDown'].includes(e.key) && !(command && key0 === 's')) return
     const typing = (e.target as HTMLElement | null)?.closest?.('input, textarea, select')
     const key = e.key.toLowerCase()
     if (command && key === 's') void (e.shiftKey ? saveAs() : saveNow())
@@ -600,12 +635,15 @@ export function Editor() {
         <button className="quiet" onClick={undo} disabled={!canUndo}>Fortryd</button>
         <button className="quiet" onClick={redo} disabled={!canRedo}>Gentag</button>
         <Menu>
-          <button disabled={!slides.length} onClick={() => setModal({ kind: 'find' })}>Søg og erstat</button>
+          <button disabled={!slides.length || collab.viewing} onClick={() => setModal({ kind: 'find' })}>Søg og erstat</button>
+          <button disabled={!slides.length || collab.viewing} onClick={() => setModal({ kind: 'history' })}>Tidligere udgaver</button>
           <button disabled={!slides.length} onClick={() => { setTemplateName(deck.title); setModal({ kind: 'template' }) }}>Gem som skabelon</button>
+          <button onClick={() => setModal({ kind: 'phone' })}>Mobil som fjernbetjening</button>
           <button onClick={() => setModal({ kind: 'displays' })}>Skærme</button>
         </Menu>
         <button className="quiet" aria-pressed={collab.active} onClick={() => setModal({ kind: 'collab' })}>Kollab</button>
         <button className={ai.working ? 'quiet working' : 'quiet'} aria-pressed={ai.on} onClick={() => setModal({ kind: 'ai' })}>AI</button>
+        <button className="quiet" disabled={!slides.length || collab.viewing} aria-pressed={mode === 'edit' && tab === 'comments'} onClick={() => { setMode('edit'); setTab(mode === 'edit' && tab === 'comments' ? 'design' : 'comments') }}>Kommentarer{commentCount > 0 && ` ${commentCount}`}</button>
         <Avatars people={collab.people} />
         <button className="primary" onClick={() => present()} disabled={!slides.length || starting}>
           {starting ? 'Starter …' : 'Præsentér'}
@@ -655,9 +693,10 @@ export function Editor() {
                       setDropAt(null)
                     }}
                   >
-                    <button className="thumb" data-hidden={!!s.hidden} aria-current={s.id === slide.id} aria-label={`Slide ${i + 1}`} onClick={() => setSelected(s.id)}>
+                    <button className="thumb" data-hidden={!!s.hidden} aria-current={s.id === slide.id} aria-label={`Slide ${i + 1}`} onClick={() => { setSelected(s.id); setFollowing(false) }}>
                       <span className="number">{i + 1}</span>
                       <span className="here">
+                        {openThreads(s).length > 0 && <u title="Åbne kommentarer">{openThreads(s).length}</u>}
                         {ai.slides.includes(s.id) && <b>AI</b>}
                         {collab.people.filter((p) => p.slide === s.id).map((p) => <i key={p.id} style={{ background: p.color }} title={p.name} />)}
                       </span>
@@ -670,7 +709,7 @@ export function Editor() {
                 )
               })}
             </ol>
-            <div className="add">
+            <div className="add" hidden={collab.viewing}>
               <button onClick={importFile}>HTML-fil</button>
               <button onClick={() => setModal({ kind: 'paste' })}>Kode</button>
               <button onClick={addBlank}>Tomt</button>
@@ -678,7 +717,14 @@ export function Editor() {
           </aside>
 
           <section className="center" onPointerDown={() => { area.current = 'canvas' }}>
-            <div className="tools">
+            {collab.viewing && (
+              <div className="tools viewing">
+                <span>Du ser med. Du kan ikke ændre noget.</span>
+                <span className="spacer" />
+                {following ? <span className="muted">Følger værten</span> : <button onClick={() => setFollowing(true)}>Følg værten</button>}
+              </div>
+            )}
+            <div className="tools" hidden={collab.viewing}>
               <div className="tabs">
                 <button aria-pressed={mode === 'edit'} onClick={() => setMode('edit')}>Redigér</button>
                 <button aria-pressed={mode === 'play'} onClick={() => setMode('play')}>Afspil</button>
@@ -717,7 +763,8 @@ export function Editor() {
                     clip={clip}
                     onLoad={(first) => store.canvasLoad(slide.id, first)}
                     onLoaded={store.canvasLoaded}
-                    onReady={collab.showPeers}
+                    onReady={() => { collab.showPeers(); showThreads() }}
+                    onThread={(id) => { setThread(id); setTab('comments') }}
                     onCursor={collab.look}
                     onChange={(change) => store.canvasChange(slide.id, change)}
                     onState={(state) => {
@@ -736,13 +783,20 @@ export function Editor() {
             )}
             <label className="notes">
               <span>Noter</span>
-              <SharedTextarea key={slide.id} value={slide.notes} placeholder="Kun du ser dem, når du præsenterer" onChange={(notes) => edit({ notes }, 'notes')} />
+              <SharedTextarea key={slide.id} readOnly={collab.viewing} value={slide.notes} placeholder="Kun du ser dem, når du præsenterer" onChange={(notes) => edit({ notes }, 'notes')} />
             </label>
           </section>
+          {collab.viewing && (
+            <div className="panel-area"><aside className="panel"><Comments deck={deck} slide={slide} onElement={false} name={collab.name} setName={collab.setName} chosen={thread} readOnly
+              onChoose={setThread} onAdd={() => {}} onChange={() => {}} onSlide={(id) => { setSelected(id); setFollowing(false) }} /></aside></div>
+          )}
           {mode === 'edit' && canvasState && (
             <div className="panel-area" onPointerDown={() => { area.current = 'canvas' }}>
               <Panel state={canvasState} canvas={() => canvas.current} onReplaceImage={replaceImage} onPrototype={onPrototype}
                 tab={tab} setTab={setTab} chart={chartSection}
+                comments={<Comments deck={deck} slide={slide} onElement={!!canvasState.info} name={collab.name} setName={collab.setName} chosen={thread} readOnly={false}
+                  onChoose={(id) => { if (id !== thread) canvas.current?.send('findThread', { id }); setThread(id) }}
+                  onAdd={addComment} onChange={(c) => editComments(slide.id, c)} onSlide={setSelected} />}
                 style={<StylePanel deck={deck} paper={canvasState.background?.color} onChange={store.changeOutside} />}
                 slide={<SlideSettings deck={deck} slide={slide} index={index} onSlide={(part) => edit(part, '')} onDeck={change} />}
                 data={<DataPanel data={data} deck={deck} onInsert={insertChart} onSlides={chartSlides} onImport={importData} onUpdate={updateData} onSpread={spreadData} />} />
@@ -785,6 +839,14 @@ export function Editor() {
       {modal?.kind === 'find' && (
         <FindDialog deck={deck} onGo={setSelected} onReplace={store.changeOutside} onClose={close} />
       )}
+      {modal?.kind === 'history' && (
+        <HistoryDialog path={path} sync={sync} onClose={close} onRestore={(old, when) => {
+          close()
+          store.changeOutside((d) => ({ ...old, version: d.version }))
+          setSelected((id) => (old.slides.some((s) => s.id === id) ? id : old.slides[0]?.id ?? ''))
+          setMessage(`Du er tilbage ved udgaven fra ${when}. Fortryd bringer det andet tilbage.`)
+        }} />
+      )}
       {modal?.kind === 'export' && (
         <ExportDialog deck={deck} index={index} sync={sync} onClose={close} onDone={(m) => { close(); setMessage(m) }} />
       )}
@@ -811,6 +873,7 @@ export function Editor() {
         </Dialog>
       )}
       {modal?.kind === 'ai' && <Dialog title="Lad en AI hjælpe" onClose={close}><AiDialog ai={ai} /></Dialog>}
+      {modal?.kind === 'phone' && <Dialog title="Mobilen som fjernbetjening" onClose={close}><PhoneRemote /></Dialog>}
       {modal?.kind === 'displays' && <Dialog title="Skærme" onClose={close}><Displays /></Dialog>}
       {modal?.kind === 'recovery' && (
         <Dialog title="Du har en præsentation, der ikke blev gemt" onClose={close}>

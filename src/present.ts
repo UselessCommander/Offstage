@@ -144,6 +144,8 @@ export function usePresentation() {
     })
     const status = listen<PrototypeStatus>('prototype', ({ payload }) => setPrototype(payload.state === 'closed' ? null : payload))
     const onKey = (e: KeyboardEvent) => {
+      // En åben dialog klarer selv sine taster.
+      if (document.querySelector('dialog[open]')) return
       if (isOpen.current) {
         // Alt andet end Esc og clickeren hører til prototypen.
         if (e.key === 'Escape') void closePrototype()

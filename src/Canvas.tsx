@@ -81,6 +81,7 @@ type Props = {
   onFile: (name: string, bytes: ArrayBuffer) => void
   onPaste: (html: string) => void
   onTable: (rows: string[][]) => void
+  onThread: (id: string) => void
   onFailed: (message: string) => void
 }
 
@@ -125,6 +126,7 @@ export function Canvas({ ref, url, html, source, revision, clip, ...on }: Props)
       else if (m.type === 'file') on.onFile(m.name, m.bytes)
       else if (m.type === 'clip') clip.current = { html: m.html, system: m.system }
       else if (m.type === 'paste') on.onPaste(m.html)
+      else if (m.type === 'thread') on.onThread(m.id)
       else if (m.type === 'table') on.onTable(m.rows)
       else if (m.type === 'failed') on.onFailed(m.message)
     }
