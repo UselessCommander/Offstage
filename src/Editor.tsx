@@ -49,6 +49,8 @@ import { PrototypeDialog } from './PrototypeDialog'
 import { StartPage } from './StartPage'
 import { colorsIn } from './style/theme'
 import { StylePanel } from './style/StylePanel'
+import { RehearsalDialog } from './RehearsalDialog'
+import { keepRun, type Rehearsed } from './rehearsal'
 import { SharedTextarea } from './SharedTextarea'
 import { checkWords, onLearned, useSpellItems } from './spelling'
 import { SlideFrame } from './SlideFrame'
@@ -65,6 +67,7 @@ type Modal =
   | { kind: 'update' }
   | { kind: 'find' }
   | { kind: 'phone' }
+  | { kind: 'rehearsal' }
   | { kind: 'history' }
   | { kind: 'prototype'; current: Page | null }
   | { kind: 'displays' }
@@ -741,13 +744,26 @@ export function Editor() {
     canvas.current?.send(type, { ...rest, html: html.replace(/([\d.]+)px/g, (_, n) => `${Math.round(Number(n) * scale)}px`) })
   }
 
-  const present = async (single = false, from = index) => {
+  /** Slidene, som de var, da øvelsen begyndte. */
+  const rehearsing = useRef<Deck['slides']>([])
+  const rehearsed = useRef((_: Rehearsed) => {})
+  rehearsed.current = (result) => {
+    // Blev der sat minutter på undervejs, gælder de også bagefter.
+    if (result.minutes && !deck?.minutes) change((d) => ({ ...d, minutes: result.minutes! }), 'minutes')
+    if (keepRun(result, rehearsing.current)) setModal({ kind: 'rehearsal' })
+  }
+  useEffect(() => {
+    const listening = listen<Rehearsed>('rehearsed', (e) => rehearsed.current(e.payload))
+    return () => void listening.then((off) => off())
+  }, [])
+  const present = async (single = false, from = index, rehearse = false) => {
     if (!slides.length || starting) return
     setStarting(true)
     setModal(null)
     try {
       await sync()
-      await invoke('present_start', { index: from, single, steps: slides.map(countSteps) })
+      if (rehearse) rehearsing.current = slides
+      await invoke('present_start', { index: from, single, rehearse, steps: slides.map(countSteps) })
     } catch (e) {
       setModal({ kind: 'failed', message: String(e) })
     }
@@ -856,10 +872,17 @@ export function Editor() {
     { icon: 'template', label: 'Gem som skabelon', disabled: none, run: () => { setTemplateName(deck.title); setModal({ kind: 'template' }) } },
     { icon: 'history', label: 'Tidligere udgaver', disabled: none || viewing, run: () => setModal({ kind: 'history' }) },
   ]
+  const first = Math.max(0, slides.findIndex((s) => !s.hidden))
+  /** Altid fra starten, så tiden passer. */
+  const rehearse = (single: boolean) => void present(single, first, true)
   const presentMenu: Item[] = [
     { icon: 'play', label: 'Fra det her slide', keys: 'mod+enter', run: () => void present() },
-    { icon: 'reset', label: 'Fra starten', run: () => void present(false, Math.max(0, slides.findIndex((s) => !s.hidden))) },
+    { icon: 'reset', label: 'Fra starten', run: () => void present(false, first) },
     { icon: 'monitor', label: 'Kun på den her skærm', run: () => void present(true) },
+    'line',
+    { icon: 'timer', label: 'Øv dit oplæg', run: () => rehearse(true) },
+    { icon: 'screens', label: 'Øv med den store skærm', run: () => rehearse(false) },
+    { icon: 'history', label: 'Se dine øvelser', run: () => setModal({ kind: 'rehearsal' }) },
     'line',
     { icon: 'phone', label: 'Mobilen som fjernbetjening', run: () => setModal({ kind: 'phone' }) },
     { icon: 'screens', label: 'Afprøv skærmene', run: () => setModal({ kind: 'displays' }) },
@@ -1207,6 +1230,10 @@ export function Editor() {
 
       {menu && slide && <ContextMenu x={menu.x} y={menu.y} items={menu.on === 'slide' ? slideMenu() : menu.only ? spellItems : spellItems.length ? [...spellItems, 'line', ...canvasMenu()] : canvasMenu()} onClose={() => setMenu(null)} />}
 
+      {modal?.kind === 'rehearsal' && (
+        <RehearsalDialog deck={deck} onClose={close} onAgain={() => { close(); rehearse(true) }} onSlide={(id) => { close(); pickSlide(id) }}
+          onMinutes={(minutes) => change((d) => ({ ...d, minutes }), 'minutes')} />
+      )}
       {modal?.kind === 'template' && (
         <Dialog title="Gem som skabelon" onClose={close}>
           <form className="stack" onSubmit={(e) => { e.preventDefault(); if (templateName.trim()) { close(); void saveTemplate() } }}>

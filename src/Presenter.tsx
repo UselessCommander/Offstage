@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { formatTime, slideUrl, stepUrl } from './deck'
 import { Mirror } from './Mirror'
 import { Dialog } from './Dialog'
@@ -10,6 +10,7 @@ import { act, closePrototype, stop, usePresentation } from './present'
 import { prototypesOf } from './prototype'
 import { Icon, Tool } from './ui/Icon'
 import { SlideFrame } from './SlideFrame'
+import { latest, runsOf } from './rehearsal'
 
 const SIZES = [18, 22, 26, 32, 38, 46]
 
@@ -24,6 +25,9 @@ export function Presenter() {
   const [error, setError] = useState('')
   const [, tick] = useState(0)
   const [phone, setPhone] = useState(false)
+  const alone = !!view?.rehearse && !view.dual
+  /** Tiderne fra sidste øvelse. */
+  const last = useMemo(() => (view?.rehearse && deck ? latest(runsOf(deck))?.times : undefined), [view?.rehearse, deck])
   const stage = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -38,6 +42,7 @@ export function Presenter() {
   const prototypes = prototypesOf(slide)
   const go = (to: string) => invoke('prototype_go', { to }).catch((e) => setError(String(e)))
   const elapsed = view.elapsed + (view.running ? performance.now() - received : 0)
+  const spent = view.spent + (view.running ? performance.now() - received : 0)
   const total = (view.minutes ?? 0) * 60000
   const left = total - elapsed
   // Den sidste femtedel, dog højst de sidste to minutter.
@@ -54,8 +59,9 @@ export function Presenter() {
           <strong className="timer" data-pace={pace} aria-label={left < 0 ? 'Over tiden' : 'Tid tilbage'}>{left < 0 ? '+' : ''}{formatTime(left < 0 ? left : left + 999)}</strong>
         ) : <strong className="timer">{formatTime(elapsed)}</strong>}
         {total > 0 && <span className="muted">{pace === 'over' ? 'over tiden' : 'tilbage'} · {formatTime(elapsed)} gået</span>}
+        {view.rehearse && <span className="on-slide"><strong>{formatTime(spent)}</strong> på slidet{last?.[slide.id] ? <span className="muted"> · sidst {formatTime(last[slide.id])}</span> : null}</span>}
         <Tool icon={view.running ? 'pause' : 'play'} label={view.running ? 'Sæt uret på pause' : 'Start uret igen'} onClick={() => act('pause')} />
-        <Tool icon="reset" label="Nulstil uret" onClick={() => act('reset')} />
+        <Tool icon="reset" label={view.rehearse ? 'Begynd øvelsen forfra' : 'Nulstil uret'} onClick={() => { void act('reset'); if (view.rehearse) void act('first') }} />
         <label className="minutes">
           <Icon name="timer" />
           <input type="number" aria-label="Minutter i alt" min={0} max={600} placeholder="–" value={view.minutes ?? ''} onChange={(e) => act(`minutes:${e.target.value}`)} onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur() }} />
@@ -64,17 +70,17 @@ export function Presenter() {
         <span className="spacer" />
         <span className="clock">{new Date().toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' })}</span>
         <button onClick={() => setPhone(true)}><Icon name="phone" />Mobil</button>
-        <button onClick={swap} disabled={!view.connected}><Icon name="swap" />Byt skærme</button>
-        <button className="stop" onClick={stop}><Icon name="close" />Stop</button>
+        {!alone && <button onClick={swap} disabled={!view.connected}><Icon name="swap" />Byt skærme</button>}
+        <button className="stop" onClick={stop}><Icon name="close" />{view.rehearse ? 'Slut øvelsen' : 'Stop'}</button>
       </header>
-      {!view.connected && (
+      {!view.connected && !alone && (
         <p className="alert" role="alert">Den eksterne skærm er væk. Præsentationen fortsætter, når den er tilsluttet igen.</p>
       )}
       {error && <p className="alert" role="alert">{error}</p>}
       <section className="now">
         <div className="stage" ref={stage}>
           <div className="zoom" style={zoomStyle(view.zoom, stage.current && stage.current.getBoundingClientRect())}>
-            <SlideFrame key={slide.id} url={stepUrl(deck, slide)} title="Nuværende slide" sound="off" step={view.step} />
+            <SlideFrame key={slide.id} url={stepUrl(deck, slide)} title="Nuværende slide" sound={alone ? 'on' : 'off'} step={view.step} />
           </div>
           {!prototype && <Pointer laser={view.laser} zooming={zooming} zoom={view.zoom} />}
           {prototype && <Mirror status={prototype} prototype={prototypes[prototype.index]} />}

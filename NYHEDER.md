@@ -2,6 +2,14 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.14.0
+
+- **Øv dit oplæg.** Tryk på pilen ved Præsentér, og vælg **Øv dit oplæg**. Du ser noter, ur og næste slide på din egen skærm, og Offstage tager tid på hvert slide.
+- **Se, hvor tiden går hen.** Bagefter kan du se, om du holdt tiden, hvilke slides der tog længst, og hvad der har ændret sig siden sidst.
+- **Øv med den store skærm**, hvis du vil have det hele med.
+
+Øvelserne ligger kun på din computer. I Kollab skal alle have 1.14.
+
 ## 1.13.2
 
 - **Opdateringen går ikke længere i stå.** Åbnede du vinduet, mens den nye version blev hentet i baggrunden, så det ud, som om opdateringen var gået i gang, og så skete der ikke mere. Nu starter den først, når du trykker.

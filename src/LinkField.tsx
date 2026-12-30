@@ -14,7 +14,8 @@ export function toLink(text: string): string | null {
   } catch { return null }
 }
 
-const titleOf = (html: string) => (new DOMParser().parseFromString(html, 'text/html').querySelector('h1, h2, h3, p')?.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 36)
+/** Det første, der står på slidet. */
+export const titleOf = (html: string, most = 36) => (new DOMParser().parseFromString(html, 'text/html').querySelector('h1, h2, h3, p')?.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, most)
 
 /** Et link til en side på nettet eller et andet slide. */
 export function LinkField({ value, words, deck, slide, onChange }: { value: string; words: boolean; deck: Deck; slide: string; onChange: (to: string) => void }) {

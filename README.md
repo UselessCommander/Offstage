@@ -93,6 +93,15 @@ Offstage åbner på startsiden. Klik på logoet øverst til venstre for at komme
 | N | Noter til og fra på én skærm |
 | Esc | Stop |
 
+## Øv dit oplæg
+
+Tryk på pilen ved **Præsentér**, og vælg **Øv dit oplæg**. Så er din egen visning med noter og ur på skærmen, og skærmopsætningen bliver ikke rørt. **Øv med den store skærm** er som en rigtig præsentation, bare med tidtagning.
+
+- Hvert slide får sin egen tid. Går du tilbage til et slide, bliver tiden lagt til. **Pause** stopper begge ure, og **Begynd øvelsen forfra** nulstiller det hele.
+- Bagefter vises tiden pr. slide og forskellen fra den seneste øvelse, der blev gjort færdig. Find dem igen under **Se dine øvelser**.
+- De 60 seneste øvelser ligger på computeren og ikke i filen. Øvelser under 5 sekunder tæller ikke.
+- Prototyper og hjemmesider åbner kun, når den store skærm er med.
+
 ## Klik, overgange og tid
 
 - Vælg noget på slidet, og vælg under **Animation → Hvornår**, om det kommer med slidet eller ved et klik. Lister, tabeller og diagrammer kan vises ét punkt ad gangen. **Afspil** viser det, som publikum ser det.

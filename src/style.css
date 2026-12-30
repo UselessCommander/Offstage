@@ -545,6 +545,8 @@ dialog.history { width: min(980px, 94vw); }
 .timer[data-pace=over] { color: #ff8a75; }
 .minutes { display: flex; align-items: center; gap: 7px; margin-left: 10px; color: var(--muted); }
 .minutes input { width: 62px; min-height: 40px; color: var(--text); text-align: right; }
+.on-slide { padding: 0 10px; font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.on-slide strong { font-size: 20px; }
 .clock { font-size: 22px; margin-right: 10px; }
 .presenter .now { grid-column: 1; grid-row: 4; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .now .stage { aspect-ratio: 16 / 9; max-height: calc(100% - 100px); }
@@ -631,3 +633,28 @@ dialog.importer { width: min(1180px, 94vw); max-height: 94vh; }
 .toolset .segment { min-width: 0; }
 .toolset .segment .tool { flex: 0 1 auto; min-width: 0; }
 @media (max-width: 1260px) { .panel > .tabs { padding: 6px 4px 0; gap: 0; } .panel > .tabs button { padding: 0 2px; font-size: 12px; } .toolset .segment .tool { width: 29px; padding: 0; } }
+
+/* Øvelser */
+dialog.rehearsal { width: min(720px, 92vw); }
+.rehearsal-head { display: flex; align-items: center; gap: 22px; padding: 4px 0 14px; }
+.rehearsal-head > strong { font-size: 52px; line-height: 1; font-variant-numeric: tabular-nums; }
+.rehearsal-head > strong[data-over] { color: #c2412d; }
+.rehearsal-head .minutes { margin: 6px 0 0; }
+.rehearsal-head .minutes input { min-height: 30px; background: var(--field); }
+.rehearsal table { display: block; max-height: 42vh; overflow-y: auto; border-collapse: collapse; margin-bottom: 14px; font-variant-numeric: tabular-nums; }
+.rehearsal :is(thead, tbody) { display: block; }
+.rehearsal thead { position: sticky; top: 0; z-index: 1; background: var(--panel); }
+.rehearsal tr { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) 78px; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); }
+.rehearsal [data-compared] tr { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) 78px 78px; }
+.rehearsal :is(th, td) { padding: 0; text-align: left; }
+.rehearsal th { padding: 6px 0; font-weight: 400; color: var(--muted); }
+.rehearsal :is(th, td):nth-child(n + 3) { text-align: right; padding-right: 6px; }
+.rehearsal td button { display: block; width: 100%; min-height: 34px; padding: 0 6px 0 0; background: none; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.rehearsal td button:hover { color: var(--accent); background: none; text-decoration: underline; }
+.rehearsal td button span { display: inline-block; width: 28px; color: var(--muted); }
+.rehearsal td i { display: block; height: 12px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--accent); }
+.rehearsal [data-missed] { color: var(--muted); }
+.rehearsal [data-missed] i { visibility: hidden; }
+.rehearsal-runs { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.rehearsal-runs select { width: auto; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

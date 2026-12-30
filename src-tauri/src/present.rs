@@ -31,6 +31,11 @@ pub struct Session {
     connected: bool,
     elapsed: Duration,
     running_since: Option<Instant>,
+    /// En øvelse: tiden på hvert slide bliver vist bagefter.
+    rehearse: bool,
+    spent: Vec<Duration>,
+    /// Så meget af uret er lagt til et slide.
+    counted: Duration,
 }
 
 #[derive(Clone, Serialize)]
@@ -52,6 +57,16 @@ pub struct View {
     connected: bool,
     elapsed: u64,
     running: bool,
+    rehearse: bool,
+    /// Tiden på slidet indtil nu.
+    spent: u64,
+}
+
+#[derive(Clone, Serialize)]
+struct Rehearsed {
+    spent: Vec<u64>,
+    total: u64,
+    minutes: Option<u32>,
 }
 
 impl Session {
@@ -74,7 +89,15 @@ impl Session {
         }
     }
 
+    /// Lægger tiden siden sidst til det slide, der er fremme.
+    fn count_time(&mut self) {
+        let now = self.time();
+        self.spent[self.index] += now.saturating_sub(self.counted);
+        self.counted = now;
+    }
+
     fn act(&mut self, action: &str) {
+        self.count_time();
         let (name, value) = action.split_once(':').unwrap_or((action, ""));
         match name {
             "next" if self.black => self.black = false,
@@ -123,6 +146,8 @@ impl Session {
             },
             "reset" => {
                 self.elapsed = Duration::ZERO;
+                self.counted = Duration::ZERO;
+                self.spent.fill(Duration::ZERO);
                 self.running_since = self.running_since.map(|_| Instant::now());
             }
             _ => {}
@@ -151,6 +176,8 @@ impl Session {
             connected: self.connected,
             elapsed: self.time().as_millis() as u64,
             running: self.running_since.is_some(),
+            rehearse: self.rehearse,
+            spent: (self.spent[self.index] + self.time().saturating_sub(self.counted)).as_millis() as u64,
         }
     }
 }
@@ -288,9 +315,18 @@ pub fn audience_display(app: &AppHandle) -> Option<Display> {
     if dual { display::choose(&displays, swapped).map(|(_, audience)| audience) } else { displays.into_iter().next() }
 }
 
-fn open_windows(app: &AppHandle, displays: &Option<Vec<Display>>) -> Result<(), String> {
+fn open_windows(app: &AppHandle, displays: &Option<Vec<Display>>, rehearse: bool) -> Result<(), String> {
     match displays {
         Some(displays) => place(app, displays, false),
+        // En øvelse på én skærm er din egen visning med noter og ur. Der er intet publikum.
+        None if rehearse => {
+            let found = app.state::<AppState>().displays.displays()?;
+            let own = display::choose(&found, false).map(|(own, _)| own).or_else(|| found.into_iter().next()).ok_or("Fandt ingen skærm.")?;
+            let presenter = window(app, "presenter", "Offstage – øvelse")?;
+            cover(&presenter, &own)?;
+            focus(&presenter);
+            Ok(())
+        }
         None => {
             let audience = window(app, "audience", "Offstage – præsentation")?;
             let only = app.state::<AppState>().displays.displays()?.into_iter().next().ok_or("Fandt ingen skærm.")?;
@@ -302,7 +338,7 @@ fn open_windows(app: &AppHandle, displays: &Option<Vec<Display>>) -> Result<(), 
 }
 
 #[tauri::command(async)]
-pub fn present_start(app: AppHandle, state: State<AppState>, index: usize, single: bool, steps: Vec<usize>) -> Result<(), String> {
+pub fn present_start(app: AppHandle, state: State<AppState>, index: usize, single: bool, rehearse: bool, steps: Vec<usize>) -> Result<(), String> {
     let _busy = state.switching.lock().unwrap();
     if state.session.lock().unwrap().is_some() {
         return Ok(());
@@ -340,8 +376,11 @@ pub fn present_start(app: AppHandle, state: State<AppState>, index: usize, singl
         connected: displays.is_some(),
         elapsed: Duration::ZERO,
         running_since: Some(Instant::now()),
+        rehearse,
+        spent: vec![Duration::ZERO; count],
+        counted: Duration::ZERO,
     });
-    if let Err(error) = open_windows(&app, &displays) {
+    if let Err(error) = open_windows(&app, &displays, rehearse) {
         finish(&app);
         return Err(error);
     }
@@ -413,9 +452,15 @@ fn set_connected(app: &AppHandle, connected: bool) {
 /// Lukker vinduerne først og lægger så skærmopsætningen tilbage. Må gerne kaldes flere gange.
 fn finish(app: &AppHandle) {
     let state = app.state::<AppState>();
-    let session = state.session.lock().unwrap().take();
-    if session.is_none() {
-        return;
+    let mut session = state.session.lock().unwrap().take();
+    match session.as_mut() {
+        // Uret standser her, og ikke når vinduerne er lukket.
+        Some(s) => {
+            s.count_time();
+            s.elapsed = s.time();
+            s.running_since = None;
+        }
+        None => return,
     }
     prototype::end(app);
     for label in ["audience", "presenter"] {
@@ -436,6 +481,10 @@ fn finish(app: &AppHandle) {
     let _ = app.emit("present", None::<View>);
     if let Some(session) = session {
         let _ = app.emit("present-ended", session.index);
+        if session.rehearse {
+            let spent = session.spent.iter().map(|t| t.as_millis() as u64).collect();
+            let _ = app.emit_to("main", "rehearsed", Rehearsed { spent, total: session.time().as_millis() as u64, minutes: session.minutes });
+        }
     }
 }
 
@@ -559,7 +608,29 @@ mod tests {
             connected: true,
             elapsed: Duration::ZERO,
             running_since: None,
+            rehearse: true,
+            spent: vec![Duration::ZERO; steps.len()],
+            counted: Duration::ZERO,
         }
+    }
+
+    #[test]
+    fn time_is_counted_on_the_slide_that_is_shown() {
+        let mut s = session(&[1, 0, 0], &[]);
+        let seconds = |s: &Session| s.spent.iter().map(|t| t.as_secs()).collect::<Vec<_>>();
+        for (time, action) in [(10, "next"), (15, "next"), (40, "next"), (45, "previous"), (50, "black")] {
+            s.elapsed = Duration::from_secs(time);
+            s.act(action);
+        }
+        // To besøg på slide 2 bliver lagt sammen.
+        assert_eq!(seconds(&s), [15, 30, 5]);
+        s.elapsed = Duration::from_secs(52);
+        assert_eq!(s.view().spent, 32_000);
+        s.act("reset");
+        assert_eq!((seconds(&s), s.view().spent), (vec![0, 0, 0], 0));
+        s.elapsed = Duration::from_secs(3);
+        s.act("next");
+        assert_eq!(seconds(&s), [0, 3, 0]);
     }
 
     #[test]

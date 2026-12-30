@@ -23,6 +23,10 @@ export type PresentView = {
   connected: boolean
   elapsed: number
   running: boolean
+  /** En øvelse. Uden dual er der kun din egen skærm og intet publikumsvindue. */
+  rehearse: boolean
+  /** Tiden på det her slide indtil nu, også fra tidligere besøg. */
+  spent: number
 }
 
 const actions: Record<string, string> = {
@@ -106,12 +110,15 @@ export function usePresentation() {
   const [prototype, setPrototype] = useState<PrototypeStatus | null>(null)
   const isOpen = useRef(false)
   isOpen.current = !!prototype
+  /** Prototyper og hjemmesider vises på publikums skærm, og den er der ikke altid i en øvelse. */
+  const alone = useRef(false)
+  alone.current = !!view?.rehearse && !view.dual
   const shown = useRef(current)
   shown.current = current
   const openPrototype = useCallback((index = 0) => {
     const slide = shown.current
     const found = prototypesOf(slide || undefined)[index]
-    if (!slide || !found || isOpen.current) return
+    if (!slide || !found || isOpen.current || alone.current) return
     // Ellers bliver tasterne hængende i slidet.
     ;(document.activeElement as HTMLElement | null)?.blur()
     void invoke('prototype_open', { page: pageOf(found), slide: slide.id, index }).catch((e) => {
@@ -121,7 +128,7 @@ export function usePresentation() {
   }, [])
   /** Et link viser siden for publikum på samme måde som en prototype. Esc går tilbage til slidet. */
   const openPage = useCallback((url: string) => {
-    if (!shown.current || isOpen.current) return
+    if (!shown.current || isOpen.current || alone.current) return
     ;(document.activeElement as HTMLElement | null)?.blur()
     // Pladsen findes ikke på slidet, så vinduet kommer bare frem uden at vokse fra et billede.
     void invoke('prototype_open', { page: { url, width: 1440, height: 810 }, slide: shown.current.id, index: 9999 }).catch((e) => {
