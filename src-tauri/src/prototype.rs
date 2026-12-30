@@ -249,10 +249,7 @@ pub fn prototype_open(app: AppHandle, state: State<AppState>, page: Page, slide:
         return Ok(());
     }
     // Med to skærme bliver tastaturet på din egen.
-    let _ = match app.get_webview_window("presenter") {
-        Some(presenter) => presenter.set_focus(),
-        None => window.set_focus(),
-    };
+    crate::present::focus(&app.get_webview_window("presenter").unwrap_or(window));
     publish(&app, "live", index, Some(share));
     Ok(())
 }
@@ -270,7 +267,7 @@ pub fn close(app: &AppHandle) {
     }
     publish(app, "closed", 0, None);
     if let Some(window) = app.get_webview_window("presenter").or_else(|| app.get_webview_window("audience")) {
-        let _ = window.set_focus();
+        crate::present::focus(&window);
     }
 }
 

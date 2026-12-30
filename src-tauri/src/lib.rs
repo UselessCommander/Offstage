@@ -398,6 +398,11 @@ pub fn run() {
         .expect("Offstage kunne ikke starte");
 
     app.run(|app, event| {
+        #[cfg(all(debug_assertions, target_os = "macos"))]
+        if matches!(event, RunEvent::Ready) && std::env::var_os("OFFSTAGE_TASTATUR").is_some() {
+            let app = app.clone();
+            std::thread::spawn(move || present::try_keyboard(app));
+        }
         #[cfg(target_os = "macos")]
         if let RunEvent::Opened { urls } = &event {
             open_later(app, urls.iter().find_map(|u| u.to_file_path().ok()));

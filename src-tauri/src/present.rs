@@ -230,12 +230,53 @@ fn cover(window: &WebviewWindow, display: &Display) -> Result<(), String> {
     work().map_err(|e| format!("Kunne ikke placere vinduet: {e}"))
 }
 
+/// Lægger vinduet forrest og giver siden i det tastaturet.
+/// På Mac flytter fuld skærm tastaturet til en tom flade bag siden, så vinduets eget fokus er ikke nok.
+pub fn focus(window: &WebviewWindow) {
+    let _ = window.set_focus();
+    let page: &tauri::Webview = window.as_ref();
+    let _ = page.set_focus();
+}
+
+/// OFFSTAGE_TASTATUR=1 cargo run: prøver på en rigtig Mac, at tastaturet ender i siden og ikke bag den.
+#[cfg(all(debug_assertions, target_os = "macos"))]
+pub fn try_keyboard(app: AppHandle) {
+    use objc2_app_kit::NSWindow;
+    let holder = |window: &WebviewWindow| {
+        let (send, receive) = std::sync::mpsc::channel();
+        let _ = window.with_webview(move |page| {
+            // Kører på hovedtråden, mens vinduet findes.
+            let window = unsafe { &*page.ns_window().cast::<NSWindow>() };
+            let name = window.firstResponder().map(|r| r.class().name().to_string_lossy().into_owned());
+            let _ = send.send(name.unwrap_or_default());
+        });
+        receive.recv_timeout(Duration::from_secs(5)).unwrap_or_default()
+    };
+    let mut good = true;
+    for label in ["audience", "presenter"] {
+        let screen = app.state::<AppState>().displays.displays().unwrap().remove(0);
+        let window = window(&app, label, "Offstage").unwrap();
+        std::thread::sleep(Duration::from_secs(2));
+        // Anden gang svarer til at bytte skærme eller sætte kablet i igen.
+        for _ in 0..2 {
+            cover(&window, &screen).unwrap();
+            let _ = window.set_focus();
+            let before = holder(&window);
+            focus(&window);
+            let after = holder(&window);
+            println!("{label}: tastaturet var hos {before} og er nu hos {after}");
+            good &= after.contains("WebView");
+        }
+    }
+    std::process::exit(if good { 0 } else { 1 });
+}
+
 fn place(app: &AppHandle, displays: &[Display], swapped: bool) -> Result<(), String> {
     let (own, audience) = display::choose(displays, swapped).ok_or("Den eksterne skærm forsvandt.")?;
     cover(&window(app, "audience", "Offstage – præsentation")?, &audience)?;
     let presenter = window(app, "presenter", "Offstage – noter")?;
     cover(&presenter, &own)?;
-    let _ = presenter.set_focus();
+    focus(&presenter);
     Ok(())
 }
 
@@ -254,7 +295,7 @@ fn open_windows(app: &AppHandle, displays: &Option<Vec<Display>>) -> Result<(), 
             let audience = window(app, "audience", "Offstage – præsentation")?;
             let only = app.state::<AppState>().displays.displays()?.into_iter().next().ok_or("Fandt ingen skærm.")?;
             cover(&audience, &only)?;
-            let _ = audience.set_focus();
+            focus(&audience);
             Ok(())
         }
     }
@@ -341,7 +382,7 @@ fn watch(app: AppHandle, number: u64) {
                 let only = state.displays.displays().unwrap_or_default();
                 if let (Some(presenter), Some(display)) = (app.get_webview_window("presenter"), only.first()) {
                     let _ = cover(&presenter, display);
-                    let _ = presenter.set_focus();
+                    focus(&presenter);
                 }
                 set_connected(&app, false);
                 placed = only;
@@ -390,7 +431,7 @@ fn finish(app: &AppHandle) {
         clear_marker(app);
     }
     if let Some(main) = app.get_webview_window("main") {
-        let _ = main.set_focus();
+        focus(&main);
     }
     let _ = app.emit("present", None::<View>);
     if let Some(session) = session {

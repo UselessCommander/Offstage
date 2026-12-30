@@ -26,6 +26,9 @@ jobs:
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: npm run installer
+      - name: Prøv tastaturet i fuld skærm på Mac
+        if: runner.os == 'macOS'
+        run: OFFSTAGE_TASTATUR=1 cargo run --manifest-path src-tauri/Cargo.toml
       - name: Prøv installation og opdatering på Mac
         if: runner.os == 'macOS'
         run: |

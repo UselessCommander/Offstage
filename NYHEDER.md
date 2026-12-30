@@ -2,6 +2,10 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.5.1
+
+- **Tastaturet virker med det samme.** Når du trykker Præsentér på Mac, kan du bruge piletaster, mellemrum og Esc uden at klikke på præsentationen først. Det gælder både på én skærm og med ekstern skærm.
+
 ## 1.5.0
 
 - **Opdatering uden installationsguide.** Fra nu af henter Offstage nye versioner i baggrunden. Tryk Opdatér og genstart, så skifter appen sig selv ud og åbner igen på samme præsentation og samme slide.
