@@ -13,7 +13,16 @@ const WATCH_INTERVAL: Duration = Duration::from_millis(400);
 pub struct Session {
     number: u64,
     index: usize,
-    count: usize,
+    /// Hvor mange klik der er vist på slidet, og hvor mange hvert slide har.
+    step: usize,
+    steps: Vec<usize>,
+    hidden: Vec<bool>,
+    minutes: Option<u32>,
+    laser: bool,
+    /// Punktet (0-1) der er zoomet ind på, og hvor meget.
+    zoom: Option<[f64; 3]>,
+    /// Sidste skift gik fremad, så slidets overgang skal vises.
+    forward: bool,
     black: bool,
     /// Noter på den eneste skærm. Skjult fra start.
     notes: bool,
@@ -28,6 +37,15 @@ pub struct Session {
 pub struct View {
     index: usize,
     count: usize,
+    step: usize,
+    steps: usize,
+    /// Det slide, næste klik fører til, når alt er vist på det her.
+    next: Option<usize>,
+    previous: Option<usize>,
+    minutes: Option<u32>,
+    laser: bool,
+    zoom: Option<[f64; 3]>,
+    forward: bool,
     black: bool,
     notes: bool,
     dual: bool,
@@ -37,6 +55,74 @@ pub struct View {
 }
 
 impl Session {
+    fn count(&self) -> usize {
+        self.steps.len()
+    }
+    /// Skjulte slides springes over, men kan stadig vælges i oversigten.
+    fn after(&self) -> Option<usize> {
+        (self.index + 1..self.count()).find(|i| !self.hidden[*i])
+    }
+    fn before(&self) -> Option<usize> {
+        (0..self.index).rev().find(|i| !self.hidden[*i])
+    }
+    fn go(&mut self, index: usize, forward: bool) {
+        if index != self.index && index < self.count() {
+            self.index = index;
+            self.step = 0;
+            self.zoom = None;
+            self.forward = forward;
+        }
+    }
+
+    fn act(&mut self, action: &str) {
+        let (name, value) = action.split_once(':').unwrap_or((action, ""));
+        match name {
+            "next" if self.black => self.black = false,
+            "next" if self.step < self.steps[self.index] => self.step += 1,
+            "next" => {
+                if let Some(next) = self.after() {
+                    self.go(next, true);
+                }
+            }
+            "previous" if self.step > 0 => self.step -= 1,
+            "previous" => {
+                if let Some(before) = self.before() {
+                    self.go(before, false);
+                    // Tilbage til slidet, som det så ud, da det blev forladt.
+                    self.step = self.steps[before];
+                }
+            }
+            "first" => self.go(self.hidden.iter().position(|h| !h).unwrap_or(0), false),
+            "last" => self.go(self.hidden.iter().rposition(|h| !h).unwrap_or(0), false),
+            "goto" => {
+                if let Ok(index) = value.parse() {
+                    self.go(index, false);
+                    self.black = false;
+                }
+            }
+            "black" => self.black = !self.black,
+            "notes" => self.notes = !self.notes && !self.dual,
+            "laser" => self.laser = !self.laser,
+            "zoom" => {
+                let numbers: Vec<f64> = value.split(',').filter_map(|n| n.parse().ok()).collect();
+                self.zoom = match numbers[..] {
+                    [x, y, scale] if scale > 1.01 => Some([x.clamp(0.0, 1.0), y.clamp(0.0, 1.0), scale.min(6.0)]),
+                    _ => None,
+                };
+            }
+            "minutes" => self.minutes = value.parse().ok().filter(|m| (1..=600).contains(m)),
+            "pause" => match self.running_since.take() {
+                Some(since) => self.elapsed += since.elapsed(),
+                None => self.running_since = Some(Instant::now()),
+            },
+            "reset" => {
+                self.elapsed = Duration::ZERO;
+                self.running_since = self.running_since.map(|_| Instant::now());
+            }
+            _ => {}
+        }
+    }
+
     fn time(&self) -> Duration {
         self.elapsed + self.running_since.map(|s| s.elapsed()).unwrap_or_default()
     }
@@ -44,7 +130,15 @@ impl Session {
     fn view(&self) -> View {
         View {
             index: self.index,
-            count: self.count,
+            count: self.count(),
+            step: self.step,
+            steps: self.steps[self.index],
+            next: self.after(),
+            previous: self.before(),
+            minutes: self.minutes,
+            laser: self.laser,
+            zoom: self.zoom,
+            forward: self.forward,
             black: self.black,
             notes: self.notes,
             dual: self.dual,
@@ -161,7 +255,7 @@ fn open_windows(app: &AppHandle, displays: &Option<Vec<Display>>) -> Result<(), 
 }
 
 #[tauri::command(async)]
-pub fn present_start(app: AppHandle, state: State<AppState>, index: usize, single: bool) -> Result<(), String> {
+pub fn present_start(app: AppHandle, state: State<AppState>, index: usize, single: bool, steps: Vec<usize>) -> Result<(), String> {
     let _busy = state.switching.lock().unwrap();
     if state.session.lock().unwrap().is_some() {
         return Ok(());
@@ -171,6 +265,10 @@ pub fn present_start(app: AppHandle, state: State<AppState>, index: usize, singl
     if count == 0 {
         return Err("Der er ingen slides at vise.".into());
     }
+    let mut steps = steps;
+    steps.resize(count, 0);
+    let hidden = shown.slides.iter().map(|s| s.hidden).collect();
+    let minutes = shown.minutes;
     let displays = if single { None } else { prepare(&app)? };
     state.open.lock().unwrap().showing = Some(shown);
     let number = {
@@ -181,7 +279,13 @@ pub fn present_start(app: AppHandle, state: State<AppState>, index: usize, singl
     *state.session.lock().unwrap() = Some(Session {
         number,
         index: index.min(count - 1),
-        count,
+        step: 0,
+        steps,
+        hidden,
+        minutes,
+        laser: false,
+        zoom: None,
+        forward: false,
         black: false,
         notes: false,
         dual: displays.is_some(),
@@ -322,25 +426,7 @@ pub fn act(app: &AppHandle, action: &str) {
     let index = || state.session.lock().unwrap().as_ref().map(|s| s.index);
     let before = index();
     if let Some(s) = state.session.lock().unwrap().as_mut() {
-        let last = s.count - 1;
-        match action {
-            "next" if s.black => s.black = false,
-            "next" => s.index = (s.index + 1).min(last),
-            "previous" => s.index = s.index.saturating_sub(1),
-            "first" => s.index = 0,
-            "last" => s.index = last,
-            "black" => s.black = !s.black,
-            "notes" => s.notes = !s.notes && !s.dual,
-            "pause" => match s.running_since.take() {
-                Some(since) => s.elapsed += since.elapsed(),
-                None => s.running_since = Some(Instant::now()),
-            },
-            "reset" => {
-                s.elapsed = Duration::ZERO;
-                s.running_since = s.running_since.map(|_| Instant::now());
-            }
-            _ => {}
-        }
+        s.act(action);
     }
     if index() != before {
         prototype::end(app);
@@ -401,5 +487,74 @@ pub fn display_action(app: AppHandle, state: State<AppState>, action: String) ->
             Ok(())
         }
         _ => Err("Ukendt handling.".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn session(steps: &[usize], hidden: &[usize]) -> Session {
+        Session {
+            number: 1,
+            index: 0,
+            step: 0,
+            steps: steps.to_vec(),
+            hidden: (0..steps.len()).map(|i| hidden.contains(&i)).collect(),
+            minutes: None,
+            laser: false,
+            zoom: None,
+            forward: false,
+            black: false,
+            notes: false,
+            dual: true,
+            swapped: false,
+            connected: true,
+            elapsed: Duration::ZERO,
+            running_since: None,
+        }
+    }
+
+    #[test]
+    fn clicks_come_before_the_next_slide_and_hidden_slides_are_skipped() {
+        let mut s = session(&[2, 0, 1], &[1]);
+        let mut seen = vec![];
+        for _ in 0..5 {
+            s.act("next");
+            seen.push((s.index, s.step));
+        }
+        assert_eq!(seen, [(0, 1), (0, 2), (2, 0), (2, 1), (2, 1)]);
+        s.act("previous");
+        s.act("previous");
+        assert_eq!((s.index, s.step), (0, 2));
+        s.act("goto:1");
+        assert_eq!((s.index, s.after(), s.before()), (1, Some(2), Some(0)));
+        s.act("goto:99");
+        assert_eq!(s.index, 1);
+    }
+
+    #[test]
+    fn first_and_last_are_visible_slides() {
+        let mut s = session(&[0, 0, 0, 0], &[0, 3]);
+        s.act("last");
+        assert_eq!(s.index, 2);
+        s.act("next");
+        assert_eq!(s.index, 2);
+        s.act("first");
+        assert_eq!(s.index, 1);
+    }
+
+    #[test]
+    fn zoom_ends_with_the_slide_and_bad_values_are_ignored() {
+        let mut s = session(&[0, 0], &[]);
+        s.act("zoom:0.2,3,2");
+        assert_eq!(s.zoom, Some([0.2, 1.0, 2.0]));
+        s.act("next");
+        assert_eq!(s.zoom, None);
+        s.act("zoom:x");
+        s.act("minutes:0");
+        assert_eq!((s.zoom, s.minutes), (None, None));
+        s.act("minutes:10");
+        assert_eq!(s.minutes, Some(10));
     }
 }

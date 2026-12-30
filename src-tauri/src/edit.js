@@ -289,6 +289,7 @@
     .rotate{border-radius:50%;cursor:grab}
     .peer{border:calc(2px/var(--s)) solid var(--c)}
     .name{left:calc(-2px/var(--s));bottom:100%;padding:0 calc(5px/var(--s));background:var(--c);color:#fff;font:600 calc(11px/var(--s))/1.5 system-ui,sans-serif;white-space:nowrap}
+    .step{left:calc(-2px/var(--s));top:calc(-2px/var(--s));min-width:calc(20px/var(--s));height:calc(20px/var(--s));padding:0 calc(5px/var(--s));display:grid;place-items:center;background:#1a8f6d;color:#fff;font:700 calc(12px/var(--s))/1 system-ui,sans-serif}
     .cursor{width:0;height:0;transition:left .09s linear,top .09s linear}
     .cursor svg{position:absolute;width:calc(18px/var(--s));height:calc(18px/var(--s));overflow:visible}
     .cursor .name{left:calc(13px/var(--s));top:calc(15px/var(--s));bottom:auto}
@@ -313,6 +314,7 @@
     host.style.setProperty('--s', String(scale))
     layer.textContent = ''
     drawPeers()
+    drawSteps()
     if (hover?.isConnected && !selected.includes(hover) && !gesture) {
       const b = box(hover)
       shape('hover', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle)
@@ -355,6 +357,41 @@
     // Lægges under elementet, når der ikke er plads over det.
     if (b.cy - b.h / 2 < 40 / scale) knob.style.top = `calc(100% + ${24 / scale}px)`
     else knob.style.top = `${-24 / scale}px`
+  }
+
+  // ---------- Vis ved klik ----------
+
+  /** Klikkets nummer på hvert element, så rækkefølgen kan ses, mens du redigerer. */
+  function drawSteps() {
+    const steps = sfSteps(document.body)
+    for (const el of document.querySelectorAll('[data-step]')) {
+      if (!inside(el)) continue
+      const own = steps.flatMap((step, i) => (step.some((s) => s.el === el || (el.hasAttribute('data-parts') && el.contains(s.el))) ? [i + 1] : []))
+      if (!own.length) continue
+      const b = box(el)
+      const tag = document.createElement('div')
+      tag.className = 'step'
+      tag.textContent = own.length > 1 ? `${own[0]}–${own.at(-1)}` : own[0]
+      shape('', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle).append(tag)
+    }
+  }
+  const stepOf = (el) => Number(el.getAttribute('data-step')) || 0
+  const allStepped = () => [...document.querySelectorAll('[data-step]')].filter(inside)
+  const usedSteps = () => [...new Set(allStepped().map(stepOf))].sort((a, b) => a - b)
+  function setStep(m) {
+    const list = topmost(selected).filter((el) => !isLocked(el))
+    if (!list.length) return
+    if (m.step === null) for (const el of list) for (const a of ['data-step', 'data-enter', 'data-parts']) el.removeAttribute(a)
+    if (m.step === 'new') list.forEach((el) => el.setAttribute('data-step', '9999'))
+    if (m.step === 'each') list.forEach((el, i) => el.setAttribute('data-step', String(9000 + i)))
+    if (typeof m.step === 'number') list.forEach((el) => el.setAttribute('data-step', String(m.step)))
+    // Et halvt nummer lægger sig mellem to andre og bliver til et helt nedenfor.
+    if (m.move) list.forEach((el) => el.setAttribute('data-step', String(stepOf(el) + 1.5 * m.move)))
+    if (m.effect) list.forEach((el) => (m.effect === 'fade' ? el.removeAttribute('data-enter') : el.setAttribute('data-enter', m.effect)))
+    if (m.parts !== undefined) list.forEach((el) => el.toggleAttribute('data-parts', m.parts))
+    const order = usedSteps()
+    for (const el of allStepped()) el.setAttribute('data-step', String(order.indexOf(stepOf(el)) + 1))
+    changed()
   }
 
   // ---------- De andre ----------
@@ -1084,6 +1121,10 @@
       borderColor: hex(own.borderTopColor),
       shadow: own.boxShadow !== 'none',
       fit: own.objectFit,
+      step: selected.every((e) => stepOf(e) === stepOf(el)) ? stepOf(el) : -1,
+      steps: usedSteps().length,
+      effect: el.getAttribute('data-enter') || 'fade',
+      parts: selected.length === 1 && sfParts(el).length > 1 ? (el.hasAttribute('data-parts') ? 'on' : 'off') : '',
       chart: isChart(el) ? el.getAttribute('data-chart') : null,
       prototype: isPrototype(el) ? { url: el.dataset.prototype, size: el.dataset.size ?? '1440x900' } : null,
     }
@@ -1211,6 +1252,7 @@
     } else if (m.type === 'command') commands[m.name]?.()
     else if (m.type === 'style') applyStyles(m.styles, m.key)
     else if (m.type === 'insert') insert(m.html, m.edit)
+    else if (m.type === 'step') setStep(m)
     else if (m.type === 'insertClip') pasteClip(m.html)
     else if (m.type === 'replaceImage' && selected[0]) {
       selected[0].removeAttribute('srcset')

@@ -7,10 +7,13 @@ type Props = {
   /** Statisk miniature: ingen scripts og ingen klik. */
   still?: boolean
   hidden?: boolean
+  /** Hvor mange klik der er vist. Kun med en adresse fra stepUrl. */
+  step?: number
+  onReady?: () => void
 }
 
 /** Viser et slide i 16:9, skaleret til den plads, der er. */
-export function SlideFrame({ url, title, still, hidden }: Props) {
+export function SlideFrame({ url, title, still, hidden, step, onReady }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const [space, setSpace] = useState(0)
@@ -25,6 +28,16 @@ export function SlideFrame({ url, title, still, hidden }: Props) {
     return () => observer.disconnect()
   }, [])
 
+  const [ready, setReady] = useState(false)
+  const shown = useRef(step)
+  useEffect(() => {
+    if (step === undefined || !ready) return
+    // Kun det, der lige er klikket frem, bevæger sig.
+    const animate = !hidden && shown.current !== undefined && step === shown.current + 1
+    shown.current = step
+    frame.current?.contentWindow?.postMessage({ offstage: 'step', step, animate }, '*')
+  }, [step, ready, hidden])
+
   const wasHidden = useRef(hidden)
   useEffect(() => {
     if (wasHidden.current && !hidden) frame.current?.contentWindow?.postMessage({ offstage: 'show' }, '*')
@@ -37,6 +50,8 @@ export function SlideFrame({ url, title, still, hidden }: Props) {
         ref={frame}
         src={url}
         title={title}
+        data-ready={ready}
+        onLoad={() => { setReady(true); onReady?.() }}
         // Aldrig allow-same-origin: så kunne et slide nå appen.
         // I miniaturer kører kun appens eget lille script, styret af en CSP.
         sandbox="allow-scripts"

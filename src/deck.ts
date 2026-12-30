@@ -1,8 +1,11 @@
 import { convertFileSrc } from '@tauri-apps/api/core'
+import { sfSteps } from '../src-tauri/src/steps.js'
 
 export type Source = { htmlAttrs: string; bodyAttrs: string; head: string; scripts: string }
-export type Slide = { id: string; source: string; notes: string; before: string; after: string; html: string; width?: number; scroll?: boolean }
-export type Deck = { version: number; title: string; sources: Record<string, Source>; slides: Slide[] }
+export type Comment = { id: string; to?: string; author: string; text: string; at: number; done?: boolean }
+export type Transition = 'fade' | 'push' | 'morph'
+export type Slide = { id: string; source: string; notes: string; before: string; after: string; html: string; width?: number; scroll?: boolean; hidden?: boolean; transition?: string; comments?: Comment[] }
+export type Deck = { version: number; title: string; sources: Record<string, Source>; slides: Slide[]; minutes?: number }
 
 const origin = convertFileSrc('', 'slide')
 
@@ -23,6 +26,9 @@ export function slideUrl(deck: Deck, slide: Slide, still = false) {
   const version = hash(slide.html + slide.before + source.head + source.scripts)
   return `${origin}s/${slide.source}/r/r/r/r/__slide-${slide.id}.html?v=${version}${shape(slide)}${still ? '&still' : ''}`
 }
+/** Som publikum ser det: det, der venter på et klik, er skjult, til slidet får besked. */
+export const stepUrl = (deck: Deck, slide: Slide) => `${slideUrl(deck, slide)}&steps`
+export const countSteps = (slide: Slide) => (slide.html.includes('data-step') ? sfSteps(new DOMParser().parseFromString(slide.html, 'text/html').body).length : 0)
 
 /** Første slide fra en fil eller skabelon, der ikke er åben. */
 export const previewUrl = (kind: string, id: string, [source, slide, width]: [string, string, number | null], version: number) =>
@@ -39,7 +45,7 @@ export const tellSlide = (id: string, message: Record<string, unknown>) =>
   document.querySelectorAll<HTMLIFrameElement>(`iframe[src*="__slide-${id}.html"]`).forEach((f) => f.contentWindow?.postMessage(message, '*'))
 
 export const formatTime = (ms: number) => {
-  const total = Math.floor(ms / 1000)
+  const total = Math.floor(Math.abs(ms) / 1000)
   const two = (n: number) => String(n).padStart(2, '0')
   const hours = Math.floor(total / 3600)
   const rest = `${two(Math.floor(total / 60) % 60)}:${two(total % 60)}`

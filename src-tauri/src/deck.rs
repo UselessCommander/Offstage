@@ -25,6 +25,19 @@ pub struct Source {
     pub scripts: String,
 }
 
+/// En kommentar på et slide. Et svar peger på den første i tråden.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Comment {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    pub author: String,
+    pub text: String,
+    pub at: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub done: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Slide {
     pub id: String,
@@ -42,6 +55,14 @@ pub struct Slide {
     /// En hel side, der kan scrolles under præsentationen.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub scroll: bool,
+    /// Springes over under præsentationen.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+    /// Hvordan slidet kommer frem: "fade", "push" eller "morph".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<Comment>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -50,11 +71,14 @@ pub struct Deck {
     pub title: String,
     pub sources: BTreeMap<String, Source>,
     pub slides: Vec<Slide>,
+    /// Hvor lang tid der er til oplægget.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<u32>,
 }
 
 impl Default for Deck {
     fn default() -> Self {
-        Self { version: VERSION, title: "Uden titel".into(), sources: BTreeMap::new(), slides: Vec::new() }
+        Self { version: VERSION, title: "Uden titel".into(), sources: BTreeMap::new(), slides: Vec::new(), minutes: None }
     }
 }
 
@@ -223,6 +247,9 @@ mod tests {
             html: "<section>Hej</section>".into(),
             width: Some(1280),
             scroll: true,
+            hidden: true,
+            transition: Some("morph".into()),
+            comments: vec![Comment { id: "c1".into(), author: "Åse".into(), text: "Hej".into(), at: 5, ..Comment::default() }],
         });
         let assets = Assets::from([("a1/r/billede.png".into(), Arc::new(vec![1, 2, 3]))]);
         (deck, assets)

@@ -1,0 +1,39 @@
+import { useEffect, useState } from 'react'
+import { countSteps, type Deck, type Slide, stepUrl } from './deck'
+import { SlideFrame } from './SlideFrame'
+
+/** Afspil i editoren: som publikum ser det, også det, der først kommer frem ved et klik. */
+export function PlayFrame({ deck, slide }: { deck: Deck; slide: Slide }) {
+  const steps = countSteps(slide)
+  const [step, setStep] = useState(0)
+  useEffect(() => {
+    if (!steps) return
+    const move = (key: string) => {
+      const by = /^(ArrowRight|PageDown| )$/.test(key) ? 1 : /^(ArrowLeft|PageUp)$/.test(key) ? -1 : 0
+      if (by) setStep((s) => Math.max(0, Math.min(steps, s + by)))
+      return !!by
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.target as HTMLElement).closest?.('input, textarea, select, button') && move(e.key)) e.preventDefault()
+    }
+    const onMessage = (e: MessageEvent) => { if (e.data?.offstage === 'key') move(String(e.data.key)) }
+    addEventListener('keydown', onKey)
+    addEventListener('message', onMessage)
+    return () => {
+      removeEventListener('keydown', onKey)
+      removeEventListener('message', onMessage)
+    }
+  }, [steps])
+  return (
+    <>
+      <SlideFrame url={stepUrl(deck, slide)} title="Valgt slide" step={step} />
+      {steps > 0 && (
+        <div className="play">
+          <button disabled={!step} onClick={() => setStep(step - 1)}>Tilbage</button>
+          <span>Klik {step} af {steps}</span>
+          <button disabled={step === steps} onClick={() => setStep(step + 1)}>Næste klik</button>
+        </div>
+      )}
+    </>
+  )
+}

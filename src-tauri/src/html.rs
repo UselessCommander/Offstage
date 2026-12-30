@@ -178,6 +178,9 @@ pub fn import(html: &str, title: &str, split: Split, mut new_id: impl FnMut() ->
             html: html.trim().to_string(),
             width: None,
             scroll: false,
+            hidden: false,
+            transition: None,
+            comments: Vec::new(),
         })
     };
 
@@ -379,6 +382,10 @@ const EDIT: &str = include_str!("edit.js");
 /// Skrevet som modul, fordi frontend også bruger den.
 static ALIGN: LazyLock<String> = LazyLock::new(|| include_str!("align.js").replace("export function", "function"));
 
+static STEP: LazyLock<String> = LazyLock::new(|| include_str!("steps.js").replace("export function", "function"));
+/// Skjuler det, der venter på et klik, også før scriptet er klar.
+const WAITING: &str = "<style>html:not([data-sf-ready]) [data-step],[data-sf-off]{opacity:0!important;pointer-events:none!important}</style>";
+
 /// Midlertidige markeringer fra reveal.js. De gemmes aldrig.
 const REVEALED: &str = "<style>[data-sf-show]{opacity:1!important;visibility:visible!important}\
 [data-sf-block]{display:block!important}[contenteditable]{outline:none!important;cursor:text}</style>";
@@ -387,6 +394,8 @@ const REVEALED: &str = "<style>[data-sf-show]{opacity:1!important;visibility:vis
 pub enum Mode {
     /// Som publikum ser det.
     Live,
+    /// Som Live, men det, der først skal frem ved et klik, er skjult, til appen siger til.
+    Steps,
     /// Miniature.
     Still,
     /// Lærredet i editoren.
@@ -406,14 +415,16 @@ pub fn document(source: &Source, slide: &Slide, mode: Mode, nonce: &str) -> Stri
     };
     let (first, last, scripts) = if mode == Mode::Capture {
         (format!("<script data-sf-own>{CAPTURE}</script>"), String::new(), source.scripts.as_str())
-    } else if mode == Mode::Live {
-        let bridge = sized(BRIDGE).replacen("const SCROLL = false", &format!("const SCROLL = {}", slide.scroll), 1);
-        (String::new(), format!("<script>{bridge}</script>"), source.scripts.as_str())
+    } else if matches!(mode, Mode::Live | Mode::Steps) {
+        let bridge = sized(BRIDGE).replacen("const SCROLL = false", &format!("const SCROLL = {}", slide.scroll), 1)
+            .replacen("const STEPS = false", &format!("const STEPS = {}", mode == Mode::Steps), 1);
+        let hide = if mode == Mode::Steps { WAITING } else { "" };
+        (String::new(), format!("{hide}<script>{}\n{bridge}</script>", *STEP), source.scripts.as_str())
     } else {
         // Kun appens eget script må køre. Ellers ville slidens scripts ændre den HTML, der gemmes.
         let policy = format!("<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'nonce-{nonce}'\">");
         let run = match mode {
-            Mode::Edit => format!("{}\n{}", *ALIGN, sized(EDIT)),
+            Mode::Edit => format!("{}\n{}\n{}", *ALIGN, *STEP, sized(EDIT)),
             Mode::Inspect => INSPECT.to_string(),
             _ => "addEventListener('load',()=>sfReveal(sfNodes().filter(n=>n.nodeType===1)))".to_string(),
         };

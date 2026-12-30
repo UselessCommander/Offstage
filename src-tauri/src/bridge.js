@@ -2,13 +2,14 @@
   const W = 1920
   const H = 1080
   const SCROLL = false
+  const STEPS = false
 
   // Slides er isolerede, så navigationstaster sendes op til appen herfra.
-  const keys = ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', ' ', 'Home', 'End', 'Escape', 'b', 'B', 'n', 'N', 'p', 'P', '.']
+  const keys = ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', ' ', 'Home', 'End', 'Escape', 'b', 'B', 'n', 'N', 'p', 'P', '.', 'o', 'O', 'l', 'L', 'z', 'Z', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'Enter']
   addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !keys.includes(e.key)) return
     if (e.key !== 'Escape' && e.target.closest?.('input, textarea, select, [contenteditable]')) return
-    if (e.key === ' ' && e.target.closest?.('button, a, summary, video')) return
+    if ((e.key === ' ' || e.key === 'Enter') && e.target.closest?.('button, a, summary, video')) return
     e.preventDefault()
     if (SCROLL && /^Arrow(Up|Down)$/.test(e.key)) return page(e.key === 'ArrowDown' ? 1 : -1)
     parent.postMessage({ offstage: 'key', key: e.key }, '*')
@@ -61,6 +62,146 @@
       a.play()
     }
   })
+
+  // ---------- Ét klik ad gangen ----------
+
+  const EFFECTS = {
+    none: null,
+    fade: {},
+    up: { translate: '0 46px' },
+    slide: { translate: '-70px 0' },
+    zoom: { scale: '.86' },
+  }
+  let steps = []
+  if (STEPS) {
+    addEventListener('load', () => {
+      steps = sfSteps(document.body)
+      reveal(0, false)
+      document.documentElement.setAttribute('data-sf-ready', '')
+    })
+    addEventListener('message', (e) => {
+      if (e.source === parent && e.data?.offstage === 'step') reveal(e.data.step, e.data.animate)
+    })
+  }
+  function reveal(count, animate) {
+    steps.forEach((step, i) => step.forEach(({ el, effect }) => {
+      if (i >= count) return el.setAttribute('data-sf-off', '')
+      if (!el.hasAttribute('data-sf-off')) return
+      el.removeAttribute('data-sf-off')
+      const from = EFFECTS[effect] === undefined ? EFFECTS.fade : EFFECTS[effect]
+      if (animate && from) el.animate([{ opacity: 0, ...from }, {}], { duration: 480, easing: 'cubic-bezier(.2,.7,.2,1)' })
+    }))
+  }
+
+  // ---------- Glid: elementer flytter sig fra deres plads på forrige slide ----------
+
+  addEventListener('message', (e) => {
+    if (e.source !== parent) return
+    if (e.data?.offstage === 'pieces') parent.postMessage({ offstage: 'pieces', pieces: pieces().map(({ el, ...p }) => p) }, '*')
+    if (e.data?.offstage === 'morph' && Array.isArray(e.data.from)) morph(e.data.from)
+  })
+  const own = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim())
+  const num = (value) => parseFloat(value) || 0
+  function angleOf(el) {
+    let sum = 0
+    for (let p = el; p && p !== document.documentElement; p = p.parentElement) {
+      const s = getComputedStyle(p)
+      sum += s.rotate && s.rotate !== 'none' ? num(s.rotate) : 0
+      const m = s.transform.match(/^matrix\((.+)\)$/)?.[1].split(',').map(Number)
+      if (m) sum += (Math.atan2(m[1], m[0]) * 180) / Math.PI
+    }
+    return sum
+  }
+  /** Alt, der kan ses for sig: tekster, billeder, diagrammer og farvede bokse. */
+  function pieces() {
+    const found = []
+    const visit = (el, path) => {
+      if (/^(SCRIPT|STYLE|LINK|TEMPLATE|BR)$/.test(el.tagName) || el.hasAttribute('data-sf-off') || found.length > 400) return
+      const s = getComputedStyle(el)
+      const r = el.getBoundingClientRect()
+      if (s.display === 'none') return
+      const media = /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName) || el.hasAttribute('data-chart') || el.hasAttribute('data-prototype')
+      const text = !media && own(el)
+      const colored = s.backgroundImage !== 'none' || !/^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor) || num(s.borderTopWidth)
+      const backdrop = r.width >= innerWidth * 0.95 && r.height >= innerHeight * 0.95
+      if (r.width && r.height && s.visibility !== 'hidden' && s.display !== 'inline' && !backdrop && (media || text || colored)) {
+        let c = { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+        const box = c
+        if (text) {
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          const t = range.getBoundingClientRect()
+          c = { x: t.left + t.width / 2, y: t.top + t.height / 2 }
+        }
+        found.push({
+          el, path, tag: el.tagName, kind: media ? 'media' : text ? 'text' : 'box', ...c, bx: box.x, by: box.y,
+          w: el.offsetWidth || r.width, h: el.offsetHeight || r.height, angle: angleOf(el), size: num(s.fontSize),
+          text: text ? el.textContent.trim().replace(/\s+/g, ' ') : '', source: el.getAttribute('src') ?? el.getAttribute('data-prototype') ?? '', chart: chartKey(el),
+          plain: !el.textContent.trim() && !el.children.length, color: s.color, background: s.backgroundColor, radius: s.borderRadius,
+        })
+      }
+      if (!media && !text) [...el.children].forEach((child, i) => visit(child, `${path}.${i}`))
+    }
+    ;[...document.body.children].forEach((child, i) => visit(child, String(i)))
+    return found
+  }
+  function chartKey(el) {
+    try {
+      const c = JSON.parse(el.getAttribute('data-chart'))
+      return c ? `${c.set}/${c.key}` : ''
+    } catch { return '' }
+  }
+  function morph(from) {
+    const here = pieces()
+    const used = new Set()
+    const pairs = new Map()
+    const same = [
+      (a, b) => a.kind === 'text' && b.kind === 'text' && a.text === b.text,
+      (a, b) => a.source && a.source === b.source,
+      (a, b) => a.chart && a.chart === b.chart,
+      (a, b) => a.kind !== 'text' && !a.source && !a.chart && !b.source && !b.chart && a.kind === b.kind && a.tag === b.tag && a.path === b.path,
+      (a, b) => a.kind === 'box' && b.kind === 'box' && a.background === b.background && a.radius === b.radius && a.plain === b.plain,
+    ]
+    for (const rule of same) for (const b of here) {
+      if (pairs.has(b)) continue
+      const i = from.findIndex((a, j) => !used.has(j) && rule(a, b))
+      if (i < 0) continue
+      used.add(i)
+      pairs.set(b, from[i])
+    }
+    const timing = { duration: 700, easing: 'cubic-bezier(.45,0,.15,1)', fill: 'backwards' }
+    const busy = []
+    for (const b of here) {
+      // Ligger det i noget, der allerede bevæger sig, følger det med.
+      if (busy.some((el) => el.contains(b.el))) continue
+      for (const running of b.el.getAnimations()) {
+        try { running.finish() } catch { /* uendelige animationer kører videre */ }
+      }
+      const a = pairs.get(b)
+      if (!a) {
+        busy.push(b.el)
+        b.el.animate([{ opacity: 0 }, {}], { duration: 420, delay: 260, easing: 'ease-out', fill: 'backwards' })
+        continue
+      }
+      const text = b.kind === 'text'
+      const free = b.kind === 'media' || b.plain
+      const [sx, sy] = text ? [a.size / b.size, a.size / b.size] : free ? [a.w / b.w, a.h / b.h] : [1, 1]
+      const [dx, dy] = [a.x - b.bx - sx * (b.x - b.bx), a.y - b.by - sy * (b.y - b.by)]
+      const turn = ((((a.angle - b.angle) % 360) + 540) % 360) - 180
+      const start = {}
+      const base = getComputedStyle(b.el)
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+        const [x = '0px', y = '0px'] = base.translate === 'none' || !base.translate ? [] : base.translate.split(' ')
+        start.translate = `calc(${x} + ${dx}px) calc(${y} + ${dy}px)`
+      }
+      if (Math.abs(sx - 1) > 0.005 || Math.abs(sy - 1) > 0.005) start.scale = `${sx} ${sy}`
+      if (Math.abs(turn) > 0.1) start.rotate = `${(base.rotate === 'none' ? 0 : num(base.rotate)) + turn}deg`
+      if (Object.keys(start).length) busy.push(b.el)
+      if (text && a.color !== b.color) start.color = a.color
+      if (b.kind === 'box' && a.background !== b.background) start.backgroundColor = a.background
+      if (Object.keys(start).length) b.el.animate([start, {}], timing)
+    }
+  }
 
   // Finder det, en AI ikke selv kan se i koden: tekst uden for slidet, overlap, lav kontrast.
   addEventListener('message', (e) => {
@@ -179,6 +320,7 @@
   addEventListener('load', () => setTimeout(() => {
     if (!broken) return
     for (const el of document.body.querySelectorAll('*')) {
+      if (el.closest('[data-sf-off]')) continue
       if (Number(getComputedStyle(el).opacity) < 0.05 && el.textContent.trim()) el.style.setProperty('opacity', '1', 'important')
     }
   }, 700))

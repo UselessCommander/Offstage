@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import type { Deck, Slide, Source } from '../deck'
+import type { Comment, Deck, Slide, Source } from '../deck'
 import { parse, patch, patchText, render } from './html'
 
 /** Hvor en ændring kommer fra. Kun dine egne kan fortrydes. */
@@ -12,6 +12,19 @@ type Slides = Y.Map<Y.Map<unknown>>
 const validId = (id: string) => /^[a-zA-Z0-9-]{1,64}$/.test(id)
 const slidesOf = (doc: Y.Doc) => doc.getMap('slides') as Slides
 const htmlOf = (doc: Y.Doc, id: string) => slidesOf(doc).get(id)?.get('html') as Y.XmlFragment | undefined
+
+/** Hver kommentar ligger for sig, så to personer kan skrive på samme tid. */
+function commentsOf(slide: Y.Map<unknown>): { comments?: Comment[] } {
+  const found: Comment[] = []
+  ;(slide.get('comments') as Y.Map<string> | undefined)?.forEach((value) => {
+    try {
+      const c = JSON.parse(value) as Comment
+      if (typeof c.id !== 'string' || typeof c.text !== 'string') return
+      found.push({ id: c.id, ...(typeof c.to === 'string' && { to: c.to }), author: String(c.author ?? ''), text: c.text, at: Number(c.at) || 0, ...(c.done === true && { done: true }) })
+    } catch { /* Ødelagte kommentarer vises ikke. */ }
+  })
+  return found.length ? { comments: found.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)) } : {}
+}
 
 /** Præsentationen som et fælles dokument, hvor samtidige ændringer flettes. */
 export class SharedDeck {
@@ -75,9 +88,13 @@ export class SharedDeck {
         html: this.html(id),
         ...(Number(s.get('width')) > 0 && { width: Number(s.get('width')) }),
         ...(s.get('scroll') === true && { scroll: true }),
+        ...(s.get('hidden') === true && { hidden: true }),
+        ...(typeof s.get('transition') === 'string' && { transition: String(s.get('transition')) }),
+        ...commentsOf(s),
       })
     }
-    return { version, title: String(this.doc.getMap('meta').get('title') ?? ''), sources, slides }
+    const minutes = Number(this.doc.getMap('meta').get('minutes'))
+    return { version, title: String(this.doc.getMap('meta').get('title') ?? ''), sources, slides, ...(minutes > 0 && { minutes }) }
   }
 
   private position = (id: string) => Number(slidesOf(this.doc).get(id)?.get('order')) || 0
@@ -91,6 +108,8 @@ export class SharedDeck {
       const meta = this.doc.getMap('meta')
       if (!meta.has('id')) meta.set('id', crypto.randomUUID())
       if (meta.get('title') !== next.title) meta.set('title', next.title)
+
+      if ((meta.get('minutes') ?? 0) !== (next.minutes ?? 0)) meta.set('minutes', next.minutes ?? 0)
 
       const sources = this.doc.getMap('sources') as Y.Map<Y.Map<string>>
       for (const [id, source] of Object.entries(next.sources)) {
@@ -107,7 +126,14 @@ export class SharedDeck {
           slides.set(slide.id, new Y.Map<unknown>([['html', new Y.XmlFragment()], ['notes', new Y.Text()]]))
         }
         const shared = slides.get(slide.id)!
-        for (const key of ['source', 'before', 'after', 'width', 'scroll'] as const) if (shared.get(key) !== slide[key]) shared.set(key, slide[key])
+        for (const key of ['source', 'before', 'after', 'width', 'scroll', 'hidden', 'transition'] as const) if (shared.get(key) !== slide[key]) shared.set(key, slide[key])
+        if (slide.comments?.length || shared.has('comments')) {
+          if (!shared.has('comments')) shared.set('comments', new Y.Map<string>())
+          const comments = shared.get('comments') as Y.Map<string>
+          const wanted = new Map((slide.comments ?? []).map((c) => [c.id, JSON.stringify(c)]))
+          for (const id of [...comments.keys()]) if (!wanted.has(id)) comments.delete(id)
+          for (const [id, value] of wanted) if (comments.get(id) !== value) comments.set(id, value)
+        }
         const notes = shared.get('notes') as Y.Text
         if (notes.toString() !== slide.notes) patchText(notes, slide.notes)
         if (this.html(slide.id) !== slide.html) patch(shared.get('html') as Y.XmlFragment, parse(slide.html))

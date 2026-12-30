@@ -35,6 +35,12 @@ export type Info = {
   prototype: { url: string; size: string } | null
   /** Diagrammets tal og udseende som JSON. */
   chart: string | null
+  /** Klikkets nummer. 0 er altid synlig, og -1 er forskellige numre. */
+  step: number
+  steps: number
+  effect: string
+  /** Kan delene komme én ad gangen? Tom betyder, at der ingen dele er. */
+  parts: '' | 'on' | 'off'
 }
 export type Layer = { path: string; name: string; kind: Info['kind']; depth: number; locked: boolean; selected: boolean }
 export type CanvasState = {

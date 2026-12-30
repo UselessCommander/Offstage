@@ -115,9 +115,9 @@ function legend(labels: string[], colors: string[], extra: (i: number) => string
     `<span style="display:inline-flex;align-items:baseline;gap:.45em"><span style="flex:none;width:.8em;height:.8em;border-radius:.16em;background:${colors[i]}"></span><span>${esc(l)}${extra(i)}</span></span>`).join('')}</div>`
 }
 /** Delene af en helhed. Tallet står kun i de stykker, hvor der er plads: ellers ryger det ned på næste linje, som er skjult. */
-function segments(counts: number[], n: number, colors: string[], show: (count: number) => string, height: string, least: number) {
+function segments(counts: number[], n: number, colors: string[], show: (count: number) => string, height: string, least: number, part = -1) {
   const parts = counts.flatMap((count, i) => (count ? [`<div style="flex:${count} 0 0;min-width:0;display:flex;flex-wrap:wrap;justify-content:center;overflow:hidden;background:${colors[i]};color:${ink(colors[i])};border-radius:${ROUND};font-weight:600;white-space:nowrap">${count / n >= least ? `<i style="width:0;height:100%"></i><span style="height:100%;display:grid;place-items:center;padding:0 .15em">${show(count)}</span>` : ''}</div>`] : []))
-  return `<div style="display:flex;gap:3px;height:${height}">${parts.join('')}</div>`
+  return `<div${part < 0 ? '' : ` data-part="${part}"`} style="display:flex;gap:3px;height:${height}">${parts.join('')}</div>`
 }
 
 export function chartInner(c: Chart): string {
@@ -134,7 +134,7 @@ export function chartInner(c: Chart): string {
     const colors = colorsFor(c)
     const { table, ns } = c
     body = `${legend(labels, colors, () => '')}<div style="display:grid;grid-template-columns:minmax(0,38%) minmax(0,1fr);gap:.55em .9em;align-items:center;margin-top:.9em">${c.items.map((item, r) =>
-      `<div style="line-height:1.2">${esc(item)}</div>${segments(table[r], ns[r] || 1, colors, (v) => show(v, ns[r]), '1.5em', 0.04)}`).join('')}</div>`
+      `<div data-part="${r}" style="line-height:1.2">${esc(item)}</div>${segments(table[r], ns[r] || 1, colors, (v) => show(v, ns[r]), '1.5em', 0.04, r)}`).join('')}</div>`
   } else if (view.kind === 'split') {
     const colors = colorsFor(c)
     const least = 0.07
@@ -144,12 +144,12 @@ export function chartInner(c: Chart): string {
     body = `<div style="display:flex;align-items:center;gap:.9em;flex-wrap:wrap"><div style="font-size:4.6em;font-weight:700;line-height:1;letter-spacing:-.03em">${show(counts[i] ?? 0).replace(' ', '&nbsp;')}</div><div style="flex:1;min-width:6em;font-size:1.25em;line-height:1.25">${esc(labels[i] ?? '')}</div></div>`
   } else if (view.kind === 'columns' && !negative) {
     body = `<div style="display:grid;grid-template-columns:repeat(${labels.length},minmax(0,1fr));column-gap:.35em"><div style="grid-column:1/-1;display:grid;grid-template-columns:subgrid;height:8.5em;align-items:end;border-bottom:1.5px solid color-mix(in srgb,currentColor 45%,transparent)">${counts.map((v, i) =>
-      `<div style="height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center"><span style="font-variant-numeric:tabular-nums;margin-bottom:.2em">${show(v)}</span><div style="width:min(2.6em,72%);height:${((v / most) * 82).toFixed(2)}%;border-radius:${ROUND} ${ROUND} 0 0;background:${lit(i)}"></div></div>`).join('')}</div>${labels.map((l) =>
-      `<div style="text-align:center;font-size:.86em;line-height:1.2;padding-top:.45em;overflow-wrap:break-word;hyphens:auto">${esc(l)}</div>`).join('')}</div>`
+      `<div data-part="${i}" style="height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center"><span style="font-variant-numeric:tabular-nums;margin-bottom:.2em">${show(v)}</span><div style="width:min(2.6em,72%);height:${((v / most) * 82).toFixed(2)}%;border-radius:${ROUND} ${ROUND} 0 0;background:${lit(i)}"></div></div>`).join('')}</div>${labels.map((l, i) =>
+      `<div data-part="${i}" style="text-align:center;font-size:.86em;line-height:1.2;padding-top:.45em;overflow-wrap:break-word;hyphens:auto">${esc(l)}</div>`).join('')}</div>`
   } else {
     const long = Math.max(...labels.map((l) => l.length))
     body = `<div style="display:grid;grid-template-columns:fit-content(${long > 28 ? 46 : 38}%) minmax(0,1fr);gap:.5em .9em;align-items:center">${labels.map((l, i) =>
-      `<div style="line-height:1.2${view.highlight === i ? ';font-weight:600' : ''}">${esc(l)}</div><div style="display:flex;align-items:center;gap:.5em"><div style="width:calc((100% - 4.4em) * ${(Math.max(0, counts[i]) / most).toFixed(4)});min-width:${counts[i] ? '2px' : '0'};height:1em;border-radius:0 ${ROUND} ${ROUND} 0;background:${lit(i)}"></div><span style="font-variant-numeric:tabular-nums;white-space:nowrap">${show(counts[i])}</span></div>`).join('')}</div>`
+      `<div data-part="${i}" style="line-height:1.2${view.highlight === i ? ';font-weight:600' : ''}">${esc(l)}</div><div data-part="${i}" style="display:flex;align-items:center;gap:.5em"><div style="width:calc((100% - 4.4em) * ${(Math.max(0, counts[i]) / most).toFixed(4)});min-width:${counts[i] ? '2px' : '0'};height:1em;border-radius:0 ${ROUND} ${ROUND} 0;background:${lit(i)}"></div><span style="font-variant-numeric:tabular-nums;white-space:nowrap">${show(counts[i])}</span></div>`).join('')}</div>`
   }
 
   const answers = c.type === 'matrix' && c.ns && new Set(c.ns).size > 1 ? `${format(Math.min(...c.ns))}–${format(Math.max(...c.ns))} svar` : `${format(n)} svar`

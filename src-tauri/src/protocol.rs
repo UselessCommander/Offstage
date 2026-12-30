@@ -137,6 +137,7 @@ pub fn respond(state: &AppState, request: &Request<Vec<u8>>, wait: bool) -> Resp
             q if q.contains("&inspect") => html::Mode::Inspect,
             q if q.contains("&edit") => html::Mode::Edit,
             q if q.contains("&still") => html::Mode::Still,
+            q if q.contains("&steps") => html::Mode::Steps,
             _ => html::Mode::Live,
         };
         let body = html::document(source, slide, mode, &nonce()).into_bytes();

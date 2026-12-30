@@ -13,20 +13,22 @@ import { ChartSection } from './data/ChartSection'
 import { DataPanel } from './data/DataPanel'
 import type { Dataset, Question } from './data/survey'
 import { useData } from './data/useData'
-import { type Deck, editUrl, type Slide, slideUrl } from './deck'
+import { countSteps, type Deck, editUrl, type Slide, slideUrl } from './deck'
 import { Dialog } from './Dialog'
 import { Displays } from './Displays'
 import { ExportDialog } from './export/ExportDialog'
 import { example } from './example'
 import logo from './logo.svg'
 import { Importer, type Input } from './import/Importer'
+import { LazyFrame } from './LazyFrame'
 import { insertable, mediaHtml, mediaTypes } from './insert'
 import { Panel, type Tab } from './Panel'
+import { PlayFrame } from './PlayFrame'
 import { type Page, pictureHtml, prototypeHtml } from './prototype'
 import { PrototypeDialog } from './PrototypeDialog'
 import { StartPage } from './StartPage'
 import { SharedTextarea } from './SharedTextarea'
-import { SlideFrame } from './SlideFrame'
+import { SlideSettings } from './SlideSettings'
 import { useDeck } from './useDeck'
 import { UpdateDialog, useUpdate } from './useUpdate'
 import { useFonts } from './useFonts'
@@ -271,7 +273,7 @@ export function Editor() {
       // Et nyt slide arver stilen fra det valgte.
       const like = slide
       const added: Slide = like
-        ? { ...like, id, notes: '', html: blank.html, scroll: undefined }
+        ? { ...like, id, notes: '', html: blank.html, scroll: undefined, hidden: undefined, comments: undefined }
         : { id, source: sourceId, notes: '', before: '', after: '', html: blank.html }
       change((d) => ({
         ...d,
@@ -284,7 +286,7 @@ export function Editor() {
   const duplicate = () =>
     attempt(async () => {
       const id = await invoke<string>('create_id')
-      change((d) => ({ ...d, slides: d.slides.flatMap((s) => (s.id === slide?.id ? [s, { ...s, id }] : [s])) }))
+      change((d) => ({ ...d, slides: d.slides.flatMap((s) => (s.id === slide?.id ? [s, { ...s, id, comments: undefined }] : [s])) }))
       setSelected(id)
     })
 
@@ -378,7 +380,7 @@ export function Editor() {
       while (size > 15 * scale && el.getBoundingClientRect().height > room) el.style.fontSize = `${Math.floor(size *= 0.95)}px`
       holder.remove()
       box.append(title, el)
-      return { ...slide, id: await invoke<string>('create_id'), notes: '', scroll: undefined, html: box.outerHTML }
+      return { ...slide, id: await invoke<string>('create_id'), notes: '', scroll: undefined, hidden: undefined, comments: undefined, html: box.outerHTML }
     }))
     change((d) => ({ ...d, slides: [...d.slides.slice(0, index + 1), ...made, ...d.slides.slice(index + 1)] }))
     setSelected(made[0].id)
@@ -474,7 +476,7 @@ export function Editor() {
     setModal(null)
     try {
       await sync()
-      await invoke('present_start', { index, single })
+      await invoke('present_start', { index, single, steps: slides.map(countSteps) })
     } catch (e) {
       setModal({ kind: 'failed', message: String(e) })
     }
@@ -635,7 +637,7 @@ export function Editor() {
                       setDropAt(null)
                     }}
                   >
-                    <button className="thumb" aria-current={s.id === slide.id} aria-label={`Slide ${i + 1}`} onClick={() => setSelected(s.id)}>
+                    <button className="thumb" data-hidden={!!s.hidden} aria-current={s.id === slide.id} aria-label={`Slide ${i + 1}`} onClick={() => setSelected(s.id)}>
                       <span className="number">{i + 1}</span>
                       <span className="here">
                         {ai.slides.includes(s.id) && <b>AI</b>}
@@ -643,6 +645,7 @@ export function Editor() {
                       </span>
                       <span className="mini">
                         {still && <LazyFrame url={slideUrl(ready, still, true)} title={`Slide ${i + 1}`} />}
+                        {s.hidden && <em>Skjult</em>}
                       </span>
                     </button>
                   </li>
@@ -688,7 +691,7 @@ export function Editor() {
               <CodeEditor key={slide.id} value={slide.html} shared={collab.active} onChange={(html) => edit({ html }, 'html')} />
             ) : (
               <div className="stage">
-                {shown && mode === 'play' && <SlideFrame key={shown.id} url={slideUrl(ready, shown)} title="Valgt slide" />}
+                {shown && mode === 'play' && <PlayFrame key={shown.id} deck={ready} slide={shown} />}
                 {shown && mode === 'edit' && (
                   <Canvas
                     key={`${editUrl(ready, shown)} ${collab.active}`}
@@ -725,6 +728,7 @@ export function Editor() {
             <div className="panel-area" onPointerDown={() => { area.current = 'canvas' }}>
               <Panel state={canvasState} canvas={() => canvas.current} onReplaceImage={replaceImage} onPrototype={onPrototype}
                 tab={tab} setTab={setTab} chart={chartSection}
+                slide={<SlideSettings deck={deck} slide={slide} index={index} onSlide={(part) => edit(part, '')} onDeck={change} />}
                 data={<DataPanel data={data} deck={deck} onInsert={insertChart} onSlides={chartSlides} onImport={importData} onUpdate={updateData} onSpread={spreadData} />} />
             </div>
           )}
@@ -849,16 +853,4 @@ function CodeEditor({ value, shared, onChange }: { value: string; shared: boolea
       }}
     />
   )
-}
-
-/** Indlæser først miniaturen, når den er ved at være synlig. */
-function LazyFrame({ url, title }: { url: string; title: string }) {
-  const ref = useRef<HTMLSpanElement>(null)
-  const [near, setNear] = useState(false)
-  useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { rootMargin: '400px' })
-    observer.observe(ref.current!)
-    return () => observer.disconnect()
-  }, [])
-  return <span ref={ref}>{near && <SlideFrame url={url} title={title} still />}</span>
 }

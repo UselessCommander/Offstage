@@ -9,6 +9,14 @@ import { pageOf, type PrototypeStatus, prototypesOf } from './prototype'
 export type PresentView = {
   index: number
   count: number
+  step: number
+  steps: number
+  next: number | null
+  previous: number | null
+  minutes: number | null
+  laser: boolean
+  zoom: [number, number, number] | null
+  forward: boolean
   black: boolean
   notes: boolean
   dual: boolean
@@ -30,6 +38,7 @@ const actions: Record<string, string> = {
   b: 'black',
   '.': 'black',
   n: 'notes',
+  l: 'laser',
 }
 
 export const act = (action: string) => invoke('present_action', { action })
@@ -56,6 +65,41 @@ export function usePresentation() {
   const scrolls = useRef('')
   const current = view && deck?.slides[view.index]
   scrolls.current = current?.scroll ? current.id : ''
+
+  const [overview, setOverview] = useState(false)
+  const [zooming, setZooming] = useState(false)
+  const typed = useRef('')
+  const go = useCallback((index: number) => {
+    setOverview(false)
+    void act(`goto:${index}`)
+  }, [])
+  /** Taster til oversigt, zoom og slidenumre. Giver true, når tasten er brugt. */
+  const local = useRef((_: string): boolean => false)
+  local.current = (key) => {
+    const name = key.toLowerCase()
+    // Publikum skal ikke se oversigten, når du selv har en skærm til den.
+    const mine = !!view && (!view.dual || getCurrentWindow().label === 'presenter')
+    if (/^\d$/.test(key)) {
+      typed.current = (typed.current + key).slice(-3)
+      return true
+    }
+    const number = Number(typed.current)
+    typed.current = ''
+    if (key === 'Enter') {
+      if (number > 0 && view && number <= view.count) go(number - 1)
+      return number > 0
+    }
+    if (name === 'o' && mine) setOverview((on) => !on)
+    else if (name === 'z') {
+      if (zooming && view?.zoom) void act('zoom:')
+      setZooming((on) => !on)
+    } else if (key === 'Escape' && overview) setOverview(false)
+    else if (key === 'Escape' && (zooming || view?.zoom)) {
+      if (view?.zoom) void act('zoom:')
+      setZooming(false)
+    } else return false
+    return true
+  }
 
   const [prototype, setPrototype] = useState<PrototypeStatus | null>(null)
   const isOpen = useRef(false)
@@ -110,6 +154,7 @@ export function usePresentation() {
       }
       if (e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey) return openPrototype()
       if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (local.current(e.key)) return e.preventDefault()
       if (scrolls.current && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
         e.preventDefault()
         return tellSlide(scrolls.current, { offstage: 'scroll-by', by: e.key === 'ArrowDown' ? 1 : -1 })
@@ -122,7 +167,7 @@ export function usePresentation() {
       if (ours && e.data?.offstage === 'key' && typeof e.data.key === 'string') {
         if (isOpen.current && e.data.key === 'Escape') void closePrototype()
         else if (e.data.key.toLowerCase() === 'p') openPrototype()
-        else press(e.data.key)
+        else if (!local.current(e.data.key)) press(e.data.key)
       }
       if (ours && e.data?.offstage === 'scroll' && scrolls.current && Number.isFinite(e.data.at)) {
         void emit('slide-scroll', { from: own, slide: scrolls.current, at: e.data.at })
@@ -139,5 +184,5 @@ export function usePresentation() {
     }
   }, [])
 
-  return { view, deck, received, prototype, openPrototype }
+  return { view, deck, received, prototype, openPrototype, overview, setOverview, zooming, setZooming, go }
 }

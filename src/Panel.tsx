@@ -16,6 +16,8 @@ type Props = {
   data: ReactNode
   /** Indstillinger for det valgte diagram. */
   chart: ReactNode
+  /** Indstillinger for selve slidet, når intet er valgt. */
+  slide: ReactNode
 }
 
 /** Udkast mens man skriver. Værdien bruges ved Enter, piletaster og når feltet forlades. */
@@ -95,7 +97,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-export function Panel({ state, canvas, onReplaceImage, onPrototype, tab, setTab, data, chart }: Props) {
+export function Panel({ state, canvas, onReplaceImage, onPrototype, tab, setTab, data, chart, slide }: Props) {
   const { info, layers, palette, background } = state
   const command = (name: string) => {
     canvas()?.send('command', { name })
@@ -145,6 +147,7 @@ export function Panel({ state, canvas, onReplaceImage, onPrototype, tab, setTab,
                   />
                 </Section>
               )}
+              {slide}
               <p className="muted">Klik på noget på slidet for at ændre det. Dobbeltklik på tekst for at skrive.</p>
             </>
           )}
@@ -252,6 +255,42 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
           <button aria-pressed={info.shadow} onClick={() => style({ 'box-shadow': info.shadow ? 'none' : '0 16px 48px rgb(0 0 0 / .28)' })}>Skygge</button>
         </div>
         {info.border > 0 && <ColorField label="Kantfarve" value={info.borderColor} palette={palette} onChange={(v) => style({ 'border-color': v })} />}
+      </Section>
+
+      <Section title="Vis ved klik">
+        <select aria-label="Hvornår kommer det frem?" value={info.step < 0 ? 'mixed' : info.step} onChange={(e) => {
+          const v = e.target.value
+          canvas()?.send('step', { step: v === '0' ? null : /^\d+$/.test(v) ? Number(v) : v })
+        }}>
+          {info.step < 0 && <option value="mixed" disabled>Forskellige klik</option>}
+          <option value={0}>Altid synlig</option>
+          {Array.from({ length: info.steps }, (_, i) => <option key={i} value={i + 1}>{info.step === i + 1 ? `Klik ${i + 1}` : `Sammen med klik ${i + 1}`}</option>)}
+          <option value="new">Nyt klik til sidst</option>
+          {info.count > 1 && <option value="each">Ét ad gangen</option>}
+        </select>
+        {info.step !== 0 && (
+          <>
+            <select aria-label="Hvordan kommer det frem?" value={info.effect} onChange={(e) => canvas()?.send('step', { effect: e.target.value })}>
+              <option value="fade">Ton frem</option>
+              <option value="up">Løft op</option>
+              <option value="slide">Glid ind</option>
+              <option value="zoom">Voks frem</option>
+              <option value="none">Uden bevægelse</option>
+            </select>
+            {info.parts && (
+              <label className="check">
+                <input type="checkbox" checked={info.parts === 'on'} onChange={(e) => canvas()?.send('step', { parts: e.target.checked })} />
+                {info.chart ? 'Ét svar ad gangen' : 'Ét punkt ad gangen'}
+              </label>
+            )}
+            {info.step > 0 && info.steps > 1 && (
+              <div className="buttons">
+                <button disabled={info.step === 1} onClick={() => canvas()?.send('step', { move: -1 })}>Tidligere</button>
+                <button disabled={info.step === info.steps} onClick={() => canvas()?.send('step', { move: 1 })}>Senere</button>
+              </div>
+            )}
+          </>
+        )}
       </Section>
 
       <Section title="Placering">
