@@ -2,6 +2,12 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.13.2
+
+- **Opdateringen går ikke længere i stå.** Åbnede du vinduet, mens den nye version blev hentet i baggrunden, så det ud, som om opdateringen var gået i gang, og så skete der ikke mere. Nu starter den først, når du trykker.
+
+I Kollab skal alle have 1.13.2.
+
 ## 1.13.1
 
 - **Stavekontrollen virker nu.** Offstage har fået sin egen med dansk og engelsk ordbog, så den ikke længere afhænger af computerens sprog. Fejl får en rød streg på slidet og i noterne.

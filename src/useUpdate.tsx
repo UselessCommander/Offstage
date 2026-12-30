@@ -68,18 +68,21 @@ export function UpdateDialog({ update, current, ready, prepare, onClose }: {
   prepare: () => Promise<Place>
   onClose: () => void
 }) {
-  const [percent, setPercent] = useState<number | null>(null)
+  /** Hvor meget der er hentet. Det sker også i baggrunden, før der er trykket. */
+  const [percent, setPercent] = useState(0)
+  /** Kun sand, når brugeren selv har sat opdateringen i gang. */
+  const [started, setStarted] = useState(false)
   const [error, setError] = useState('')
   const [step, setStep] = useState('')
   /** Det plejer at tage få sekunder. Trækker det ud, skal der være en anden vej. */
   const [slow, setSlow] = useState(false)
-  const swapping = percent === 100
+  const swapping = started && percent === 100
   /** Er arbejdet nået at blive gemt? */
   const [kept, setKept] = useState(false)
   const [log, setLog] = useState('')
   const [copied, setCopied] = useState(false)
   const tell = (text?: string) => void invoke<string>('update_log', { text }).then(setLog, () => {})
-  const guide = () => void invoke('update_guide').catch((e) => { setError(String(e)); setPercent(null) })
+  const guide = () => void invoke('update_guide').catch((e) => { setError(String(e)); setStarted(false) })
   useEffect(() => {
     if (!swapping) return
     const timer = setTimeout(() => { setSlow(true); tell() }, 20_000)
@@ -97,7 +100,8 @@ export function UpdateDialog({ update, current, ready, prepare, onClose }: {
     setError('')
     setKept(false)
     setStep('Gemmer dit arbejde')
-    setPercent(ready ? 100 : 0)
+    if (ready) setPercent(100)
+    setStarted(true)
     try {
       await within(5, invoke('update_begin'), 'Offstage svarer ikke. Luk appen, åbn den igen, og prøv en gang til.')
       const place = await within(20, prepare(), 'Arbejdet blev ikke gemt i tide, så opdateringen er stoppet. Gem det selv, luk Offstage, og åbn den igen.')
@@ -107,7 +111,7 @@ export function UpdateDialog({ update, current, ready, prepare, onClose }: {
       await invoke('update_install', { place })
     } catch (e) {
       setError(String(e))
-      setPercent(null)
+      setStarted(false)
       tell(`stoppet: ${e}`)
     }
   }
@@ -119,12 +123,12 @@ export function UpdateDialog({ update, current, ready, prepare, onClose }: {
     </details>
   )
   return (
-    <Dialog title={`Offstage ${update.version} er klar`} onClose={percent === null ? onClose : () => {}}>
+    <Dialog title={`Offstage ${update.version} er klar`} onClose={started ? () => {} : onClose}>
       <p className="muted">Du har {current}.</p>
       {update.notes.trim() && <div className="notes-new">{lines(update.notes)}</div>}
-      {percent === null ? (
+      {!started ? (
         <>
-          <p>{ready ? 'Den er hentet.' : `Der bliver hentet ${update.megabytes} MB.`} Offstage gemmer dit arbejde, genstarter og åbner samme sted igen.</p>
+          <p>{ready ? 'Den er hentet.' : percent ? `Den bliver hentet nu (${percent} %).` : `Der bliver hentet ${update.megabytes} MB.`} Offstage gemmer dit arbejde, genstarter og åbner samme sted igen.</p>
           {error && <p role="alert">{error}</p>}
           {error && details}
           <div className="row">
