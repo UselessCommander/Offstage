@@ -435,6 +435,7 @@ dialog.history { width: min(980px, 94vw); }
 .notes-new [data-point] { position: relative; padding-left: 15px; }
 .notes-new [data-point]::before { content: ''; position: absolute; left: 2px; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .notes-new { max-height: 34vh; overflow-y: auto; display: grid; gap: 7px; padding: 12px 14px; border-radius: 8px; background: var(--field); }
+.update-log { max-height: 22vh; overflow: auto; margin: 8px 0; padding: 10px 12px; border-radius: 8px; background: var(--field); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
 /* Startside */
 .start { flex: 1; min-height: 0; display: grid; grid-template-columns: 248px minmax(0, 1fr); }

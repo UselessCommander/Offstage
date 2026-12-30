@@ -125,9 +125,12 @@ fn matches(path: &Path, digest: Option<&str>) -> bool {
 fn download(app: &AppHandle, found: &Found) -> Result<PathBuf, String> {
     // Hentes den allerede i baggrunden, ventes der på den.
     static BUSY: Mutex<()> = Mutex::new(());
-    let _one = BUSY.lock().unwrap_or_else(|e| e.into_inner());
     let folder = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("opdatering");
     let path = folder.join(format!("Offstage {}{KIND}", found.version));
+    if matches(&path, found.asset.digest.as_deref()) {
+        return Ok(path);
+    }
+    let _one = BUSY.lock().unwrap_or_else(|e| e.into_inner());
     if matches(&path, found.asset.digest.as_deref()) {
         return Ok(path);
     }
@@ -215,18 +218,46 @@ pub fn update_resume(app: AppHandle) -> Option<Resumed> {
     (now().saturating_sub(place.at) < 1800).then_some(Resumed { place, version, updated })
 }
 
+/// Kaldes, så snart der bliver trykket, så loggen også dækker det, der sker, før installationen begynder.
+#[tauri::command]
+pub fn update_begin(app: AppHandle) -> Result<(), String> {
+    let folder = app.path().app_log_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let log = folder.join("opdatering.log");
+    let _ = std::fs::write(&log, "");
+    *LOG.lock().unwrap_or_else(|e| e.into_inner()) = Some(log);
+    note(&format!("fra {} på {}, {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::current_exe().unwrap_or_default().display()));
+    Ok(())
+}
+
+/// Det, der er sket indtil nu. Vises, når det trækker ud, så ingen skal lede efter en fil.
+#[tauri::command]
+pub fn update_log(text: Option<String>) -> String {
+    if let Some(text) = text {
+        note(&text);
+    }
+    let path = LOG.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    path.and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default()
+}
+
+/// Lukker appen. Hænger oprydningen, bliver den lukket alligevel, for ellers kan den nye ikke komme til.
+fn quit(app: &AppHandle) {
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(6));
+        note("lukkede ikke selv og bliver lukket");
+        std::process::exit(0);
+    });
+    app.exit(0);
+}
+
 /// Skifter appen ud og genstarter den. Kan det ikke lade sig gøre, åbner guiden som før.
 #[tauri::command(async)]
 pub fn update_install(app: AppHandle, place: Place) -> Result<(), String> {
     let found = FOUND.lock().unwrap().clone().ok_or("Der er ingen opdatering lige nu.")?;
-    let log = app.path().app_log_dir().map_err(|e| e.to_string())?;
-    let _ = std::fs::create_dir_all(&log);
-    let log = log.join("opdatering.log");
-    let _ = std::fs::write(&log, "");
-    *LOG.lock().unwrap_or_else(|e| e.into_inner()) = Some(log);
-    note(&format!("fra {} til {}", env!("CARGO_PKG_VERSION"), found.version));
-    let path = download(&app, &found)?;
+    note(&format!("til {}", found.version));
+    let path = download(&app, &found).inspect_err(|e| note(e))?;
     let _ = app.emit_to("main", "update-progress", 100);
+    note("filen er klar");
     let place = Place { from: env!("CARGO_PKG_VERSION").into(), at: now(), ..place };
     let file = place_file(&app)?;
     std::fs::write(&file, serde_json::to_vec(&place).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
@@ -236,7 +267,7 @@ pub fn update_install(app: AppHandle, place: Place) -> Result<(), String> {
         return Err(e);
     }
     step(&app, "Genstarter");
-    app.exit(0);
+    quit(&app);
     Ok(())
 }
 
@@ -248,7 +279,7 @@ pub fn update_guide(app: AppHandle) -> Result<(), String> {
     note("guiden åbnes i stedet");
     open_guide(&path)?;
     std::thread::sleep(Duration::from_millis(600));
-    app.exit(0);
+    quit(&app);
     Ok(())
 }
 fn open_guide(path: &Path) -> Result<(), String> {
@@ -261,11 +292,17 @@ fn open_guide(path: &Path) -> Result<(), String> {
 
 /// Installationen kører usynligt og åbner Offstage igen bagefter.
 #[cfg(windows)]
-fn replace(_app: &AppHandle, installer: &Path, _version: &str) -> Result<(), String> {
-    std::process::Command::new(installer)
-        .args(["/S", "/R", "/UPDATE"])
-        .spawn()
-        .map_err(|e| format!("Opdateringen kunne ikke startes: {e}"))?;
+fn replace(app: &AppHandle, installer: &Path, _version: &str) -> Result<(), String> {
+    step(app, "Starter installationen");
+    let (sender, started) = std::sync::mpsc::channel();
+    let program = installer.to_path_buf();
+    // Et antivirusprogram kan holde starten tilbage, mens det ser filen igennem.
+    std::thread::spawn(move || sender.send(std::process::Command::new(program).args(["/S", "/R", "/UPDATE"]).spawn().map(|_| ())));
+    match started.recv_timeout(Duration::from_secs(60)) {
+        Ok(Ok(())) => note("installationen er i gang"),
+        Ok(Err(e)) => return Err(format!("Windows ville ikke starte installationen: {e}")),
+        Err(_) => return Err("Windows holder installationen tilbage. Det er ofte et antivirusprogram.".into()),
+    }
     std::thread::sleep(Duration::from_millis(300));
     Ok(())
 }

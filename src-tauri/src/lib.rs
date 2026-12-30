@@ -353,6 +353,8 @@ pub fn run() {
             update::update_check,
             update::update_fetch,
             update::update_resume,
+            update::update_begin,
+            update::update_log,
             update::update_install,
             update::update_guide,
             ai::ai_enable,

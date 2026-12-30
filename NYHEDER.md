@@ -2,6 +2,14 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.9.1
+
+- Opdateringen kan ikke længere stå stille uden at sige noget. Svarer noget ikke, stopper den og fortæller, hvad der gik galt.
+- Trækker det ud, kan du se trin for trin, hvad der er sket, og kopiere det.
+- På Windows starter installationen, også når antivirus bruger lang tid på at se filen igennem.
+
+I Kollab skal alle have 1.9.
+
 ## 1.9.0
 
 - **Snippets.** Gem et kodeelement eller en effekt med Gem som snippet, og brug det i alle dine præsentationer. Biblioteket ligger under Kode i menuen til venstre med søgning og små visninger.
