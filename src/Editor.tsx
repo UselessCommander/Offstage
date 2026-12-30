@@ -16,6 +16,7 @@ import { useData } from './data/useData'
 import { CodeDialog } from './code/CodeDialog'
 import { CodePanel } from './code/CodePanel'
 import { codeHtml, type CodeSize } from './code/examples'
+import { ElementCode } from './code/ElementCode'
 import { varsOf } from './code/look'
 import { approve, codesIn, unknownIn } from './code/trust'
 import { type Code, type Comment, countSteps, type Deck, editUrl, hasCodes, sentLooks, type Slide, slideUrl } from './deck'
@@ -447,6 +448,46 @@ export function Editor() {
     insertHtml(codeHtml(id, code))
     if (openIt) setModal({ kind: 'code', id })
   })
+  /** Koden på det valgte element. Den får først en plads på elementet, når der bliver skrevet noget. */
+  const setElementCode = (code: Code | null) => {
+    const el = canvasState?.info
+    if (!slide || !el) return
+    const known = !!el.code && !!slide.codes?.[el.code]
+    const id = known ? el.code : (madeCode.current?.path === el.path && madeCode.current.slide === slide.id ? madeCode.current.id : Math.random().toString(36).slice(2, 12))
+    if (!known && code) madeCode.current = { slide: slide.id, path: el.path, id }
+    const old = slide.codes?.[id]
+    store.setCode(slide.id, id, code, code && old ? `code${id}` : `canvas-copy${slide.id}`)
+    if (!code) madeCode.current = null
+    if (!code || !known || (old?.start ?? '') !== (code.start ?? '')) canvas.current?.send('giveCode', { path: el.path, id: code ? id : '', start: code?.start ?? '' })
+    setPlayError(null)
+  }
+  const madeCode = useRef<{ slide: string; path: string; id: string } | null>(null)
+  /** Afspil viser det rigtige slide oven på lærredet, så intet af det, koden gør, kan blive gemt. */
+  const [playCode, setPlayCode] = useState<{ id: string; url: string } | null>(null)
+  const [playError, setPlayError] = useState<(CodeError & { id: string }) | null>(null)
+  const playElement = (id: string) => {
+    if (playCode) return setPlayCode(null)
+    void attempt(async () => {
+      if (!slide || !deck) return
+      setPlayError(null)
+      await sync()
+      const now = store.now()
+      const fresh = now?.slides.find((s) => s.id === slide.id)
+      if (now && fresh) setPlayCode({ id, url: `${slideUrl(now, fresh)}&only=${id}&t=${Date.now()}` })
+    })
+  }
+  useEffect(() => setPlayCode(null), [slide?.id, mode, canvasState?.info?.path, slide?.html, slide?.codes])
+  useEffect(() => {
+    if (!playCode) return
+    const failed = (e: MessageEvent) => {
+      if (e.data?.offstage !== 'code-fail' || e.data.id !== playCode.id) return
+      setPlayError({ id: playCode.id, message: String(e.data.message), line: Number(e.data.line) || 0 })
+    }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setPlayCode(null) }
+    addEventListener('message', failed)
+    addEventListener('keydown', key)
+    return () => { removeEventListener('message', failed); removeEventListener('keydown', key) }
+  }, [playCode])
   // ---------- Kommentarer ----------
 
   const editComments = (id: string, change: (comments: Comment[]) => Comment[]) =>
@@ -1002,6 +1043,12 @@ export function Editor() {
                       onFailed={setMessage}
                     />
                   )}
+                  {playCode && (
+                    <div className="playing">
+                      <SlideFrame key={playCode.url} url={playCode.url} title="Koden bliver afspillet" />
+                      <div className="play"><span>Afspiller koden</span><button onClick={() => playElement(playCode.id)}><Icon name="reset" />Stop og nulstil</button></div>
+                    </div>
+                  )}
                 </div>
               )}
               <div className="notes">
@@ -1019,7 +1066,10 @@ export function Editor() {
             {mode === 'edit' && (
               <div className="panel-area" onPointerDown={() => { area.current = 'canvas' }}>
                 {canvasState && (
-                  <Panel codeError={codeErrors[info?.code ?? '']} codeOn={codeOn} onAllowCode={allowCode} state={canvasState} canvas={() => canvas.current} onReplaceImage={replaceImage} onPrototype={onPrototype} chart={chartSection}
+                  <Panel elementCode={(
+                    <ElementCode code={slide.codes?.[info?.code ?? ''] ?? null} error={playError?.id === info?.code ? playError : null} playing={!!playCode} run={codeOn}
+                      onChange={setElementCode} onPlay={() => info?.code && playElement(info.code)} onRemove={() => setElementCode(null)} onAllow={allowCode} />
+                  )} codeError={codeErrors[info?.code ?? '']} codeOn={codeOn} onAllowCode={allowCode} state={canvasState} canvas={() => canvas.current} onReplaceImage={replaceImage} onPrototype={onPrototype} chart={chartSection}
                     slide={<SlideSettings deck={deck} slide={slide} index={index} state={canvasState} onSlide={(part) => edit(part, '')} onDeck={change} onCanvas={(type, data) => canvas.current?.send(type, data)} />} />
                 )}
               </div>

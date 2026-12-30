@@ -216,9 +216,56 @@
     }
   },
   {
+    "name": "set_element_code",
+    "title": "Give an element CSS and JavaScript",
+    "description": "Attach an effect to an element that is already on the slide, for example letters that appear one by one or a picture that slowly zooms. It runs only while presenting, on a copy, so the element can still be edited and nothing the code does is saved. Parts you leave out are kept.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Slide id from get_presentation."
+        },
+        "selector": {
+          "type": "string",
+          "description": "CSS selector that matches exactly one element in the slide's HTML, e.g. h1 or [data-code=\"abc\"]."
+        },
+        "css": {
+          "type": "string",
+          "description": "Applies only to the element and what is in it. `element` is the element itself: element { animation: zoom 12s both } @keyframes zoom { … }. Position, rotation and size are kept outside, so transform is free to use."
+        },
+        "js": {
+          "type": "string",
+          "description": "Runs in an async function where the variable `element` is the element."
+        },
+        "start": {
+          "type": "string",
+          "enum": [
+            "show",
+            "next",
+            "click",
+            "hover"
+          ],
+          "description": "When it starts: when the slide is shown (default), at the next click in the presentation, when the element is clicked, or while the mouse is over it."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "selector"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "remove_code",
-    "title": "Remove a code element",
-    "description": "Remove a code element from a slide.",
+    "title": "Remove code",
+    "description": "Remove a code element from a slide, or the CSS and JavaScript from an ordinary element. The ordinary element itself stays.",
     "inputSchema": {
       "type": "object",
       "properties": {

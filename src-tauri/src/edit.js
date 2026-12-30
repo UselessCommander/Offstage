@@ -300,6 +300,7 @@
     .margin{border:calc(1.5px/var(--s)) dashed #d6457e99}
     .margin.hit{border:calc(2.5px/var(--s)) solid #d6457e}
     .step.auto{background:#b4762a}
+    .step.coded{transform:none;left:0;top:auto;bottom:calc(-24px/var(--s));background:#3c5a99}
     .step.broken{transform:none;left:auto;right:0;top:0;background:#c0392b;white-space:nowrap}
     .handle{pointer-events:auto;touch-action:none;width:calc(11px/var(--s));height:calc(11px/var(--s));margin:calc(-5.5px/var(--s));background:#fff;border:calc(1.5px/var(--s)) solid #1a8f6d;border-radius:calc(2px/var(--s))}
     .handle::after{content:'';position:absolute;inset:calc(-6px/var(--s))}
@@ -338,6 +339,7 @@
     drawAuto()
     drawPins()
     drawBroken()
+    drawCoded()
     for (const at of opened) {
       const list = typeof at === 'string' ? members(at) : [at]
       if (!list.length) continue
@@ -530,6 +532,10 @@
   const stepOf = (el) => Number(el.getAttribute('data-step')) || 0
   const allStepped = () => [...document.querySelectorAll('[data-step]')].filter(inside)
   const usedSteps = () => [...new Set(allStepped().map(stepOf))].sort((a, b) => a - b)
+  function renumber() {
+    const order = usedSteps()
+    for (const el of allStepped()) el.setAttribute('data-step', String(order.indexOf(stepOf(el)) + 1))
+  }
   function setStep(m) {
     const list = topmost(selected).filter((el) => !isLocked(el))
     if (!list.length) return
@@ -558,8 +564,7 @@
       }
     }
     if (m.parts !== undefined) list.forEach((el) => el.toggleAttribute('data-parts', m.parts))
-    const order = usedSteps()
-    for (const el of allStepped()) el.setAttribute('data-step', String(order.indexOf(stepOf(el)) + 1))
+    renumber()
     changed()
     if (m.effect || m.from || m.time !== undefined || m.loop) preview(false)
   }
@@ -570,6 +575,7 @@
   let codes = {}
   let codeLook = { vars: '', run: false }
   const hosts = new WeakMap()
+  const hasCode = (el) => { const c = codes[el.getAttribute('data-code')]; return !!c && !!(c.css.trim() || c.js.trim() || isCode(el)) }
   const broken = new Map()
   let codeTimer = 0
   /** Hvert kodeelement har sin egen isolerede side. Den tager ikke imod klik, så elementet kan trækkes. */
@@ -623,6 +629,34 @@
     clearTimeout(codeTimer)
     codeTimer = setTimeout(runCodes, m.first ? 0 : 450)
     draw()
+  }
+  /** Viser, hvilke almindelige elementer der har kode. */
+  function drawCoded() {
+    for (const el of document.querySelectorAll('[data-code]:not([data-code-box])')) {
+      if (!inside(el) || !hasCode(el)) continue
+      const b = box(el)
+      const tag = document.createElement('div')
+      tag.className = 'step coded'
+      tag.textContent = '</>'
+      shape('', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle).append(tag)
+    }
+  }
+  /** Koden på det valgte element. Venter den på et klik i præsentationen, får elementet et nummer i rækken. */
+  function giveCode(m) {
+    const el = byPath(m.path)
+    if (!el) return
+    if (m.id) el.setAttribute('data-code', m.id)
+    else el.removeAttribute('data-code')
+    const waits = m.id && m.start === 'next'
+    if (waits && !el.hasAttribute('data-step')) {
+      if (sfMotion(el).effect === 'none') el.setAttribute('data-enter', 'code')
+      el.setAttribute('data-step', '9999')
+    } else if (!waits && el.getAttribute('data-enter') === 'code') {
+      el.removeAttribute('data-enter')
+      el.removeAttribute('data-step')
+    }
+    renumber()
+    changed('copy')
   }
   /** Fejl kan kun ses her i editoren. */
   function drawBroken() {
@@ -1661,7 +1695,7 @@
     const visit = (el, depth) => {
       if (list.length >= 250 || /^(SCRIPT|STYLE|LINK|BR|TEMPLATE)$/.test(el.tagName) || el.hasAttribute('data-space') || css(el).display === 'none') return
       const hidden = el === slideRoot()
-      if (!hidden) list.push({ path: pathOf(el), name: describe(el), kind: kind(el), depth, locked: el.hasAttribute('data-locked'), selected: selected.includes(el) })
+      if (!hidden) list.push({ path: pathOf(el), name: describe(el), kind: kind(el), depth, locked: el.hasAttribute('data-locked'), selected: selected.includes(el), coded: !isCode(el) && hasCode(el) })
       if (!isText(el) && !isUnit(el)) [...el.children].forEach((c) => visit(c, hidden ? depth : depth + 1))
     }
     roots().forEach((r) => visit(r, 0))
@@ -1730,6 +1764,7 @@
       parts: selected.length === 1 && sfParts(el).length > 1 ? (el.hasAttribute('data-parts') ? 'on' : 'off') : '',
       chart: isChart(el) ? el.getAttribute('data-chart') : null,
       code: el.getAttribute('data-code') ?? '',
+      path: pathOf(el),
       prototype: isPrototype(el) ? { url: el.dataset.prototype, size: el.dataset.size ?? '1440x900' } : null,
     }
   }
@@ -1892,6 +1927,7 @@
     else if (m.type === 'put') put(m.html, m.plain, false)
     else if (m.type === 'clip') clip = m.clip
     else if (m.type === 'codes') setCodes(m)
+    else if (m.type === 'giveCode') giveCode(m)
     else if (m.type === 'codeRestart') {
       const host = selected[0] && hosts.get(selected[0])
       if (host) host.sent = ''

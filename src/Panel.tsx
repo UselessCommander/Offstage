@@ -14,6 +14,8 @@ type Props = {
   codeError?: CodeError
   codeOn: boolean
   onAllowCode: () => void
+  /** Fanen Kode for det valgte element. */
+  elementCode: ReactNode
   /** Indstillinger for det valgte diagram. */
   chart: ReactNode
   /** Indstillinger for selve slidet, når intet er valgt. */
@@ -122,7 +124,7 @@ export function Panel({ state, canvas, onReplaceImage, onPrototype, chart, slide
   )
 }
 
-const VIEWS = [['look', 'Udseende', 'look'], ['place', 'Placering', 'move'], ['motion', 'Animation', 'wand']] as const
+const VIEWS = [['look', 'Udseende', 'look'], ['place', 'Placering', 'move'], ['motion', 'Animation', 'wand'], ['code', 'Kode', 'code']] as const
 let lastView: (typeof VIEWS)[number][0] = 'look'
 
 const gradient = (s: { angle: number; from: string; to: string }) => `linear-gradient(${s.angle}deg,${s.from},${s.to})`
@@ -140,7 +142,7 @@ function Gradient({ stops, palette, style }: { stops: NonNullable<Info['stops']>
   )
 }
 
-function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype, chart, codeError, codeOn, onAllowCode }: Pick<Props, 'codeError' | 'codeOn' | 'onAllowCode'> & {
+function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype, chart, codeError, codeOn, onAllowCode, elementCode }: Pick<Props, 'codeError' | 'codeOn' | 'onAllowCode' | 'elementCode'> & {
   info: Info; palette: string[]; canvas: Props['canvas']; command: (name: string) => void; onReplaceImage: () => void; onPrototype: Props['onPrototype']; chart: ReactNode
 }) {
   const [view, setView] = useState(lastView)
@@ -170,8 +172,8 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
   return (
     <>
       <div className="tabs">
-        {VIEWS.map(([id, name, icon]) => (
-          <button key={id} aria-pressed={view === id} onClick={() => show(id)}><Icon name={icon} size={16} />{name}{id === 'motion' && (info.step !== 0 || info.motion.effect !== 'none' || !!info.motion.loop) && <b className="dot" aria-label="har en animation" />}</button>
+        {VIEWS.filter(([id]) => id !== 'code' || (one && info.kind !== 'code')).map(([id, name, icon]) => (
+          <button key={id} aria-pressed={view === id} onClick={() => show(id)}><Icon name={icon} size={16} />{name}{id === 'motion' && (info.step !== 0 || info.motion.effect !== 'none' || !!info.motion.loop) && <b className="dot" aria-label="har en animation" />}{id === 'code' && info.code && <b className="dot" aria-label="har kode" />}</button>
         ))}
       </div>
       <div className="design">
@@ -344,6 +346,8 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
             </Section>
           </>
         )}
+
+        {view === 'code' && (one && info.kind !== 'code' ? elementCode : <p className="muted" style={{ paddingTop: 16 }}>{info.kind === 'code' ? 'Et kodeelement har sin kode under Udseende.' : 'Vælg ét element ad gangen for at give det kode.'}</p>)}
 
         {view === 'motion' && (
           <MotionPanel info={info} canvas={canvas} number={(props) => <NumberField {...props} />} section={(title, children) => <Section title={title}>{children}</Section>} />

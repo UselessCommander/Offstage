@@ -47,6 +47,7 @@ export type Info = {
   chart: string | null
   /** Koden, elementet peger på. */
   code: string
+  path: string
   /** Klikkets nummer. 0 er altid synlig, og -1 er forskellige numre. */
   step: number
   steps: number
@@ -56,7 +57,7 @@ export type Info = {
 }
 /** Bevægelsen, når noget kommer frem, og det, det gør hele tiden. */
 export type Motion = { effect: string; from: string; time: number; wait: number; loop: string }
-export type Layer = { path: string; name: string; kind: Info['kind']; depth: number; locked: boolean; selected: boolean }
+export type Layer = { path: string; name: string; kind: Info['kind']; depth: number; locked: boolean; selected: boolean; coded: boolean }
 export type CanvasState = {
   info: Info | null
   layers: Layer[]

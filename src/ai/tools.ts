@@ -83,7 +83,7 @@ export function makeTools(store: () => Store, selected: () => string | undefined
         `--- HTML ---\n${shorten(slide.html)}`,
         `--- NOTES ---\n${slide.notes || '(none)'}`,
         slide.comments?.length && `--- COMMENTS (from people, about this slide) ---\n${open(slide).map((c) => `[${c.id}] ${c.author}: ${c.text}${(slide.comments ?? []).filter((r) => r.to === c.id).map((r) => `\n  reply from ${r.author}: ${r.text}`).join('')}`).join('\n') || '(all are resolved)'}`,
-        slide.codes && `--- CODE ELEMENTS (elements with data-code="id") ---\n${Object.entries(slide.codes).filter(([id]) => slide.html.includes(`data-code="${id}"`)).map(([id, c]) => `[${id}]${c.start ? ` starts: ${c.start}` : ''}\n${(['html', 'css', 'js'] as const).filter((p) => c[p]).map((p) => `${p.toUpperCase()}:\n${c[p]}`).join('\n')}`).join('\n\n')}`,
+        slide.codes && `--- CODE (elements with data-code="id") ---\n${Object.entries(slide.codes).filter(([id]) => slide.html.includes(`data-code="${id}"`)).map(([id, c]) => `[${id}]${c.start ? ` starts: ${c.start}` : ''}\n${(['html', 'css', 'js'] as const).filter((p) => c[p]).map((p) => `${p.toUpperCase()}:\n${c[p]}`).join('\n')}`).join('\n\n')}`,
         slide.before && `--- WRAPPED IN ---\n${slide.before}`,
         `--- SHARED BY SLIDES ${sharing.join(', ')} ---\n${shorten(source.head).slice(0, 60000)}`,
       ].filter(Boolean).join('\n\n'))
@@ -167,15 +167,51 @@ export function makeTools(store: () => Store, selected: () => string | undefined
       return json({ code: id, next: `Check it with view_slide. CSS variables from the presentation: ${VARS.join(', ')}.` })
     },
 
+    set_element_code: async (args) => {
+      const { slide } = find(string(args, 'id'))
+      const page = new DOMParser().parseFromString(`<body>${slide.html}</body>`, 'text/html')
+      let found: Element[] = []
+      try { found = [...page.body.querySelectorAll(string(args, 'selector'))] } catch { fail('selector is not a valid CSS selector.') }
+      if (found.length !== 1) fail(`selector matches ${found.length} elements on the slide. It must match exactly one.`)
+      const el = found[0]
+      if (el.hasAttribute('data-code-box')) fail('That is a code element. Use set_code.')
+      const old = slide.codes?.[el.getAttribute('data-code') ?? '']
+      const start = string(args, 'start', true) ?? (old?.start || 'show')
+      if (!['show', 'next', 'click', 'hover'].includes(start)) fail('start must be show, next, click or hover.')
+      const css = string(args, 'css', true) ?? old?.css ?? ''
+      const js = string(args, 'js', true) ?? old?.js ?? ''
+      if (!css.trim() && !js.trim()) fail('Give css, js or both.')
+      if (/<\/?(style|script)/i.test(css + js)) fail('Give plain CSS and JavaScript, without tags.')
+      const id = old ? el.getAttribute('data-code')! : (await invoke<string>('create_id')).slice(0, 12)
+      el.setAttribute('data-code', id)
+      if (start === 'next' && !el.hasAttribute('data-step')) {
+        if (!el.hasAttribute('data-enter')) el.setAttribute('data-enter', 'code')
+        el.setAttribute('data-step', String(Math.max(0, ...[...page.querySelectorAll('[data-step]')].map((e) => Number(e.getAttribute('data-step')) || 0)) + 1))
+      } else if (start !== 'next' && el.getAttribute('data-enter') === 'code') {
+        el.removeAttribute('data-enter')
+        el.removeAttribute('data-step')
+      }
+      const code: Code = { html: '', css, js, ...(start !== 'show' && { start }) }
+      approve([code])
+      patch(slide.id, { html: page.body.innerHTML, codes: { ...slide.codes, [id]: code } })
+      return json({ code: id, next: 'It only runs while presenting, so view_slide shows the element without it.' })
+    },
+
     remove_code: (args) => {
       const { slide } = find(string(args, 'id'))
       const id = string(args, 'code')
       if (!slide.codes?.[id]) fail(`There is no code element ${id} on that slide.`)
       const page = new DOMParser().parseFromString(`<body>${slide.html}</body>`, 'text/html')
-      page.querySelectorAll(`[data-code="${CSS.escape(id)}"]`).forEach((el) => el.remove())
+      page.querySelectorAll(`[data-code="${CSS.escape(id)}"]`).forEach((el) => {
+        if (el.hasAttribute('data-code-box')) return el.remove()
+        el.removeAttribute('data-code')
+        if (el.getAttribute('data-enter') !== 'code') return
+        el.removeAttribute('data-enter')
+        el.removeAttribute('data-step')
+      })
       const { [id]: _, ...codes } = slide.codes!
       patch(slide.id, { html: page.body.innerHTML, codes: Object.keys(codes).length ? codes : undefined })
-      return text('The code element is removed.')
+      return text('The code is removed.')
     },
 
     edit_style: (args) => {

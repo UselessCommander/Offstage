@@ -5,6 +5,8 @@
   const STEPS = false
   const OWN = null
   const CODES = null
+  /** Kun koden på ét element, når den bliver prøvet i editoren. */
+  const ONLY = ''
   const own = OWN && sfOwn(OWN)
 
   // Slides er isolerede, så navigationstaster sendes op til appen herfra.
@@ -70,16 +72,21 @@
   let playing = []
   let visible = false
   const boxes = CODES && sfCodeBoxes(CODES, root)
+  const coded = CODES && (STEPS || ONLY) ? sfCodeElements(CODES, root) : null
   // Næste slide indlæses på forhånd. Dets animationer står stille i begyndelsen, til det vises.
   function show() {
     visible = true
     page.setAttribute('data-sf-shown', '')
+    if (ONLY) return coded?.only(ONLY)
     playing.forEach((a) => a.cancel())
     playing = sfAuto(root()).flatMap((el) => sfPlayAll(el, sfMotion(el)))
     boxes?.start()
+    coded?.shown()
   }
   function hide() {
     visible = false
+    // Koden kan have sat hvad som helst i gang, så slidet begynder helt forfra.
+    if (coded?.used()) return location.reload()
     page.removeAttribute('data-sf-shown')
     playing.forEach((a) => a.cancel())
     playing = []
@@ -101,6 +108,8 @@
   let begun = false
   async function begin() {
     if (own) await own.arrive()
+    if (ONLY && coded) for (const id of Object.keys(CODES.codes)) if (id !== ONLY) CODES.codes[id] = { ...CODES.codes[id], css: '', js: '' }
+    coded?.prepare()
     boxes?.rest()
     if (own && STEPS) {
       const shown = visible
@@ -132,6 +141,12 @@
   })
   function reveal(count, animate) {
     steps.forEach((step, i) => step.forEach(({ el, of, effect }) => {
+      if (effect === 'code') {
+        // Elementet kan ses hele tiden. Kun koden venter på klikket.
+        if (loops.has(el) === i < count) return
+        i < count ? loops.set(el, []) : loops.delete(el)
+        return coded?.step(el, i < count)
+      }
       if (i >= count) {
         loops.get(el)?.forEach((a) => a.cancel())
         loops.delete(el)
@@ -143,6 +158,7 @@
       const motion = sfMotion(of, effect)
       loops.set(el, sfPlay(el, animate ? motion : { ...motion, effect: 'none', wait: 0 }))
       if (visible) boxes?.start(el)
+      if (visible) coded?.shown(el)
     }))
   }
 

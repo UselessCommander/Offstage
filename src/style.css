@@ -202,7 +202,6 @@ input[type=checkbox], input[type=radio] { width: 17px; height: 17px; margin: 0; 
   .strip .segment button { padding: 0 7px; gap: 5px; }
   .strip .tools .tool { width: 31px; }
   .panel > .tabs button { padding: 0 10px; }
-  .panel > .tabs .icon { display: none; }
 }
 
 /* Slides */
@@ -246,7 +245,7 @@ input[type=checkbox], input[type=radio] { width: 17px; height: 17px; margin: 0; 
 .panel-area { border-left: 1px solid var(--line); }
 .panel { height: 100%; display: flex; flex-direction: column; }
 .panel > .tabs { flex: none; padding: 6px 8px 0; border-bottom: 1px solid var(--line); justify-content: space-between; }
-.panel > .tabs button { gap: 4px; padding: 0 5px; font-size: 13px; }
+.panel > .tabs button { flex-direction: column; gap: 3px; min-height: 50px; padding: 0 5px; font-size: 13px; line-height: 1.1; }
 .design { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 20px; }
 .design section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 16px 0; }
 .design section + section { border-top: 1px solid var(--line); }
@@ -391,6 +390,9 @@ progress { width: 100%; accent-color: var(--accent); }
 .hits button { display: grid; grid-template-columns: 62px minmax(0, 1fr); justify-content: start; gap: 8px; width: 100%; text-align: left; }
 .hits button span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .hits mark { background: color-mix(in srgb, var(--light) 55%, transparent); color: inherit; }
+.playing { position: absolute; inset: 0; z-index: 3; background: var(--bg); }
+.element-code .code { width: 100%; height: 128px; margin: 0; background: var(--field); font-size: 12.5px; resize: vertical; }
+.element-code code { font: 12px ui-monospace, Consolas, monospace; color: var(--text); }
 dialog.coder { width: min(1240px, 95vw); }
 .coder-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; height: min(560px, 62vh); }
 .coder-write { display: flex; flex-direction: column; gap: 8px; min-height: 0; }

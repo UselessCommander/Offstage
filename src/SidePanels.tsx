@@ -34,7 +34,7 @@ export function LayersPanel({ layers, onSelect, onMenu }: { layers: Layer[]; onS
         <li key={l.path}>
           <button aria-pressed={l.selected} style={{ paddingLeft: 10 + Math.min(l.depth, 8) * 14 }} onClick={(e) => onSelect(l.path, e.shiftKey || e.metaKey)}
             onContextMenu={(e) => { if (!l.selected) onSelect(l.path, false); onMenu(e.clientX, e.clientY) }}>
-            <Icon name={LAYER[l.kind]} size={16} /><span>{l.name}</span>{l.locked && <Icon name="lock" size={14} />}
+            <Icon name={LAYER[l.kind]} size={16} /><span>{l.name}</span>{l.coded && <Icon name="code" size={14} />}{l.locked && <Icon name="lock" size={14} />}
           </button>
         </li>
       ))}

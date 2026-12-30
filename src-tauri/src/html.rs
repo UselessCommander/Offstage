@@ -518,7 +518,7 @@ static ALIGN: LazyLock<String> = LazyLock::new(|| include_str!("align.js").repla
 static STEP: LazyLock<String> =
     LazyLock::new(|| format!("{}\n{}", include_str!("steps.js"), include_str!("motion.js")).replace("export function", "function"));
 /// Skjuler det, der venter på et klik, også før scriptet er klar.
-const WAITING: &str = "<style>html:not([data-sf-ready]) [data-step],[data-sf-off]{opacity:0!important;pointer-events:none!important}\
+const WAITING: &str = "<style>html:not([data-sf-ready]) [data-step]:not([data-enter=code]),[data-sf-off]{opacity:0!important;pointer-events:none!important}\
 html:not([data-sf-shown]) *,html:not([data-sf-shown]) *::before,html:not([data-sf-shown]) *::after{animation-play-state:paused!important}\
 html:not([data-sf-shown]) [data-enter]:not([data-step]):not([data-enter=none]){opacity:0!important}</style>";
 /// En bevægelse, der er valgt i Offstage, kommer i stedet for den, der stod i filens CSS.
@@ -577,10 +577,10 @@ fn setup(source: &Source, slide: &Slide, look: Option<&Look>) -> String {
 
 #[cfg(test)]
 pub fn document(source: &Source, slide: &Slide, mode: Mode, nonce: &str) -> String {
-    render(source, slide, mode, nonce, None)
+    render(source, slide, mode, nonce, None, "")
 }
 
-pub fn render(source: &Source, slide: &Slide, mode: Mode, nonce: &str, look: Option<&Look>) -> String {
+pub fn render(source: &Source, slide: &Slide, mode: Mode, nonce: &str, look: Option<&Look>, only: &str) -> String {
     if mode == Mode::Code {
         let faces = literal(&serde_json::Value::String(faces(&source.head)));
         return format!("<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{{margin:0;background:transparent;overflow:hidden}}</style></head><body><script>{}\nsfCodeHost({faces})</script></body></html>", *CODE);
@@ -597,6 +597,7 @@ pub fn render(source: &Source, slide: &Slide, mode: Mode, nonce: &str, look: Opt
         let bridge = sized(BRIDGE).replacen("const SCROLL = false", &format!("const SCROLL = {}", slide.scroll), 1)
             .replacen("const STEPS = false", &format!("const STEPS = {}", mode == Mode::Steps), 1)
             .replacen("const OWN = null", &format!("const OWN = {own}"), 1)
+            .replacen("const ONLY = ''", &format!("const ONLY = '{only}'"), 1)
             .replacen("const CODES = null", &format!("const CODES = {codes}"), 1);
         let code = if slide.codes.is_empty() { "" } else { CODE.as_str() };
         format!("{}{MOVED}<script data-sf-own>{}\n{OWN}\n{code}\n{bridge}</script>", if mode == Mode::Steps { WAITING } else { "" }, *STEP)

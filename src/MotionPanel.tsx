@@ -23,7 +23,7 @@ const LOOPS: [string, string, IconName, Keyframe[]][] = [
   ['spin', 'Drej rundt', 'around', [{ rotate: '0deg' }, { rotate: '360deg' }]],
   ['blink', 'Blink', 'blink', [{}, { opacity: 0.15 }, {}]],
 ]
-export const effectName = (id: string) => EFFECTS.find(([e]) => e === id)?.[1] ?? 'Bevægelse'
+export const effectName = (id: string) => id === 'code' ? 'Kode' : EFFECTS.find(([e]) => e === id)?.[1] ?? 'Bevægelse'
 export const loopName = (id: string) => LOOPS.find(([e]) => e === id)?.[1] ?? ''
 const SIDES: [string, string, IconName][] = [['left', 'Fra venstre', 'arrowRight'], ['right', 'Fra højre', 'arrowLeft'], ['top', 'Oppefra', 'arrowDown'], ['bottom', 'Nedefra', 'arrowUp']]
 
@@ -49,11 +49,12 @@ export function MotionPanel({ info, canvas, number, section }: {
 }) {
   const { motion } = info
   const send = (part: Record<string, unknown>) => canvas()?.send('step', part)
-  const moving = motion.effect !== 'none'
+  const moving = !['none', 'code'].includes(motion.effect)
   return (
     <>
       {section('Sådan kommer det frem', (
         <>
+          {motion.effect === 'code' && <p className="muted">Koden på elementet starter ved det her klik.</p>}
           <Tiles label="Bevægelse" items={EFFECTS} value={motion.effect} onPick={(effect) => send({ effect })} />
           {['fly', 'slide', 'wipe'].includes(motion.effect) && (
             <div className="line">

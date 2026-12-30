@@ -132,3 +132,215 @@ export function sfCodeHost(faces) {
   })
   parent.postMessage({ offstage: 'code', type: 'host' }, '*')
 }
+
+// ---------- Kode på almindelige elementer ----------
+
+/** Gør CSS'en til kun at gælde elementet og det, der ligger i det. `element` og `:scope` er elementet selv. */
+export function sfScope(css, id) {
+  const own = `[data-sf-c="${id}"]`.repeat(4)
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const holder = document.createElement('style')
+  holder.media = 'not all'
+  holder.textContent = text.includes('{') ? text.replace(/(^|[\s,>+~(}])element(?=[\s,>+~:.#[{)])/g, '$1:scope') : `:scope{${text}}`
+  document.head.append(holder)
+  const names = new Set()
+  const split = (selector) => {
+    const parts = ['']
+    let depth = 0
+    for (const c of selector) {
+      if (c === '(' || c === '[') depth++
+      if (c === ')' || c === ']') depth--
+      if (c === ',' && !depth) parts.push('')
+      else parts[parts.length - 1] += c
+    }
+    return parts.map((p) => p.trim())
+  }
+  const scoped = (selector) => split(selector).flatMap((s) => {
+    const whole = s.replace(/^(:root|html|body)(?=$|[\s:.>[])/, ':scope')
+    if (/:scope|&/.test(whole)) return whole.replace(/:scope|&/g, own)
+    const at = whole.search(/::|:(before|after|first-letter|first-line)\b/)
+    return [`${own} ${whole}`, at < 0 ? whole + own : whole.slice(0, at) + own + whole.slice(at)]
+  }).join(',')
+  const find = (rules) => { for (const r of rules) r.type === 7 ? names.add(r.name) : r.cssRules && r.type !== 1 && find(r.cssRules) }
+  const renamed = (body) => body.replace(/(animation(?:-name)?\s*:)([^;}]+)/g, (_, start, value) => start + value.replace(/[\w-]+/g, (w) => (names.has(w) ? `${w}-${id}` : w)))
+  const print = (rules) => [...rules].map((r) => {
+    if (r.type === 1) return `${scoped(r.selectorText)}{${renamed(r.cssText.slice(r.cssText.indexOf('{') + 1, r.cssText.lastIndexOf('}')))}}`
+    if (r.type === 7) return r.cssText.replace(/^(@[\w-]*keyframes\s+)[^\s{]+/, `$1${r.name}-${id}`)
+    if (r.cssRules) return `${r.cssText.slice(0, r.cssText.indexOf('{'))}{${print(r.cssRules)}}`
+    return r.cssText
+  }).join('\n')
+  let out = ''
+  try {
+    find(holder.sheet.cssRules)
+    out = print(holder.sheet.cssRules)
+  } finally {
+    holder.remove()
+  }
+  return out
+}
+
+/** Kører kode på elementer, mens der præsenteres. Elementerne selv bliver aldrig rørt: koden får en kopi. */
+export function sfCodeElements(setup, root) {
+  const states = new Map()
+  const urls = new Map()
+  const PLACE = ['position', 'left', 'top', 'right', 'bottom', 'inset', 'width', 'height', 'min-width', 'min-height', 'max-width', 'max-height', 'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'rotate', 'scale', 'translate', 'transform', 'z-index', 'flex', 'flex-grow', 'flex-shrink', 'flex-basis', 'align-self', 'justify-self', 'order', 'float']
+  const LOOK = ['display', 'flex-direction', 'flex-wrap', 'align-items', 'justify-content', 'align-content', 'justify-items', 'row-gap', 'column-gap', 'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'word-spacing', 'text-align', 'text-transform', 'text-decoration-line', 'white-space',
+    'background-color', 'background-image', 'background-size', 'background-position', 'background-repeat', 'background-clip', '-webkit-text-fill-color', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-radius', 'box-shadow', 'text-shadow', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'opacity', 'object-fit', 'object-position', 'clip-path', 'filter', 'list-style-type', 'fill', 'stroke', 'stroke-width', 'overflow-x', 'overflow-y']
+  const read = (el, names) => { const s = getComputedStyle(el); return names.map((n) => s.getPropertyValue(n)) }
+  const sheet = (text) => {
+    const style = document.createElement('style')
+    style.textContent = text
+    document.head.append(style)
+    return style
+  }
+
+  /** En usynlig holder tager plads, rotation og lag, så koden frit kan flytte og skalere elementet i den. */
+  function prepare() {
+    for (const el of root().querySelectorAll('[data-code]:not([data-code-box])')) {
+      const id = el.getAttribute('data-code')
+      const code = setup.codes[id]
+      if (!setup.run || !code || states.has(id) || (!code.css.trim() && !code.js.trim())) continue
+      const s = getComputedStyle(el)
+      const state = { id, code, plain: el, holder: null, live: null, copy: null, base: null, style: null, started: false, failed: false }
+      const vars = setup.vars.split(';').filter((v) => !s.getPropertyValue(v.slice(0, v.indexOf(':'))).trim()).join(';')
+      const copy = el.cloneNode(true)
+      copy.setAttribute('data-sf-c', id)
+      state.copy = copy
+      let rules = `[data-sf-c="${id}"]{${vars}}`
+      if (!/^(table|list-item|inline$|contents|none|ruby)/.test(s.display)) {
+        const nodes = [el, ...el.querySelectorAll('*')].slice(0, 400)
+        const before = nodes.map((n) => read(n, LOOK))
+        const holder = state.holder = document.createElement('sf-holder')
+        // Oplæggets egne regler må ikke ramme holderen.
+        holder.style.all = 'unset'
+        const box = el.getBoundingClientRect()
+        const size = (name, sides, whole) => {
+          const inner = parseFloat(s.getPropertyValue(name))
+          if (!Number.isFinite(inner)) return whole ?? box[name]
+          return s.boxSizing === 'border-box' ? inner : sides.reduce((sum, side) => sum + (parseFloat(s.getPropertyValue(`padding-${side}`)) || 0) + (parseFloat(s.getPropertyValue(`border-${side}-width`)) || 0), inner)
+        }
+        // Med decimaler, ellers kan en tekst knække over på en ny linje.
+        const [w, h] = [size('width', ['left', 'right'], el.offsetWidth), size('height', ['top', 'bottom'], el.offsetHeight)]
+        const free = s.position === 'absolute' || s.position === 'fixed'
+        const kept = Object.fromEntries(['marginTop', 'marginRight', 'marginBottom', 'marginLeft', 'rotate', 'scale', 'translate', 'transform', 'transformOrigin', 'zIndex', 'alignSelf', 'justifySelf', 'order', 'cssFloat', 'gridRowStart', 'gridRowEnd', 'gridColumnStart', 'gridColumnEnd', 'verticalAlign'].map((n) => [n, s[n]]))
+        Object.assign(holder.style, kept, { position: free ? s.position : 'relative', left: s.left, top: s.top, width: `${w}px`, height: `${h}px`, boxSizing: 'border-box', flex: '0 0 auto', display: s.display.startsWith('inline') ? 'inline-block' : 'block' })
+        // Stilen fra elementet flyttes til en regel, så koden kan ændre den uden !important.
+        const triple = `[data-sf-c="${id}"]`.repeat(3)
+        const own = [...copy.style].filter((n) => !PLACE.includes(n)).map((n) => `${n}:${copy.style.getPropertyValue(n)}${copy.style.getPropertyPriority(n) ? '!important' : ''}`)
+        const rest = 'position:relative;left:auto;top:auto;right:auto;bottom:auto;box-sizing:border-box;width:100%;height:100%;min-width:0;min-height:0;max-width:none;max-height:none;margin:0;rotate:none;scale:none;translate:none;transform:none;z-index:auto'
+        copy.removeAttribute('style')
+        rules += `${triple}{${rest};${own.join(';')}}`
+        el.replaceWith(holder)
+        holder.append(copy)
+        const first = sheet(rules)
+        // Regler som ".kort > h2" rammer ikke gennem holderen, så forskellen lægges til.
+        ;[copy, ...copy.querySelectorAll('*')].slice(0, 400).forEach((node, i) => {
+          const now = read(node, LOOK)
+          const lost = LOOK.flatMap((n, k) => (now[k] === before[i][k] ? [] : [`${n}:${before[i][k]}`]))
+          if (!lost.length) return
+          if (i) node.setAttribute('data-sf-n', `${id}-${i}`)
+          rules += `${i ? `[data-sf-n="${id}-${i}"]`.repeat(3) : triple}{${lost.join(';')}}`
+        })
+        first.textContent = rules
+        state.base = first
+      } else {
+        el.replaceWith(copy)
+        state.base = sheet(rules)
+      }
+      state.live = copy
+      state.copy = copy.cloneNode(true)
+      states.set(id, state)
+    }
+  }
+
+  function reset(state) {
+    if (!state.started) return
+    const fresh = state.copy.cloneNode(true)
+    fresh.toggleAttribute('data-sf-off', state.live.hasAttribute('data-sf-off'))
+    if (state.holder) state.holder.replaceChildren(fresh)
+    else state.live.replaceWith(fresh)
+    state.live = fresh
+    state.style?.remove()
+    state.style = null
+    state.started = false
+  }
+  /** Går koden i stykker, kommer det rigtige element tilbage. Publikum ser aldrig fejlen. */
+  function fail(state, message, line) {
+    if (state.failed) return
+    state.failed = true
+    state.plain.toggleAttribute('data-sf-off', state.live.hasAttribute('data-sf-off'))
+    ;(state.holder ?? state.live).replaceWith(state.plain)
+    state.style?.remove()
+    state.base?.remove()
+    parent.postMessage({ offstage: 'code-fail', id: state.id, message: String(message).slice(0, 400), line: Math.max(0, line - 1) || 0 }, '*')
+  }
+  const lineOf = (error) => Number(String(error?.stack ?? '').match(/blob:[^\s)]*?:(\d+)/)?.[1] ?? error?.line) || 0
+
+  function start(state) {
+    if (state.failed || state.live.closest('[data-sf-off]')) return
+    reset(state)
+    state.started = true
+    try {
+      if (state.code.css.trim()) state.style = sheet(sfScope(state.code.css, state.id))
+    } catch (e) { return fail(state, e.message, 0) }
+    if (!state.code.js.trim()) return
+    const live = state.live
+    const key = `sf${Math.random().toString(36).slice(2)}`
+    window[key] = (work) => {
+      delete window[key]
+      if (state.live !== live || state.failed) return
+      work(live).catch((e) => fail(state, e?.message ?? e, lineOf(e)))
+    }
+    const script = document.createElement('script')
+    script.src = URL.createObjectURL(new Blob([`${key}(async function (element) {\n${state.code.js}\n})`], { type: 'text/javascript' }))
+    urls.set(script.src, state)
+    script.onload = script.onerror = () => script.remove()
+    document.head.append(script)
+  }
+  addEventListener('error', (e) => {
+    const state = urls.get(e.filename)
+    if (!state) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    fail(state, e.message, e.lineno)
+  }, true)
+  addEventListener('unhandledrejection', (e) => {
+    const found = [...urls].find(([url]) => String(e.reason?.stack ?? '').includes(url))
+    if (!found) return
+    e.preventDefault()
+    fail(found[1], e.reason.message, lineOf(e.reason))
+  })
+
+  const at = (target) => [...states.values()].find((s) => !s.failed && (s.holder ?? s.live).contains(target))
+  addEventListener('click', (e) => {
+    const state = at(e.target)
+    if (!state) return
+    if (e.isTrusted) parent.postMessage({ offstage: 'code-input', id: '', x: e.clientX / innerWidth, y: e.clientY / innerHeight }, '*')
+    if (state.code.start === 'click') start(state)
+  }, true)
+  addEventListener('message', (e) => {
+    if (e.source !== parent || e.data?.offstage !== 'code-do' || e.data.id) return
+    document.elementFromPoint(e.data.x * innerWidth, e.data.y * innerHeight)?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: e.data.x * innerWidth, clientY: e.data.y * innerHeight }))
+  })
+  let over = null
+  addEventListener('pointerover', (e) => {
+    const state = at(e.target) ?? null
+    if (state === over) return
+    if (over?.code.start === 'hover' && !over.failed) reset(over)
+    over = state
+    if (state?.code.start === 'hover') start(state)
+  }, true)
+
+  return {
+    prepare,
+    /** Når slidet eller elementet kommer frem. */
+    shown: (el) => states.forEach((s) => {
+      if (s.started || (el && !el.contains(s.live) && !(s.holder ?? s.live).contains(el))) return
+      if (!s.code.start || s.code.start === 'show' || (el && s.code.start === 'next')) start(s)
+    }),
+    /** Det klik, som koden venter på. `of` er elementet, som det så ud, da klikkene blev talt. */
+    step: (of, on) => { const s = states.get(of.getAttribute('data-code')); if (s && !s.failed) on ? start(s) : reset(s) },
+    only: (id) => { const s = states.get(id); if (s) start(s) },
+    used: () => [...states.values()].some((s) => s.started || s.failed),
+  }
+}

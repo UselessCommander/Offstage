@@ -2,6 +2,16 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.8.0
+
+- **Kode på alt.** Vælg en tekst, et billede eller en form, og åbn fanen Kode i højre side. Der er plads til CSS og JavaScript.
+- Vælg, hvornår koden starter: når slidet vises, ved næste klik i præsentationen, ved klik på elementet eller når musen er over det.
+- Afspil viser effekten og nulstiller bagefter. Du kan stadig rette teksten eller skifte billedet, uden at koden forsvinder.
+- Går koden i stykker, ser publikum bare elementet, som det plejer at være. Fejlen står i fanen Kode.
+- Claude og andre AI'er kan give elementer kode, rette den og fjerne den.
+
+I Kollab skal alle have 1.8.
+
 ## 1.7.0
 
 - **Kodeelementer.** Sæt HTML, CSS og JavaScript ind som et element på slidet, og se det med det samme, mens du skriver. Åbn Kode i menuen til venstre. Der er tre eksempler at begynde med.

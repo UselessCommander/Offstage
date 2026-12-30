@@ -76,7 +76,7 @@ pub fn preview(app: &tauri::AppHandle, request: &Request<Vec<u8>>) -> Response<V
         library::Preview::Slide(found) => {
             let (deck, id) = *found;
             let slide = deck.slides.iter().find(|s| s.id == id)?;
-            Some((key, html::render(deck.sources.get(&slide.source)?, slide, html::Mode::Still, &nonce(), deck.look.as_ref()).into_bytes()))
+            Some((key, html::render(deck.sources.get(&slide.source)?, slide, html::Mode::Still, &nonce(), deck.look.as_ref(), "").into_bytes()))
         }
     });
     match body {
@@ -142,7 +142,8 @@ pub fn respond(state: &AppState, request: &Request<Vec<u8>>, wait: bool) -> Resp
             q if q.contains("&steps") => html::Mode::Steps,
             _ => html::Mode::Live,
         };
-        let body = html::render(source, slide, mode, &nonce(), look).into_bytes();
+        let only = query.split("&only=").nth(1).unwrap_or_default().split('&').next().filter(|id| deck::valid_id(id)).unwrap_or_default();
+        let body = html::render(source, slide, mode, &nonce(), look, only).into_bytes();
         return base().header(header::CONTENT_TYPE, mime(file)).body(body).unwrap();
     }
 
