@@ -63,14 +63,15 @@ const SCALES: Scale[] = [
   pair('agree', 'disagree', ['strongly', 'completely']), pair('satisfied', 'dissatisfied', ['very', 'extremely']), pair('likely', 'unlikely', ['very', 'extremely']), pair('easy', 'difficult', ['very', 'extremely']),
   { id: 'grad', middle: -1, labels: ['i meget høj grad', 'i høj grad', 'i nogen grad', 'i mindre grad', 'i lav grad', 'i ringe grad', 'i meget lav grad', 'slet ikke'] },
   { id: 'mængde', middle: -1, labels: ['rigtig meget', 'meget', 'en del', 'noget', 'lidt', 'meget lidt', 'slet ikke', 'intet', 'ingen'] },
-  { id: 'hyppighed', middle: -1, labels: ['altid', 'flere gange om dagen', 'flere gange dagligt', 'hver dag', 'dagligt', 'daglig', 'næsten dagligt', 'næsten hver dag', 'næsten altid', 'meget ofte', 'ofte', 'flere gange om ugen', 'et par gange om ugen', 'ugentligt', 'ugentlig', 'en gang om ugen', '1 gang om ugen', 'flere gange om måneden', 'et par gange om måneden', 'månedligt', 'månedlig', 'en gang om måneden', '1 gang om måneden', 'jævnligt', 'nogle gange', 'af og til', 'en gang imellem', 'engang imellem', 'sjældnere', 'sjældent', 'meget sjældent', 'næsten aldrig', 'har prøvet det', 'aldrig'] },
+  { id: 'hyppighed', middle: -1, labels: ['altid', 'flere gange om dagen', 'flere gange dagligt', 'hver dag', 'dagligt', 'daglig', 'dagligt eller næsten dagligt', 'næsten dagligt', 'næsten hver dag', 'næsten altid', 'meget ofte', 'ofte', 'flere gange om ugen', 'et par gange om ugen', 'ugentligt', 'ugentlig', 'en gang om ugen', '1 gang om ugen', 'flere gange om måneden', 'et par gange om måneden', 'månedligt', 'månedlig', 'en gang om måneden', '1 gang om måneden', '1-3 gange i alt', 'jævnligt', 'nogle gange', 'af og til', 'en gang imellem', 'engang imellem', 'sjældnere', 'sjældent', 'meget sjældent', 'næsten aldrig', 'har prøvet det', 'aldrig'] },
   { id: 'frequency', middle: -1, labels: ['always', 'daily', 'very often', 'often', 'weekly', 'monthly', 'sometimes', 'occasionally', 'rarely', 'seldom', 'never'] },
+  { id: 'kendskab', middle: -1, labels: ['meget godt kendskab', 'godt kendskab', 'nogenlunde kendskab', 'noget kendskab', 'lidt kendskab', 'begrænset kendskab', 'meget lidt kendskab', 'meget begrænset kendskab', 'intet kendskab', 'ingen kendskab'] },
   { id: 'niveau', middle: -1, labels: ['ekspert', 'meget højt', 'højt', 'øvet', 'middel', 'let øvet', 'lavt', 'begynder', 'meget lavt', 'ingen erfaring'] },
   { id: 'ja', middle: -1, labels: ['ja', 'yes', 'ja, helt sikkert', 'ja, måske', 'delvist', 'til dels', 'måske', 'maybe', 'nej', 'no'] },
   { id: 'dage', middle: -1, labels: ['mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag', 'søndag'] },
   { id: 'måneder', middle: -1, labels: ['januar', 'februar', 'marts', 'april', 'maj', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'december'] },
 ]
-const LAST = /^(ved ikke|ved det ikke|jeg ved det ikke|ikke relevant|ønsker ikke at (svare|oplyse).*|vil ikke (svare|oplyse).*|andet.*|andre.*|other.*|don'?t know|not applicable|n\/?a|prefer not.*|ingen af.*|none of.*)$/
+const LAST = /^(ved ikke|ved det ikke|jeg ved det ikke|ikke relevant|ønsker ikke at (svare|oplyse).*|vil ikke (svare|oplyse).*|andet.*|andre.*|other.*|don'?t know|not applicable|n\/?a|prefer not.*|kan ikke huske.*|husker ikke.*|ingen af.*|intet af.*|none of.*)$/
 const last = (label: string) => LAST.test(norm(label))
 
 /** "18-24 år", "Under 18", "65+" og "1 - Meget enig". */
@@ -96,7 +97,9 @@ function order(labels: string[], count: (label: string) => number): Order {
   if (main.length > 1) {
     for (const scale of SCALES) {
       const place = (l: string) => {
-        const at = scale.labels.indexOf(norm(l).replace(/^\d+ ?[-–)] ?/, ''))
+        const told = norm(l).replace(/é/g, 'e').replace(/^(cirka|ca) /, '')
+        const whole = scale.labels.indexOf(told)
+        const at = whole >= 0 ? whole : scale.labels.indexOf(told.replace(/^\d+ ?[-–)] ?/, ''))
         return at >= 0 ? at : NEUTRAL.test(norm(l)) && scale.middle >= 0 ? scale.middle + 0.5 : -1
       }
       if (main.every((l) => place(l) >= 0)) {
@@ -150,6 +153,8 @@ function bins(values: number[]) {
 // ---------- Én kolonne ----------
 
 const MOST = 12
+/** Står det i spørgsmålet, at man vælger svar, er det ikke fritekst, heller ikke når få har svaret, og alle svarer forskelligt. */
+const CHOICE = /(vælge?|sæt|markér|marker|angiv) (gerne )?(\S+ )?(flere|et eller flere|ét eller flere|alle (der|som|de|det|relevante)|et svar|ét svar|kryds)|flere svar|select (all|one|multiple)|choose (all|one|multiple)|multiple answers|check all/i
 type Column = { key: string; title: string; cells: Cell[] }
 type Found = { question: Question; scale: string } | Skipped
 
@@ -238,7 +243,7 @@ function column({ key, title, cells }: Column): Found {
   const distinct = [...count.keys()]
   const length = distinct.reduce((sum, l) => sum + l.length, 0) / distinct.length
   const once = distinct.filter((l) => count.get(l) === 1).length
-  if (!several && ((distinct.length > MOST && once > distinct.length * 0.6) || (length > 45 && once > distinct.length * 0.6) || (n >= 4 && distinct.length === n && length > 14))) {
+  if (!several && !(CHOICE.test(title) && length <= 90) && ((distinct.length > MOST && once > distinct.length * 0.6) || (length > 45 && once > distinct.length * 0.6) || (n >= 4 && distinct.length === n && length > 14))) {
     return { title, why: 'text' }
   }
   const sorted = order(distinct, (l) => count.get(l)!)
