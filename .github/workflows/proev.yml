@@ -11,10 +11,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - uses: dtolnay/rust-toolchain@stable
       - shell: pwsh
         run: |
-          npm ci; npm run installer
+          gh release download v1.11.0 -p '*.exe' -D Installation
           $f = (Get-ChildItem Installation/*.exe)[0].FullName
           Start-Process -Wait $f -ArgumentList '/S'
           ./proev/koer.ps1
