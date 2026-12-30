@@ -1,0 +1,20 @@
+name: Proev opdatering
+on: { push: { branches: [proev-opdatering] } }
+permissions: { contents: read }
+jobs:
+  win:
+    strategy: { fail-fast: false, matrix: { mcp: ["nej"] } }
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env: { GH_TOKEN: "${{ github.token }}", MCP: "${{ matrix.mcp }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+      - shell: pwsh
+        run: |
+          npm ci; npm run installer
+          $f = (Get-ChildItem Installation/*.exe)[0].FullName
+          Start-Process -Wait $f -ArgumentList '/S'
+          ./proev/koer.ps1
