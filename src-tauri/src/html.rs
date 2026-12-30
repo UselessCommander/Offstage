@@ -521,8 +521,8 @@ const INSPECT: &str = include_str!("inspect.js");
 const REVEAL: &str = include_str!("reveal.js");
 const EDIT: &str = include_str!("edit.js");
 static CODE: LazyLock<String> = LazyLock::new(|| include_str!("code.js").replace("export function", "function").replace("</script", "<\\/script"));
-/// Skrevet som modul, fordi frontend også bruger den.
-static ALIGN: LazyLock<String> = LazyLock::new(|| include_str!("align.js").replace("export function", "function"));
+/// Skrevet som moduler, fordi frontend også bruger dem.
+static ALIGN: LazyLock<String> = LazyLock::new(|| format!("{}\n{}", include_str!("align.js"), include_str!("words.js")).replace("export function", "function"));
 
 static FOOT: LazyLock<String> = LazyLock::new(|| include_str!("foot.js").replace("export function", "function"));
 

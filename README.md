@@ -145,6 +145,12 @@ I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 - **Bund:** tekst, dato og nummer ligger på præsentationen og ikke i slidets HTML (`foot.js`).
 - **Lyd og video:** `data-autoplay` starter, når slidet vises, og ikke når det bliver indlæst.
 
+## Stavekontrol
+
+Offstage har sin egen, så den virker ens på Mac og Windows og uden internet. Ord skal findes i enten den danske, den amerikanske eller den britiske ordbog. Ord, du selv lægger ind, ligger i `ordbog.txt` i appens mappe. Den slås til og fra i **Fil**.
+
+Ordbøgerne ligger i `src-tauri/dictionaries/` med deres licenser: dansk fra [Stavekontrolden](http://www.stavekontrolden.dk) (GPL 2.0, LGPL 2.1 eller MPL 1.1) og engelsk fra [SCOWL](http://wordlist.aspell.net). De læses med [spellbook](https://github.com/helix-editor/spellbook).
+
 ## Kode
 
 - **Kodeelementer:** Indsæt → Kode og snippets. HTML, CSS og JavaScript kører i en isoleret iframe (`srcdoc`, `sandbox="allow-scripts"`), starter forfra, når slidet vises, og stopper, når det forlades.
