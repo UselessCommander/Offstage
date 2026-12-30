@@ -13,7 +13,7 @@ jobs:
         with: { node-version: 22 }
       - shell: pwsh
         run: |
-          gh release download v1.11.0 -p '*.exe' -D Installation
+          gh release download v1.12.0 -p '*.exe' -D Installation
           $f = (Get-ChildItem Installation/*.exe)[0].FullName
           Start-Process -Wait $f -ArgumentList '/S'
           ./proev/koer.ps1
