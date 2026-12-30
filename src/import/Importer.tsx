@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useRef, useState } from 'react'
 import type { Deck, Slide } from '../deck'
+import { Icon, type IconName } from '../ui/Icon'
 import { Dialog } from '../Dialog'
 import {
   type Block, type Decision, groupsOf, type Measure, PageFrame, type Part, suggest, widthFor, widthForPage,
@@ -186,11 +187,11 @@ export function Importer({ input, onDone, onClose, onFailed }: Props) {
   }
   const extras = [...new Set((page?.blocks ?? []).flatMap((b, i) => (b.extra && skipped.has(i) ? [b.extra] : [])))]
 
-  const options: [Choice, string, string][] = [
-    ['split', 'Del op i slides', kept.length ? `Bliver til ${kept.length} ${kept.length === 1 ? 'slide' : 'slides'}. Ret snittene på siden til venstre.` : 'Alt er udeladt. Tag mindst én del med.'],
-    ['fit', 'Hele siden på ét slide', whole > 2560 ? 'Siden er lang, så teksten bliver meget lille.' : 'Alt bliver skaleret, så det kan ses på én gang.'],
-    ['scroll', 'Behold som side', 'Bliver til ét slide, du kan scrolle i, mens du præsenterer. Godt til en prototype.'],
-    ['ai', 'Få en AI til at lave den om', 'Kopiér et prompt med koden, og sæt svaret ind her i Offstage.'],
+  const options: [Choice, string, string, IconName][] = [
+    ['split', 'Del op i slides', kept.length ? `Bliver til ${kept.length} ${kept.length === 1 ? 'slide' : 'slides'}. Ret snittene på siden til venstre.` : 'Alt er udeladt. Tag mindst én del med.', 'split'],
+    ['fit', 'Hele siden på ét slide', whole > 2560 ? 'Siden er lang, så teksten bliver meget lille.' : 'Alt bliver skaleret, så det kan ses på én gang.', 'slide'],
+    ['scroll', 'Behold som side', 'Bliver til ét slide, du kan scrolle i, mens du præsenterer. Godt til en prototype.', 'prototype'],
+    ['ai', 'Få en AI til at lave den om', 'Kopiér et prompt med koden, og sæt svaret ind her i Offstage.', 'ai'],
   ]
 
   if (code !== null) {
@@ -198,7 +199,7 @@ export function Importer({ input, onDone, onClose, onFailed }: Props) {
       <Dialog title="Det her er kildekode" onClose={onClose}>
         <p>Koden ligner React, Vue eller JavaScript. Den skal bygges, før den kan vises, så Offstage kan ikke lave slides af den direkte.</p>
         <p className="muted">Få en AI til at lave den om til HTML, og sæt svaret ind her i stedet.</p>
-        <div className="row"><button className="primary" onClick={() => copy(code)}>{copied ? 'Kopieret' : 'Kopiér prompt med koden'}</button></div>
+        <div className="row"><button className="primary" onClick={() => copy(code)}><Icon name="copy" />{copied ? 'Kopieret' : 'Kopiér prompt med koden'}</button></div>
       </Dialog>
     )
   }
@@ -213,9 +214,10 @@ export function Importer({ input, onDone, onClose, onFailed }: Props) {
           <div className="import-side">
             <p className="muted">Hvad skal der ske med den?</p>
             <div className="choices" role="radiogroup" aria-label="Hvad skal der ske med siden?">
-              {options.map(([id, title, text]) => (
+              {options.map(([id, title, text, icon]) => (
                 <label key={id} className={id === choice ? 'on' : ''}>
                   <input type="radio" name="import" checked={id === choice} onChange={() => setChoice(id)} />
+                  <Icon name={icon} size={22} />
                   <span><strong>{title}</strong><br />{text}</span>
                 </label>
               ))}
@@ -223,8 +225,8 @@ export function Importer({ input, onDone, onClose, onFailed }: Props) {
             {choice === 'split' && extras.length > 0 && <p className="muted">{list(extras).replace(/^./, (c) => c.toUpperCase())} er udeladt på forhånd.</p>}
             <div className="row">
               {choice === 'ai'
-                ? <button className="primary" onClick={() => copy(page.read.text)}>{copied ? 'Kopieret' : 'Kopiér prompt'}</button>
-                : <button className="primary" disabled={busy || (choice === 'split' && !kept.length)} onClick={finish}>{choice === 'split' ? `Lav ${kept.length} slides` : 'Lav slide'}</button>}
+                ? <button className="primary" onClick={() => copy(page.read.text)}><Icon name="copy" />{copied ? 'Kopieret' : 'Kopiér prompt'}</button>
+                : <button className="primary" disabled={busy || (choice === 'split' && !kept.length)} onClick={finish}><Icon name="slides" />{choice === 'split' ? `Lav ${kept.length} slides` : 'Lav slide'}</button>}
             </div>
           </div>
         )}

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { Icon } from '../ui/Icon'
 import type { Collab, Person } from './useCollab'
 
 const initials = (name: string) => name.split(/\s+/).map((w) => [...w][0] ?? '').join('').slice(0, 2).toUpperCase()
@@ -57,11 +58,11 @@ export function CollabDialog({ collab, empty, guarded, onDone }: Props) {
           <div className="stack">
             <p>Send koden til dem, der skal være med. De indsætter den under Kollab i deres Offstage.</p>
             <div className="tabs">
-              <button aria-pressed={!viewOnly} onClick={() => setViewOnly(false)}>Kan redigere</button>
-              <button aria-pressed={viewOnly} onClick={() => setViewOnly(true)}>Kan kun se</button>
+              <button aria-pressed={!viewOnly} onClick={() => setViewOnly(false)}><Icon name="edit" size={16} />Kan redigere</button>
+              <button aria-pressed={viewOnly} onClick={() => setViewOnly(true)}><Icon name="eye" size={16} />Kan kun se</button>
             </div>
             <textarea ref={field} className="invite" aria-label="Kode" readOnly value={code} onFocus={(e) => e.target.select()} />
-            <div className="row"><button className="primary" onClick={copy}>{copied ? 'Kopieret' : 'Kopiér kode'}</button></div>
+            <div className="row"><button className="primary" onClick={copy}><Icon name={copied ? 'check' : 'copy'} />{copied ? 'Kopieret' : 'Kopiér kode'}</button></div>
             <p className="muted">{viewOnly ? 'Med den her kode kan man følge med og se noter og kommentarer, men ikke ændre noget.' : 'Alle med koden kan se og ændre præsentationen.'} Din computer skal være tændt med Offstage åben imens.</p>
           </div>
         ) : (
@@ -75,7 +76,7 @@ export function CollabDialog({ collab, empty, guarded, onDone }: Props) {
           </ul>
         </div>
         <div className="row">
-          <button onClick={() => { void collab.stop(); onDone() }}>{hosting ? 'Stop for alle' : 'Forlad'}</button>
+          <button onClick={() => { void collab.stop(); onDone() }}><Icon name="stop" size={15} />{hosting ? 'Stop for alle' : 'Forlad'}</button>
         </div>
       </>
     )
@@ -90,14 +91,14 @@ export function CollabDialog({ collab, empty, guarded, onDone }: Props) {
       <div className="stack">
         <strong>Invitér andre til denne præsentation</strong>
         <div className="row">
-          <button className="primary" disabled={busy || empty} onClick={collab.host}>{busy ? 'Et øjeblik …' : 'Start samarbejde'}</button>
+          <button className="primary" disabled={busy || empty} onClick={collab.host}><Icon name="users" />{busy ? 'Et øjeblik …' : 'Start samarbejde'}</button>
         </div>
         {empty && <p className="muted">Åbn en præsentation, eller lav et slide først.</p>}
       </div>
       <div className="stack">
         <strong>Deltag med en kode</strong>
         <textarea className="invite" aria-label="Kode fra værten" spellCheck={false} placeholder="offstage-…" value={invitation} onChange={(e) => setInvitation(e.target.value)} />
-        <div className="row"><button disabled={busy || !invitation.trim()} onClick={join}>{busy ? 'Forbinder …' : 'Deltag'}</button></div>
+        <div className="row"><button disabled={busy || !invitation.trim()} onClick={join}><Icon name="join" />{busy ? 'Forbinder …' : 'Deltag'}</button></div>
       </div>
       {collab.error && <p className="alert" role="alert">{collab.error}</p>}
     </>

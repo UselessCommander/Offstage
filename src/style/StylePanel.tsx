@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Icon, Tool } from '../ui/Icon'
 import type { Deck } from '../deck'
 import { colorsIn, fontsIn, GOOGLE, mapping, recolor, refont, roles, similar, type Theme, THEMES } from './theme'
 
@@ -38,14 +39,14 @@ export function StylePanel({ deck, paper, onChange }: Props) {
         <span>{theme.name}</span>
         <span className="dots">{theme.accents.map((a) => <i key={a} style={{ background: a }} />)}</span>
       </button>
-      {remove && <button className="quiet" aria-label={`Slet stilen ${theme.name}`} onClick={remove}>Slet</button>}
+      {remove && <Tool icon="trash" label={`Slet stilen ${theme.name}`} onClick={remove} />}
     </li>
   )
 
   return (
     <div className="design">
       <section>
-        <h2>Farver i præsentationen</h2>
+        <h3>Farver i præsentationen</h3>
         <div className="used">
           {used.slice(0, 15).map((u, i) => (
             // Nøglen er pladsen, så vælgeren bliver åben, mens farven skifter.
@@ -58,7 +59,7 @@ export function StylePanel({ deck, paper, onChange }: Props) {
         {hasFiles && <p className="muted">Noget af stilen ligger i en CSS-fil, som ikke bliver ændret her.</p>}
       </section>
       <section>
-        <h2>Skrifttyper</h2>
+        <h3>Skrifttyper</h3>
         {fonts.slice(0, 4).map((f) => (
           <select key={f.name} aria-label={`Skift ${f.name}`} value={f.name} onChange={(e) => onChange((d) => refont(d, f.name, e.target.value))}>
             {![...LOCAL, ...GOOGLE].includes(f.name) && <option>{f.name}</option>}
@@ -69,7 +70,7 @@ export function StylePanel({ deck, paper, onChange }: Props) {
         {!fonts.length && <p className="muted">Præsentationen bruger computerens egen skrift.</p>}
       </section>
       <section>
-        <h2>Dine stilarter</h2>
+        <h3>Dine stilarter</h3>
         {own.length > 0 && <ul className="themes">{own.map((t) => card(t, () => save(own.filter((o) => o !== t))))}</ul>}
         <form className="save-style" onSubmit={(e) => {
           e.preventDefault()
@@ -78,12 +79,12 @@ export function StylePanel({ deck, paper, onChange }: Props) {
           setName('')
         }}>
           <input aria-label="Navn på stilen" placeholder="Fx firmaets navn" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} />
-          <button disabled={!name.trim() || !now.accents.length}>Gem</button>
+          <button disabled={!name.trim() || !now.accents.length}><Icon name="save" />Gem</button>
         </form>
         <p className="muted">Gemmer farver og skrifttyper herfra, så du kan bruge dem på andre præsentationer.</p>
       </section>
       <section>
-        <h2>Færdige farver</h2>
+        <h3>Færdige farver</h3>
         <ul className="themes">{THEMES.map((t) => card(t))}</ul>
       </section>
     </div>

@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useState } from 'react'
 import { type Deck, previewUrl } from './deck'
 import { Dialog } from './Dialog'
+import { Icon } from './ui/Icon'
 import { LazyFrame } from './LazyFrame'
 
 type Entry = { at: number; id: string; slides: [string, string, number | null][] }
@@ -49,7 +50,7 @@ export function HistoryDialog({ path, sync, onRestore, onClose }: Props) {
       <div className="row">
         <button className="primary" disabled={!chosen} onClick={() => {
           void invoke<Deck>('history_restore', { path, id: chosen!.id }).then((deck) => onRestore(deck, `${day(chosen!.at).toLowerCase()} kl. ${time(chosen!.at)}`)).catch((e) => setError(String(e)))
-        }}>Gå tilbage til den her</button>
+        }}><Icon name="history" />Gå tilbage til den her</button>
       </div>
       <p className="muted">Det, du har nu, bliver også gemt, og du kan fortryde. Alt fra det sidste døgn bliver gemt, og derefter én udgave om dagen i en måned.</p>
     </Dialog>

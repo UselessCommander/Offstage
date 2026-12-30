@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icon, Tool } from './ui/Icon'
 import type { Comment, Deck, Slide } from './deck'
 
 type Props = {
@@ -37,7 +38,7 @@ export function Comments({ deck, slide, onElement, name, setName, chosen, readOn
     <div className="design comments" ref={list}>
       {!readOnly && (
         <section>
-          <h2>{onElement ? 'Kommentér det valgte' : 'Kommentér slidet'}</h2>
+          <h3>{onElement ? 'Kommentér det valgte' : 'Kommentér slidet'}</h3>
           {!name.trim() && <input className="author" aria-label="Dit navn" placeholder="Dit navn" maxLength={30} defaultValue="" onBlur={(e) => setName(e.target.value)} />}
           <Write key={slide.id} label="Kommentér" onSend={(text) => onAdd(text)} />
         </section>
@@ -53,8 +54,8 @@ export function Comments({ deck, slide, onElement, name, setName, chosen, readOn
           {!readOnly && c.id === chosen && !c.done && <Write label="Svar" onSend={(text) => onAdd(text, c.id)} />}
           {!readOnly && (
             <div className="actions">
-              <button onClick={() => onChange((l) => l.map((m) => (m.id === c.id ? { ...m, done: !c.done || undefined } : m)))}>{c.done ? 'Åbn igen' : 'Løst'}</button>
-              {c.id === chosen && <button className="quiet" onClick={() => onChange((l) => l.filter((m) => m.id !== c.id && m.to !== c.id))}>Slet</button>}
+              <button onClick={() => onChange((l) => l.map((m) => (m.id === c.id ? { ...m, done: !c.done || undefined } : m)))}><Icon name={c.done ? 'undo' : 'check'} />{c.done ? 'Åbn igen' : 'Løst'}</button>
+              {c.id === chosen && <Tool icon="trash" label="Slet kommentaren" onClick={() => onChange((l) => l.filter((m) => m.id !== c.id && m.to !== c.id))} />}
             </div>
           )}
         </section>
@@ -63,7 +64,7 @@ export function Comments({ deck, slide, onElement, name, setName, chosen, readOn
       {all.some((c) => !c.to && c.done) && <label className="check"><input type="checkbox" checked={solved} onChange={(e) => setSolved(e.target.checked)} />Vis dem, der er løst</label>}
       {elsewhere.length > 0 && (
         <section>
-          <h2>På andre slides</h2>
+          <h3>På andre slides</h3>
           {elsewhere.map((s) => <button key={s.id} className="quiet go" onClick={() => onSlide(s.id)}>Slide {s.number} <span className="muted">{s.count}</span></button>)}
         </section>
       )}
@@ -82,7 +83,7 @@ function Write({ label, onSend }: { label: string; onSend: (text: string) => voi
     <>
       <textarea rows={3} aria-label={label} placeholder={label === 'Svar' ? 'Skriv et svar' : 'Skriv en kommentar'} value={text} onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); send() } }} />
-      {text.trim() && <button onClick={send}>{label}</button>}
+      {text.trim() && <button onClick={send}><Icon name="comment" />{label}</button>}
     </>
   )
 }

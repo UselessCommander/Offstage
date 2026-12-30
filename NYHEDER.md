@@ -2,6 +2,19 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.3.0
+
+Offstage har fået nyt design, og alt har fået et ikon.
+
+- Menuen til venstre samler Slides, Tekst, Elementer, Medier, Data, Stil, Lag, Kommentarer og AI. Klik på det åbne punkt igen for at give slidet mere plads.
+- Højre side handler kun om det, du har valgt: Udseende, Placering og Klik.
+- Fil-menuen har åbn, gem, import, eksport, skabeloner og tidligere udgaver.
+- Pilen ved Præsentér har de andre måder at starte på, mobilen som fjernbetjening og afprøvning af skærmene.
+- Ny startside, nye dialoger og nyt udseende på din egen skærm og mobilen.
+- Nyt under Tekst: mellemoverskrift og punktliste.
+
+I Kollab skal alle have 1.3.
+
 ## 1.2.0
 
 **Når du præsenterer**

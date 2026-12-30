@@ -2,9 +2,9 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open, save as saveDialog } from '@tauri-apps/plugin-dialog'
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Canvas, type CanvasApi, type CanvasKey, type CanvasState, type Clip } from './Canvas'
-import { AiDialog } from './ai/AiDialog'
+import { AiPanel } from './ai/AiPanel'
 import { useAi } from './ai/useAi'
 import { Avatars, CollabDialog } from './collab/CollabDialog'
 import { useCollab } from './collab/useCollab'
@@ -18,7 +18,6 @@ import { Dialog } from './Dialog'
 import { Displays } from './Displays'
 import { ExportDialog } from './export/ExportDialog'
 import { example } from './example'
-import logo from './logo.svg'
 import { Importer, type Input } from './import/Importer'
 import { Elements } from './elements/Elements'
 import { type Colors, tableHtml } from './elements/shapes'
@@ -28,7 +27,11 @@ import { FindDialog } from './FindDialog'
 import { LazyFrame } from './LazyFrame'
 import { insertable, mediaHtml, mediaTypes } from './insert'
 import { PhoneRemote } from './PhoneRemote'
-import { Panel, type Tab } from './Panel'
+import { Panel } from './Panel'
+import { Rail, type Side, SIDES } from './Rail'
+import { LayersPanel, MediaPanel, TextPanel } from './SidePanels'
+import { Icon, shortcut, Tool } from './ui/Icon'
+import { type Item, Menu } from './ui/Menu'
 import { PlayFrame } from './PlayFrame'
 import { type Page, pictureHtml, prototypeHtml } from './prototype'
 import { PrototypeDialog } from './PrototypeDialog'
@@ -54,7 +57,6 @@ type Modal =
   | { kind: 'prototype'; current: Page | null }
   | { kind: 'displays' }
   | { kind: 'collab' }
-  | { kind: 'ai' }
   | { kind: 'template' }
   | { kind: 'recovery' }
   | { kind: 'mirror' }
@@ -105,14 +107,17 @@ export function Editor() {
   useFonts(collab.status === 'guest' ? null : ready, rewrite, setMessage)
   const data = useData(setMessage)
   const updates = useUpdate()
-  const [tab, setTab] = useState<Tab>('design')
+  const [side, setSide] = useState<Side | null>('slides')
+  /** Alt andet end slides, kommentarer og AI arbejder på lærredet. */
+  const openSide = (next: Side | null) => {
+    setSide(next)
+    if (next && !['slides', 'comments', 'ai'].includes(next)) setMode('edit')
+  }
   const [thread, setThread] = useState('')
   const clip = useRef<Clip | null>(null)
   /** Hvor der sidst blev klikket. Afgør, om Slet gælder slidet eller elementet. */
   const area = useRef<'list' | 'canvas'>('list')
   const [modal, setModal] = useState<Modal | null>(null)
-  const [picking, setPicking] = useState(false)
-  const closePicking = useCallback(() => setPicking(false), [])
   const [pasted, setPasted] = useState('')
   const [starting, setStarting] = useState(false)
   const [dragged, setDragged] = useState<string | null>(null)
@@ -520,13 +525,13 @@ export function Editor() {
     canvas.current?.send(type, { ...rest, html: html.replace(/([\d.]+)px/g, (_, n) => `${Math.round(Number(n) * scale)}px`) })
   }
 
-  const present = async (single = false) => {
+  const present = async (single = false, from = index) => {
     if (!slides.length || starting) return
     setStarting(true)
     setModal(null)
     try {
       await sync()
-      await invoke('present_start', { index, single, steps: slides.map(countSteps) })
+      await invoke('present_start', { index: from, single, steps: slides.map(countSteps) })
     } catch (e) {
       setModal({ kind: 'failed', message: String(e) })
     }
@@ -588,19 +593,114 @@ export function Editor() {
 
   useEffect(() => {
     document.querySelector('.thumb[aria-current=true]')?.scrollIntoView({ block: 'nearest' })
-  }, [selected])
+  }, [selected, side])
 
   if (!deck || !ready) return null
   const close = () => setModal(null)
   const shown = ready.slides.find((s) => s.id === slide?.id)
   const status = !slides.length ? '' : dirty ? 'Gemmer …' : path ? `Gemt i ${fileName(path)}` : 'Ikke gemt som fil endnu'
+  const none = !slides.length
+  const viewing = collab.viewing
+  const info = canvasState?.info
+  const command = (name: string) => {
+    canvas.current?.send('command', { name })
+    canvas.current?.focus()
+  }
+  const newSlide: Item[] = [
+    { icon: 'slide', label: 'Tomt slide', run: addBlank },
+    { icon: 'html', label: 'Fra en HTML-fil', run: importFile },
+    { icon: 'code', label: 'Fra kode', run: () => setModal({ kind: 'paste' }) },
+  ]
+  const fileMenu: Item[] = [
+    { icon: 'home', label: 'Startside', disabled: collab.active, run: () => setView('start') },
+    { icon: 'open', label: 'Åbn', keys: 'mod+o', disabled: collab.active, run: openFile },
+    { icon: 'save', label: 'Gem', keys: 'mod+s', disabled: none, run: saveNow },
+    { icon: 'saveAs', label: 'Gem som', keys: 'mod+shift+s', disabled: none, run: saveAs },
+    'line',
+    { icon: 'html', label: 'Importér HTML', disabled: viewing, run: importFile },
+    { icon: 'code', label: 'Indsæt kode', disabled: viewing, run: () => setModal({ kind: 'paste' }) },
+    'line',
+    { icon: 'download', label: 'Eksportér', disabled: none, run: () => setModal({ kind: 'export' }) },
+    { icon: 'template', label: 'Gem som skabelon', disabled: none, run: () => { setTemplateName(deck.title); setModal({ kind: 'template' }) } },
+    { icon: 'history', label: 'Tidligere udgaver', disabled: none || viewing, run: () => setModal({ kind: 'history' }) },
+  ]
+  const presentMenu: Item[] = [
+    { icon: 'play', label: 'Fra det her slide', keys: 'mod+enter', run: () => void present() },
+    { icon: 'reset', label: 'Fra starten', run: () => void present(false, Math.max(0, slides.findIndex((s) => !s.hidden))) },
+    { icon: 'monitor', label: 'Kun på den her skærm', run: () => void present(true) },
+    'line',
+    { icon: 'phone', label: 'Mobilen som fjernbetjening', run: () => setModal({ kind: 'phone' }) },
+    { icon: 'screens', label: 'Afprøv skærmene', run: () => setModal({ kind: 'displays' }) },
+  ]
+  const sideContent = () => {
+    if (!slide) return null
+    if (side === 'text') return <TextPanel onInsert={insert} />
+    if (side === 'elements') return <Elements colors={elementColors()} onInsert={(html, many) => insertHtml(html, {}, many ? 'insertMany' : 'insert')} />
+    if (side === 'media') return <MediaPanel slides={slides} source={slide.source} onPick={insertMedia} onPrototype={() => setModal({ kind: 'prototype', current: null })} onInsert={addMedia} />
+    if (side === 'data') return <DataPanel data={data} deck={deck} onInsert={insertChart} onSlides={chartSlides} onImport={importData} onUpdate={updateData} onSpread={spreadData} />
+    if (side === 'style') return <StylePanel deck={deck} paper={canvasState?.paper} onChange={store.changeOutside} />
+    if (side === 'layers') return <LayersPanel layers={canvasState?.layers ?? []} onSelect={(path, add) => canvas.current?.send('select', { path, add })} />
+    if (side === 'ai') return <AiPanel ai={ai} />
+    if (side === 'comments') return (
+      <Comments deck={deck} slide={slide} onElement={!!info} name={collab.name} setName={collab.setName} chosen={thread} readOnly={viewing}
+        onChoose={(id) => { if (id !== thread) canvas.current?.send('findThread', { id }); setThread(id) }}
+        onAdd={addComment} onChange={(c) => editComments(slide.id, c)} onSlide={(id) => { setSelected(id); setFollowing(false) }} />
+    )
+    return (
+      <ol className="slides" onPointerDown={() => { area.current = 'list' }} onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDropAt(null)}>
+        {slides.map((s, i) => {
+          const still = ready.slides.find((r) => r.id === s.id)
+          return (
+            <li
+              key={s.id}
+              draggable={!viewing}
+              className={dropAt === i ? 'drop-before' : dropAt === i + 1 && i === slides.length - 1 ? 'drop-after' : ''}
+              onDragStart={(e) => {
+                e.dataTransfer.setData('text/plain', s.id)
+                e.dataTransfer.effectAllowed = 'move'
+                setDragged(s.id)
+              }}
+              onDragEnd={() => { setDragged(null); setDropAt(null) }}
+              onDragOver={(e) => {
+                if (!dragged) return
+                e.preventDefault()
+                const box = e.currentTarget.getBoundingClientRect()
+                setDropAt(e.clientY < box.top + box.height / 2 ? i : i + 1)
+              }}
+              onDrop={(e) => {
+                e.preventDefault()
+                if (dragged && dropAt !== null) move(dragged, dropAt)
+                setDragged(null)
+                setDropAt(null)
+              }}
+            >
+              <button className="thumb" data-hidden={!!s.hidden} aria-current={s.id === slide.id} aria-label={`Slide ${i + 1}`} onClick={() => { setSelected(s.id); setFollowing(false) }}>
+                <span className="number">{i + 1}</span>
+                <span className="here">
+                  {openThreads(s).length > 0 && <u title="Åbne kommentarer">{openThreads(s).length}</u>}
+                  {s.transition && <span title="Har en overgang"><Icon name="transition" size={14} /></span>}
+                  {ai.slides.includes(s.id) && <span className="by-ai" title="Ændret af AI"><Icon name="ai" size={14} /></span>}
+                  {collab.people.filter((p) => p.slide === s.id).map((p) => <i key={p.id} style={{ background: p.color }} title={p.name} />)}
+                </span>
+                <span className="mini">
+                  {still && <LazyFrame url={slideUrl(ready, still, true)} title={`Slide ${i + 1}`} />}
+                  {s.hidden && <em title="Springes over"><Icon name="eyeOff" size={15} /></em>}
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+    )
+  }
 
   return (
     <main className="editor">
       {message && (
         <p className="message" role="status">
+          <Icon name="info" />
           <span>{message}</span>
-          <button className="quiet" onClick={() => setMessage('')}>Skjul</button>
+          <Tool icon="close" label="Skjul beskeden" onClick={() => setMessage('')} />
         </p>
       )}
       {view === 'start' ? (
@@ -619,197 +719,149 @@ export function Editor() {
           onExample={() => importText(example)}
           onError={setMessage}
         />
-      ) : <>
-      <header className="bar">
-        <button className="quiet home" onClick={() => setView('start')} disabled={collab.active} title="Startside">
-          <img src={logo} alt="Startside" width={26} height={26} />
-        </button>
-        <input
-          className="title"
-          aria-label="Titel"
-          value={deck.title}
-          onChange={(e) => change((d) => ({ ...d, title: e.target.value }), 'title')}
-        />
-        <span className="muted status">{status}</span>
-        <span className="spacer" />
-        {updates.update && <button className="quiet new" onClick={() => setModal({ kind: 'update' })}>Ny version</button>}
-        <button className="quiet" onClick={saveNow} disabled={!slides.length}>Gem</button>
-        <button className="quiet" disabled={!slides.length} onClick={() => setModal({ kind: 'export' })}>Eksportér</button>
-        <button className="quiet" onClick={undo} disabled={!canUndo}>Fortryd</button>
-        <button className="quiet" onClick={redo} disabled={!canRedo}>Gentag</button>
-        <Menu>
-          <button disabled={!slides.length || collab.viewing} onClick={() => setModal({ kind: 'find' })}>Søg og erstat</button>
-          <button disabled={!slides.length || collab.viewing} onClick={() => setModal({ kind: 'history' })}>Tidligere udgaver</button>
-          <button disabled={!slides.length} onClick={() => { setTemplateName(deck.title); setModal({ kind: 'template' }) }}>Gem som skabelon</button>
-          <button onClick={() => setModal({ kind: 'phone' })}>Mobil som fjernbetjening</button>
-          <button onClick={() => setModal({ kind: 'displays' })}>Skærme</button>
-        </Menu>
-        <button className="quiet" aria-pressed={collab.active} onClick={() => setModal({ kind: 'collab' })}>Kollab</button>
-        <button className={ai.working ? 'quiet working' : 'quiet'} aria-pressed={ai.on} onClick={() => setModal({ kind: 'ai' })}>AI</button>
-        <button className="quiet" disabled={!slides.length || collab.viewing} aria-pressed={mode === 'edit' && tab === 'comments'} onClick={() => { setMode('edit'); setTab(mode === 'edit' && tab === 'comments' ? 'design' : 'comments') }}>Kommentarer{commentCount > 0 && ` ${commentCount}`}</button>
-        <Avatars people={collab.people} />
-        <button className="primary" onClick={() => present()} disabled={!slides.length || starting}>
-          {starting ? 'Starter …' : 'Præsentér'}
-        </button>
-      </header>
-
-
-      {!slide ? (
-        <section className="empty">
-          <img src={logo} alt="" width={72} height={72} />
-          <h1>Start med din HTML</h1>
-          <p>Hver &lt;section&gt; bliver til et slide. Talenoter kan ligge i &lt;aside class="notes"&gt;, eller du kan skrive dem her.</p>
-          <div className="row">
-            <button className="primary" onClick={importFile}>Vælg HTML-fil</button>
-            <button onClick={() => setModal({ kind: 'paste' })}>Indsæt kode</button>
-            <button onClick={addBlank}>Tomt slide</button>
-            <button className="quiet" onClick={() => importText(example)}>Se et eksempel</button>
-          </div>
-        </section>
       ) : (
-        <div className="work">
-          <aside className="list" onPointerDown={() => { area.current = 'list' }}>
-            <ol onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDropAt(null)}>
-              {slides.map((s, i) => {
-                const still = ready.slides.find((r) => r.id === s.id)
-                return (
-                  <li
-                    key={s.id}
-                    draggable
-                    className={dropAt === i ? 'drop-before' : dropAt === i + 1 && i === slides.length - 1 ? 'drop-after' : ''}
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData('text/plain', s.id)
-                      e.dataTransfer.effectAllowed = 'move'
-                      setDragged(s.id)
-                    }}
-                    onDragEnd={() => { setDragged(null); setDropAt(null) }}
-                    onDragOver={(e) => {
-                      if (!dragged) return
-                      e.preventDefault()
-                      const box = e.currentTarget.getBoundingClientRect()
-                      setDropAt(e.clientY < box.top + box.height / 2 ? i : i + 1)
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault()
-                      if (dragged && dropAt !== null) move(dragged, dropAt)
-                      setDragged(null)
-                      setDropAt(null)
-                    }}
-                  >
-                    <button className="thumb" data-hidden={!!s.hidden} aria-current={s.id === slide.id} aria-label={`Slide ${i + 1}`} onClick={() => { setSelected(s.id); setFollowing(false) }}>
-                      <span className="number">{i + 1}</span>
-                      <span className="here">
-                        {openThreads(s).length > 0 && <u title="Åbne kommentarer">{openThreads(s).length}</u>}
-                        {ai.slides.includes(s.id) && <b>AI</b>}
-                        {collab.people.filter((p) => p.slide === s.id).map((p) => <i key={p.id} style={{ background: p.color }} title={p.name} />)}
-                      </span>
-                      <span className="mini">
-                        {still && <LazyFrame url={slideUrl(ready, still, true)} title={`Slide ${i + 1}`} />}
-                        {s.hidden && <em>Skjult</em>}
-                      </span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ol>
-            <div className="add" hidden={collab.viewing}>
-              <button onClick={importFile}>HTML-fil</button>
-              <button onClick={() => setModal({ kind: 'paste' })}>Kode</button>
-              <button onClick={addBlank}>Tomt</button>
-            </div>
-          </aside>
+      <div className="shell">
+        <Rail side={none ? null : side} viewing={viewing || none} comments={commentCount} ai={ai.on} homeDisabled={collab.active} onSide={openSide} onHome={() => setView('start')} />
+        <header className="bar">
+          <Menu label="Fil" className="quiet" items={fileMenu}>Fil<Icon name="down" size={15} /></Menu>
+          <input className="title" aria-label="Titel" readOnly={viewing} value={deck.title} onChange={(e) => change((d) => ({ ...d, title: e.target.value }), 'title')} />
+          <span className="muted status">{status}</span>
+          <span className="spacer" />
+          {!viewing && (
+            <>
+              <Tool icon="undo" label="Fortryd" keys="mod+z" onClick={undo} disabled={!canUndo} />
+              <Tool icon="redo" label="Gentag" keys="mod+shift+z" onClick={redo} disabled={!canRedo} />
+              <Tool icon="search" label="Søg og erstat" keys="mod+f" disabled={none} onClick={() => setModal({ kind: 'find' })} />
+              <span className="gap" />
+            </>
+          )}
+          {updates.update && <button className="new" onClick={() => setModal({ kind: 'update' })}><Icon name="download" />Ny version</button>}
+          <Avatars people={collab.people} />
+          <button className="quiet" aria-pressed={collab.active} onClick={() => setModal({ kind: 'collab' })}><Icon name="users" />Kollab</button>
+          <span className="stage-button">
+            <button className="light" onClick={() => present()} disabled={none || starting} title={`Præsentér (${shortcut('mod+enter')})`}><Icon name="present" />{starting ? 'Starter …' : 'Præsentér'}</button>
+            <Menu label="Flere måder at præsentere på" className="light" align="right" items={presentMenu} disabled={none || starting}><Icon name="down" size={16} /></Menu>
+          </span>
+        </header>
 
-          <section className="center" onPointerDown={() => { area.current = 'canvas' }}>
-            {collab.viewing && (
-              <div className="tools viewing">
-                <span>Du ser med. Du kan ikke ændre noget.</span>
-                <span className="spacer" />
-                {following ? <span className="muted">Følger værten</span> : <button onClick={() => setFollowing(true)}>Følg værten</button>}
-              </div>
+        {!slide ? (
+          <section className="empty">
+            <h1>Start med dit første slide</h1>
+            <p>Har du HTML, bliver hver &lt;section&gt; til et slide, og talenoter kan ligge i &lt;aside class="notes"&gt;.</p>
+            <div className="big-actions">
+              <button onClick={addBlank}><Icon name="slide" size={24} /><span><strong>Tomt slide</strong>Byg det op fra bunden</span></button>
+              <button onClick={importFile}><Icon name="html" size={24} /><span><strong>HTML-fil</strong>Vælg en fil fra computeren</span></button>
+              <button onClick={() => setModal({ kind: 'paste' })}><Icon name="code" size={24} /><span><strong>Kode</strong>Sæt HTML ind, fx fra en AI</span></button>
+              <button onClick={() => importText(example)}><Icon name="eye" size={24} /><span><strong>Eksempel</strong>Se, hvad Offstage kan</span></button>
+            </div>
+          </section>
+        ) : (
+          <div className="work" data-side={side ?? undefined} data-panel={mode === 'edit' || undefined}>
+            {side && (
+              <aside className="side-panel" aria-label={SIDES[side].name}>
+                <header>
+                  <h2>{SIDES[side].name}</h2>
+                  {side === 'slides' && !viewing && <Menu label="Nyt slide" className="quiet" align="right" items={newSlide}><Icon name="plus" />Nyt</Menu>}
+                  <Tool icon="collapse" label="Fold ind" onClick={() => setSide(null)} />
+                </header>
+                {sideContent()}
+              </aside>
             )}
-            <div className="tools" hidden={collab.viewing}>
-              <div className="tabs">
-                <button aria-pressed={mode === 'edit'} onClick={() => setMode('edit')}>Redigér</button>
-                <button aria-pressed={mode === 'play'} onClick={() => setMode('play')}>Afspil</button>
-                <button aria-pressed={mode === 'html'} onClick={() => setMode('html')}>HTML</button>
-              </div>
-              {mode === 'edit' && (
-                <div className="insert" role="group" aria-label="Indsæt">
-                  <button onClick={() => insert('heading')}>Overskrift</button>
-                  <button onClick={() => insert('body')}>Tekst</button>
-                  <button onClick={insertMedia}>Billede</button>
-                  <button onClick={() => setModal({ kind: 'prototype', current: null })}>Prototype</button>
-                  <button onClick={() => setTab('data')}>Data</button>
-                  <span className="picker">
-                    <button aria-expanded={picking} onPointerDown={(e) => e.stopPropagation()} onClick={() => setPicking(!picking)}>Elementer</button>
-                    {picking && <Elements colors={elementColors()} onClose={closePicking} onInsert={(html, many) => insertHtml(html, {}, many ? 'insertMany' : 'insert')} />}
-                  </span>
+
+            <section className="center" onPointerDown={() => { area.current = 'canvas' }}>
+              {viewing ? (
+                <div className="strip viewing">
+                  <Icon name="eye" /><span>Du ser med og kan ikke ændre noget.</span>
+                  <span className="spacer" />
+                  {following ? <span className="muted">Følger værten</span> : <button onClick={() => setFollowing(true)}><Icon name="users" />Følg værten</button>}
+                </div>
+              ) : (
+                <div className="strip">
+                  <div className="segment">
+                    <button aria-pressed={mode === 'edit'} onClick={() => setMode('edit')}><Icon name="edit" size={16} />Redigér</button>
+                    <button aria-pressed={mode === 'play'} onClick={() => setMode('play')}><Icon name="play" size={16} />Afspil</button>
+                    <button aria-pressed={mode === 'html'} onClick={() => setMode('html')}><Icon name="code" size={16} />HTML</button>
+                  </div>
+                  <span className="spacer" />
+                  {mode === 'edit' && info ? (
+                    <div className="tools" role="group" aria-label="Det valgte">
+                      <Tool icon="duplicate" label="Dublér" keys="mod+d" disabled={info.locked} onClick={() => command('duplicate')} />
+                      {info.grouped
+                        ? <Tool icon="ungroup" label="Opløs gruppen" keys="mod+shift+g" onClick={() => command('ungroup')} />
+                        : <Tool icon="group" label="Gruppér" keys="mod+g" disabled={info.count < 2} onClick={() => command('group')} />}
+                      <Tool icon={info.locked ? 'unlock' : 'lock'} label={info.locked ? 'Lås op' : 'Lås'} keys="mod+l" pressed={info.locked} onClick={() => command('lock')} />
+                      <Tool icon="comment" label="Kommentér" onClick={() => setSide('comments')} />
+                      <Tool icon="trash" label="Slet" disabled={info.locked} onClick={() => command('delete')} />
+                    </div>
+                  ) : (
+                    <div className="tools" role="group" aria-label="Slidet">
+                      <Menu label="Nyt slide" className="tool" align="right" items={newSlide}><Icon name="plus" /></Menu>
+                      <Tool icon="duplicate" label="Dublér slidet" onClick={duplicate} />
+                      <Tool icon={slide.hidden ? 'eyeOff' : 'eye'} label={slide.hidden ? 'Vis slidet igen' : 'Spring slidet over'} pressed={!!slide.hidden} onClick={() => edit({ hidden: slide.hidden ? undefined : true }, '')} />
+                      <Tool icon="trash" label="Slet slidet" onClick={remove} />
+                    </div>
+                  )}
                 </div>
               )}
-              <span className="spacer" />
-              <button className="quiet" onClick={duplicate}>Dublér slide</button>
-              <button className="quiet" onClick={remove}>Slet slide</button>
-            </div>
-            {mode === 'html' ? (
-              <CodeEditor key={slide.id} value={slide.html} shared={collab.active} onChange={(html) => edit({ html }, 'html')} />
-            ) : (
-              <div className="stage">
-                {shown && collab.viewing && <SlideFrame key={shown.id} url={slideUrl(ready, shown)} title="Valgt slide" />}
-                {shown && mode === 'play' && !collab.viewing && <PlayFrame key={shown.id} deck={ready} slide={shown} />}
-                {shown && mode === 'edit' && (
-                  <Canvas
-                    key={`${editUrl(ready, shown)} ${collab.active}`}
-                    ref={canvas}
-                    url={editUrl(ready, shown)}
-                    html={slide.html}
-                    source={slide.source}
-                    revision={revision}
-                    clip={clip}
-                    onLoad={(first) => store.canvasLoad(slide.id, first)}
-                    onLoaded={store.canvasLoaded}
-                    onReady={() => { collab.showPeers(); showThreads() }}
-                    onThread={(id) => { setThread(id); setTab('comments') }}
-                    onCursor={collab.look}
-                    onChange={(change) => store.canvasChange(slide.id, change)}
-                    onState={(state) => {
-                      if (state.info) area.current = 'canvas'
-                      setCanvasState(state)
-                      collab.look({ paths: state.selection })
-                    }}
-                    onKey={canvasKey}
-                    onFile={dropFile}
-                    onPaste={paste}
-                    onTable={(rows) => insertHtml(tableHtml(rows, true, elementColors()))}
-                    onFailed={setMessage}
-                  />
+              {mode === 'html' ? (
+                <CodeEditor key={slide.id} value={slide.html} shared={collab.active} onChange={(html) => edit({ html }, 'html')} />
+              ) : (
+                <div className="stage">
+                  {shown && viewing && <SlideFrame key={shown.id} url={slideUrl(ready, shown)} title="Valgt slide" />}
+                  {shown && mode === 'play' && !viewing && <PlayFrame key={shown.id} deck={ready} slide={shown} />}
+                  {shown && mode === 'edit' && (
+                    <Canvas
+                      key={`${editUrl(ready, shown)} ${collab.active}`}
+                      ref={canvas}
+                      url={editUrl(ready, shown)}
+                      html={slide.html}
+                      source={slide.source}
+                      revision={revision}
+                      clip={clip}
+                      onLoad={(first) => store.canvasLoad(slide.id, first)}
+                      onLoaded={store.canvasLoaded}
+                      onReady={() => { collab.showPeers(); showThreads() }}
+                      onThread={(id) => { setThread(id); setSide('comments') }}
+                      onCursor={collab.look}
+                      onChange={(change) => store.canvasChange(slide.id, change)}
+                      onState={(state) => {
+                        if (state.info) area.current = 'canvas'
+                        setCanvasState(state)
+                        collab.look({ paths: state.selection })
+                      }}
+                      onKey={canvasKey}
+                      onFile={dropFile}
+                      onPaste={paste}
+                      onTable={(rows) => insertHtml(tableHtml(rows, true, elementColors()))}
+                      onFailed={setMessage}
+                    />
+                  )}
+                </div>
+              )}
+              <div className="notes">
+                <label htmlFor="notes"><Icon name="notes" size={16} />Noter</label>
+                <span className="spacer" />
+                <div className="pager">
+                  <Tool icon="left" label="Forrige slide" disabled={!index} onClick={() => { setSelected(slides[index - 1].id); setFollowing(false) }} />
+                  <span>{index + 1} / {slides.length}</span>
+                  <Tool icon="right" label="Næste slide" disabled={index === slides.length - 1} onClick={() => { setSelected(slides[index + 1].id); setFollowing(false) }} />
+                </div>
+                <SharedTextarea key={slide.id} id="notes" readOnly={viewing} value={slide.notes} placeholder="Kun du ser dem, når du præsenterer" onChange={(notes) => edit({ notes }, 'notes')} />
+              </div>
+            </section>
+
+            {mode === 'edit' && (
+              <div className="panel-area" onPointerDown={() => { area.current = 'canvas' }}>
+                {canvasState && (
+                  <Panel state={canvasState} canvas={() => canvas.current} onReplaceImage={replaceImage} onPrototype={onPrototype} chart={chartSection}
+                    slide={<SlideSettings deck={deck} slide={slide} index={index} onSlide={(part) => edit(part, '')} onDeck={change} />} />
                 )}
               </div>
             )}
-            <label className="notes">
-              <span>Noter</span>
-              <SharedTextarea key={slide.id} readOnly={collab.viewing} value={slide.notes} placeholder="Kun du ser dem, når du præsenterer" onChange={(notes) => edit({ notes }, 'notes')} />
-            </label>
-          </section>
-          {collab.viewing && (
-            <div className="panel-area"><aside className="panel"><Comments deck={deck} slide={slide} onElement={false} name={collab.name} setName={collab.setName} chosen={thread} readOnly
-              onChoose={setThread} onAdd={() => {}} onChange={() => {}} onSlide={(id) => { setSelected(id); setFollowing(false) }} /></aside></div>
-          )}
-          {mode === 'edit' && canvasState && (
-            <div className="panel-area" onPointerDown={() => { area.current = 'canvas' }}>
-              <Panel state={canvasState} canvas={() => canvas.current} onReplaceImage={replaceImage} onPrototype={onPrototype}
-                tab={tab} setTab={setTab} chart={chartSection}
-                comments={<Comments deck={deck} slide={slide} onElement={!!canvasState.info} name={collab.name} setName={collab.setName} chosen={thread} readOnly={false}
-                  onChoose={(id) => { if (id !== thread) canvas.current?.send('findThread', { id }); setThread(id) }}
-                  onAdd={addComment} onChange={(c) => editComments(slide.id, c)} onSlide={setSelected} />}
-                style={<StylePanel deck={deck} paper={canvasState.paper} onChange={store.changeOutside} />}
-                slide={<SlideSettings deck={deck} slide={slide} index={index} onSlide={(part) => edit(part, '')} onDeck={change} />}
-                data={<DataPanel data={data} deck={deck} onInsert={insertChart} onSlides={chartSlides} onImport={importData} onUpdate={updateData} onSpread={spreadData} />} />
-            </div>
-          )}
-        </div>
+          </div>
+        )}
+      </div>
       )}
-
-      </>}
 
       {modal?.kind === 'template' && (
         <Dialog title="Gem som skabelon" onClose={close}>
@@ -819,7 +871,7 @@ export function Editor() {
               <input className="name" value={templateName} maxLength={60} onChange={(e) => setTemplateName(e.target.value)} />
             </label>
             <p className="muted">Alle slides, billeder, skrifttyper og noter kommer med. Findes navnet allerede, bliver den gamle skabelon erstattet.</p>
-            <div className="row"><button className="primary" disabled={!templateName.trim()}>Gem skabelon</button></div>
+            <div className="row"><button className="primary" disabled={!templateName.trim()}><Icon name="save" />Gem skabelon</button></div>
           </form>
         </Dialog>
       )}
@@ -827,7 +879,7 @@ export function Editor() {
         <Dialog title="Indsæt HTML" onClose={close}>
           <textarea className="code" aria-label="HTML-kode" spellCheck={false} value={pasted} onChange={(e) => setPasted(e.target.value)} />
           <div className="row">
-            <button className="primary" disabled={!pasted.trim()} onClick={() => { importText(pasted); setPasted('') }}>Lav slides</button>
+            <button className="primary" disabled={!pasted.trim()} onClick={() => { importText(pasted); setPasted('') }}><Icon name="slides" />Lav slides</button>
           </div>
         </Dialog>
       )}
@@ -876,14 +928,13 @@ export function Editor() {
           <CollabDialog collab={collab} empty={!slides.length} guarded={(proceed) => guarded(() => { setModal({ kind: 'collab' }); proceed() })} onDone={close} />
         </Dialog>
       )}
-      {modal?.kind === 'ai' && <Dialog title="Lad en AI hjælpe" onClose={close}><AiDialog ai={ai} /></Dialog>}
       {modal?.kind === 'phone' && <Dialog title="Mobilen som fjernbetjening" onClose={close}><PhoneRemote /></Dialog>}
       {modal?.kind === 'displays' && <Dialog title="Skærme" onClose={close}><Displays /></Dialog>}
       {modal?.kind === 'recovery' && (
         <Dialog title="Du har en præsentation, der ikke blev gemt" onClose={close}>
           <p>Vil du fortsætte, hvor du slap?</p>
           <div className="row">
-            <button className="primary" onClick={() => { close(); void attempt(async () => load(await invoke<Opened>('open_recovery'))) }}>Fortsæt</button>
+            <button className="primary" onClick={() => { close(); void attempt(async () => load(await invoke<Opened>('open_recovery'))) }}><Icon name="check" />Fortsæt</button>
             <button onClick={() => { close(); void attempt(() => invoke('new_deck')) }}>Slet den</button>
           </div>
         </Dialog>
@@ -892,7 +943,7 @@ export function Editor() {
         <Dialog title="Skærmene er stadig udvidet" onClose={close}>
           <p>Offstage lukkede uventet midt i en præsentation. Før det var skærmene dubleret.</p>
           <div className="row">
-            <button className="primary" onClick={() => { close(); void attempt(() => invoke('display_action', { action: 'mirror' })) }}>Dublér igen</button>
+            <button className="primary" onClick={() => { close(); void attempt(() => invoke('display_action', { action: 'mirror' })) }}><Icon name="duplicate" />Dublér igen</button>
             <button onClick={() => { close(); void attempt(() => invoke('display_action', { action: 'forget' })) }}>Behold udvidet</button>
           </div>
         </Dialog>
@@ -902,7 +953,7 @@ export function Editor() {
           <p>{modal.message}</p>
           <p>Du kan vise slides uden noter på denne skærm. Tryk N undervejs for at slå noterne til.</p>
           <div className="row">
-            <button className="primary" onClick={() => present()}>Prøv igen</button>
+            <button className="primary" onClick={() => present()}><Icon name="refresh" />Prøv igen</button>
             <button onClick={() => present(true)}>Vis på én skærm</button>
           </div>
         </Dialog>
@@ -911,7 +962,7 @@ export function Editor() {
         <Dialog title="Gem præsentationen først?" onClose={close}>
           <p>Den er ikke gemt som fil og forsvinder, når du går videre.</p>
           <div className="row">
-            <button className="primary" onClick={() => { close(); void saveAs() }}>Gem som fil</button>
+            <button className="primary" onClick={() => { close(); void saveAs() }}><Icon name="save" />Gem som fil</button>
             <button onClick={() => { const { proceed } = modal; close(); proceed() }}>Fortsæt uden at gemme</button>
           </div>
         </Dialog>
@@ -938,26 +989,5 @@ function CodeEditor({ value, shared, onChange }: { value: string; shared: boolea
         setDraft(null)
       }}
     />
-  )
-}
-
-/** Det, der ikke bruges hele tiden. */
-function Menu({ children }: { children: ReactNode }) {
-  const box = useRef<HTMLDetailsElement>(null)
-  useEffect(() => {
-    const away = (e: Event) => { if (box.current?.open && !box.current.contains(e.target as Node)) box.current.open = false }
-    const blur = () => { if (box.current) box.current.open = false }
-    addEventListener('pointerdown', away)
-    addEventListener('blur', blur)
-    return () => {
-      removeEventListener('pointerdown', away)
-      removeEventListener('blur', blur)
-    }
-  }, [])
-  return (
-    <details className="menu" ref={box} onClick={(e) => { if ((e.target as Element).closest('button')) box.current!.open = false }}>
-      <summary>Mere</summary>
-      <div>{children}</div>
-    </details>
   )
 }

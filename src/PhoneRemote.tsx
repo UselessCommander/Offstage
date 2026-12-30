@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { Icon } from './ui/Icon'
 import { useEffect, useState } from 'react'
 
 type Info = { address: string; picture: string }
@@ -24,7 +25,7 @@ export function PhoneRemote() {
         <p className="muted">Telefonen skal være på samme wi-fi som computeren. På skolens eller andres netværk er det ofte spærret. Så kan du dele internet fra telefonen til computeren i stedet.</p>
         <p className="muted">Spørger computeren, om Offstage må tage imod forbindelser, så sig ja. Vis ikke koden til andre, for den kan også bruges af dem.</p>
         <p className="muted address">{info.address}</p>
-        <div className="row"><button onClick={() => void invoke('phone_stop').then(() => setInfo(null))}>Slå fra</button></div>
+        <div className="row"><button onClick={() => void invoke('phone_stop').then(() => setInfo(null))}><Icon name="close" />Slå fra</button></div>
       </div>
     </div>
   )

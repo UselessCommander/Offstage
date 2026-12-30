@@ -1,36 +1,22 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { type Icon, iconHtml, loadIcons, searchIcons } from './icons'
+import { useEffect, useMemo, useState } from 'react'
+import { Icon } from '../ui/Icon'
+import { type Icon as Drawing, iconHtml, loadIcons, searchIcons } from './icons'
 import { type Colors, emptyTable, LAYOUTS, LINES, SHAPES, shapeHtml, tableHtml } from './shapes'
 
-type Props = { colors: Colors; onInsert: (html: string, many?: boolean) => void; onClose: () => void }
-const TABS = [['shapes', 'Former'], ['icons', 'Ikoner'], ['layouts', 'Opstillinger'], ['table', 'Tabel']] as const
+type Props = { colors: Colors; onInsert: (html: string, many?: boolean) => void }
+const TABS = [['shapes', 'Former', 'shapes'], ['icons', 'Ikoner', 'smile'], ['layouts', 'Opstilling', 'layout'], ['table', 'Tabel', 'table']] as const
 type Tab = (typeof TABS)[number][0]
 let last: Tab = 'shapes'
 
 /** Alt det, der kan sættes ind ud over tekst og billeder. */
-export function Elements({ colors, onInsert, onClose }: Props) {
+export function Elements({ colors, onInsert }: Props) {
   const [tab, setTab] = useState<Tab>(last)
-  const box = useRef<HTMLDivElement>(null)
   useEffect(() => { last = tab }, [tab])
-  useEffect(() => {
-    const away = (e: Event) => { if (!box.current?.contains(e.target as Node)) onClose() }
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    // Et klik på lærredet ses kun som, at vinduet mister fokus til det.
-    const blur = () => setTimeout(() => { if (document.activeElement?.tagName === 'IFRAME') onClose() })
-    addEventListener('pointerdown', away)
-    addEventListener('keydown', key)
-    addEventListener('blur', blur)
-    return () => {
-      removeEventListener('pointerdown', away)
-      removeEventListener('keydown', key)
-      removeEventListener('blur', blur)
-    }
-  }, [onClose])
-  const insert = (html: string, many = false) => { onInsert(html, many); onClose() }
+  const insert = onInsert
 
   return (
-    <div className="elements" ref={box} role="dialog" aria-label="Elementer">
-      <div className="tabs">{TABS.map(([id, name]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{name}</button>)}</div>
+    <div className="elements">
+      <div className="tabs">{TABS.map(([id, name, icon]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}><Icon name={icon} size={17} />{name}</button>)}</div>
       {tab === 'shapes' && (
         <div className="scroll">
           <div className="tiles">{SHAPES.map((s) => <Shape key={s.id} shape={s} onPick={() => insert(shapeHtml(s, colors))} />)}</div>
@@ -67,8 +53,8 @@ function Shape({ shape: s, onPick }: { shape: (typeof SHAPES)[number]; onPick: (
   )
 }
 
-function Icons({ onPick }: { onPick: (icon: Icon) => void }) {
-  const [icons, setIcons] = useState<Icon[]>([])
+function Icons({ onPick }: { onPick: (icon: Drawing) => void }) {
+  const [icons, setIcons] = useState<Drawing[]>([])
   const [query, setQuery] = useState('')
   useEffect(() => { void loadIcons().then(setIcons) }, [])
   const found = useMemo(() => searchIcons(icons, query), [icons, query])

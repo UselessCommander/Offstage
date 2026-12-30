@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { Icon } from './ui/Icon'
 import { useCallback, useEffect, useState } from 'react'
 
 type Report = {
@@ -51,8 +52,8 @@ export function Displays() {
       </ul>
       {message && <p className="alert" role="alert">{message}</p>}
       <div className="row">
-        <button disabled={busy} onClick={() => run('extend')}>Udvid skærme</button>
-        <button disabled={busy} onClick={() => run('restore')}>Gendan opsætning</button>
+        <button disabled={busy} onClick={() => run('extend')}><Icon name="swap" />Udvid skærme</button>
+        <button disabled={busy} onClick={() => run('restore')}><Icon name="undo" />Gendan opsætning</button>
       </div>
     </>
   )

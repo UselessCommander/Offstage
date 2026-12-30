@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useState } from 'react'
 import { previewUrl } from './deck'
 import logo from './logo.svg'
+import { Icon, Tool } from './ui/Icon'
 import type { useUpdate } from './useUpdate'
 import { SlideFrame } from './SlideFrame'
 
@@ -59,23 +60,26 @@ export function StartPage(props: Props) {
 
   return (
     <div className="start">
-      <header>
-        <img src={logo} alt="" width={40} height={40} />
-        <strong>Offstage</strong>
+      <nav className="wing" aria-label="Kom i gang">
+        <div className="brand"><img src={logo} alt="" width={40} height={40} /><strong>Offstage</strong></div>
+        {props.current !== null && <button className="on" onClick={props.onBack}><Icon name="left" /><span>Tilbage til {props.current || 'præsentationen'}</span></button>}
+        <button onClick={props.onBlank}><Icon name="fileNew" />Ny præsentation</button>
+        <button onClick={props.onOpenFile}><Icon name="open" />Åbn fil</button>
+        <button onClick={props.onImport}><Icon name="html" />Importér HTML</button>
+        <button onClick={props.onPaste}><Icon name="code" />Indsæt kode</button>
+        <button onClick={props.onJoin}><Icon name="users" />Deltag i Kollab</button>
         <span className="spacer" />
-        {props.current !== null && <button onClick={props.onBack}>Tilbage til {props.current || 'præsentationen'}</button>}
-        {props.updates.update && <button className="new" onClick={props.onUpdate}>Opdatér til {props.updates.update.version}</button>}
-        <button onClick={props.onJoin}>Deltag i Kollab</button>
-        <button onClick={props.onPaste}>Indsæt kode</button>
-        <button onClick={props.onImport}>Importér HTML</button>
-        <button className="primary" onClick={props.onOpenFile}>Åbn fil</button>
-      </header>
-
+        {props.updates.update && <button className="light" onClick={props.onUpdate}><Icon name="download" />Opdatér til {props.updates.update.version}</button>}
+        <button onClick={() => void props.updates.check(true).then((found) => found && props.onUpdate())}><Icon name="refresh" />Søg efter opdatering</button>
+        <label><input type="checkbox" checked={props.updates.automatic} onChange={props.updates.toggle} />Søg selv, når appen åbner</label>
+        <p>Version {props.updates.version}{props.updates.status && <span role="status">{props.updates.status}</span>}</p>
+      </nav>
+      <div className="start-main">
       <section>
         <h1>Start en ny præsentation</h1>
         <ul className="templates">
           <li>
-            <button className="card" onClick={props.onBlank}><span className="preview blank" /><span className="name">Tom præsentation</span></button>
+            <button className="card" onClick={props.onBlank}><span className="preview blank"><Icon name="plus" size={30} /></span><span className="name">Tom præsentation</span></button>
           </li>
           {page.templates.map((t) => (
             <li key={t.kind + t.id}>
@@ -89,7 +93,7 @@ export function StartPage(props: Props) {
                 ) : (
                   <span className="mine">
                     <span className="muted">Din skabelon</span>
-                    <button className="quiet" aria-label={`Slet skabelonen ${t.title}`} onClick={() => setDeleting(t.id)}>Slet</button>
+                    <Tool icon="trash" size={16} label={`Slet skabelonen ${t.title}`} onClick={() => setDeleting(t.id)} />
                   </span>
                 )
               )}
@@ -101,8 +105,8 @@ export function StartPage(props: Props) {
       <section className="files">
         <div className="files-head">
           <div className="tabs">
-            <button aria-pressed={tab === 'recent'} onClick={() => setTab('recent')}>Seneste</button>
-            <button aria-pressed={tab === 'favorites'} onClick={() => setTab('favorites')}>Favoritter</button>
+            <button aria-pressed={tab === 'recent'} onClick={() => setTab('recent')}><Icon name="history" size={17} />Seneste</button>
+            <button aria-pressed={tab === 'favorites'} onClick={() => setTab('favorites')}><Icon name="star" size={17} />Favoritter</button>
           </div>
           <span className="spacer" />
           {page.recent.length > 5 && <input type="search" placeholder="Søg i filer" aria-label="Søg i filer" value={query} onChange={(e) => setQuery(e.target.value)} />}
@@ -119,15 +123,8 @@ export function StartPage(props: Props) {
                   </span>
                   <span className="muted when">{when(r.opened)}</span>
                 </button>
-                <button
-                  className="quiet star"
-                  aria-pressed={r.favorite}
-                  aria-label={r.favorite ? `Fjern ${r.title} fra favoritter` : `Gør ${r.title} til favorit`}
-                  onClick={() => run('recent_favorite', { id: r.id, on: !r.favorite })}
-                >
-                  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 1.8l2.5 5.3 5.7.7-4.2 4 1.1 5.7L10 14.7l-5.1 2.8L6 11.8l-4.2-4 5.7-.7z" /></svg>
-                </button>
-                <button className="quiet" title="Filen bliver ikke slettet" aria-label={`Fjern ${r.title} fra listen`} onClick={() => run('recent_remove', { id: r.id })}>Fjern</button>
+                <Tool icon="star" className="star" pressed={r.favorite} label={r.favorite ? `Fjern ${r.title} fra favoritter` : `Gør ${r.title} til favorit`} onClick={() => run('recent_favorite', { id: r.id, on: !r.favorite })} />
+                <Tool icon="close" label={`Fjern ${r.title} fra listen. Filen bliver ikke slettet`} onClick={() => run('recent_remove', { id: r.id })} />
               </li>
             ))}
           </ul>
@@ -136,16 +133,11 @@ export function StartPage(props: Props) {
             {words ? 'Ingen filer passer til din søgning.'
               : tab === 'favorites' ? 'Tryk på stjernen ud for en fil for at beholde den her.'
               : 'Dine præsentationer dukker op her, når du har gemt eller åbnet dem.'}
-            {!words && tab === 'recent' && <button className="quiet" onClick={props.onExample}>Se et eksempel</button>}
+            {!words && tab === 'recent' && <button className="quiet" onClick={props.onExample}><Icon name="eye" />Se et eksempel</button>}
           </p>
         )}
       </section>
-      <footer className="about">
-        <span>Offstage {props.updates.version}</span>
-        <button className="quiet" onClick={() => void props.updates.check(true).then((found) => found && props.onUpdate())}>Søg efter opdatering</button>
-        <label><input type="checkbox" checked={props.updates.automatic} onChange={props.updates.toggle} /> Søg selv, når appen åbner</label>
-        <span role="status">{props.updates.status}</span>
-      </footer>
+      </div>
     </div>
   )
 }

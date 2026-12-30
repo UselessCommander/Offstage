@@ -36,7 +36,7 @@ Til udvikling: `npm run tauri dev`.
 
 ## Test med en rigtig skærm
 
-Dublering er afprøvet på en Mac. Resten af listen mangler. Start med **Skærme** i toppen: Udvid og derefter Gendan.
+Dublering er afprøvet på en Mac. Resten af listen mangler. Start med **Afprøv skærmene** i menuen ved Præsentér: Udvid og derefter Gendan.
 
 - [x] Dublering slået til: Præsentér viser slides ude og noter hos dig
 - [ ] Esc giver dubleringen tilbage
@@ -60,11 +60,18 @@ Dublering er afprøvet på en Mac. Resten af listen mangler. Start med **Skærme
 - [ ] PowerPoint-filen åbnet i rigtig PowerPoint og Keynote
 - [ ] AirPlay eller Miracast, hvis du bruger det
 
+## Sådan er den delt op
+
+- **Menuen til venstre** har det, du bygger med: Slides, Tekst, Elementer, Medier, Data, Stil, Lag, Kommentarer og AI. Klik på det åbne punkt igen for at folde panelet ind.
+- **Højre side** handler om det, du har valgt, delt i Udseende, Placering og Klik. Er intet valgt, viser den slidets indstillinger.
+- **Fil** har åbn, gem, import, eksport, skabeloner og tidligere udgaver.
+- **Pilen ved Præsentér** har start fra begyndelsen, kun én skærm, mobilen som fjernbetjening og afprøvning af skærmene.
+
 ## Startside og skabeloner
 
 Offstage åbner på startsiden. Klik på logoet øverst til venstre for at komme tilbage til den.
 
-- **Skabeloner:** Scenen, Avis, Blok og Rolig følger med. Åbn en præsentation, og tryk **Gem som skabelon** for at lave din egen. Den tager slides, billeder, skrifttyper og noter med.
+- **Skabeloner:** Scenen, Avis, Blok og Rolig følger med. Åbn en præsentation, og vælg **Fil → Gem som skabelon** for at lave din egen. Den tager slides, billeder, skrifttyper og noter med.
 - Gemmer du med et navn, der allerede findes, bliver den gamle skabelon erstattet.
 - **Seneste** viser de filer, du har åbnet eller gemt. Stjernen lægger en fil under **Favoritter**. **Fjern** sletter kun linjen på listen, ikke filen.
 - Skabeloner og listen ligger lokalt på din computer og bliver ikke delt i Kollab.
@@ -86,14 +93,14 @@ Offstage åbner på startsiden. Klik på logoet øverst til venstre for at komme
 
 ## Klik, overgange og tid
 
-- Vælg noget på slidet, og find **Vis ved klik** i panelet. Lister, tabeller og diagrammer kan vises ét punkt ad gangen. **Afspil** viser det, som publikum ser det.
+- Vælg noget på slidet, og åbn fanen **Klik** i højre side. Lister, tabeller og diagrammer kan vises ét punkt ad gangen. **Afspil** viser det, som publikum ser det.
 - Klik på baggrunden for at vælge slidets **Overgang**. **Glid** finder det, der går igen på forrige slide: samme tekst, samme billede eller samme plads i HTML'en.
 - **Varighed** samme sted får uret til at tælle ned. Det kan også ændres under præsentationen.
 - I HTML hedder det `data-step="1"`, `data-parts` og `data-enter="up"` (eller `slide`, `zoom`, `none`).
 
 ## Mobil som fjernbetjening
 
-Tryk **Mobil** på din egen skærm, og scan koden. Siden ligger på din computer og kan kun nås på det samme netværk med adressen i koden. Forbindelsen er ikke krypteret, så andre på et åbent netværk kan i princippet læse med i noterne. Telefonen kan skifte slide, pege og læse noter, og ikke andet.
+Tryk **Mobil** på din egen skærm, eller vælg den ved pilen på Præsentér, og scan koden. Siden ligger på din computer og kan kun nås på det samme netværk med adressen i koden. Forbindelsen er ikke krypteret, så andre på et åbent netværk kan i princippet læse med i noterne. Telefonen kan skifte slide, pege og læse noter, og ikke andet.
 
 I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 
@@ -120,12 +127,12 @@ I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 
 - **Elementer** har former, ikoner, opstillinger og tabeller. Ikonerne er fra [Lucide](https://lucide.dev) (ISC-licens) og ligger i appen.
 - Dobbeltklik på en form eller en celle for at skrive. Tab går til næste celle.
-- Fanen **Stil** ændrer farver og skrifttyper i hele præsentationen. En stil, du gemmer, ligger på din computer. Farver i en importeret CSS-fil bliver ikke ændret.
+- **Stil** i menuen ændrer farver og skrifttyper i hele præsentationen. En stil, du gemmer, ligger på din computer. Farver i en importeret CSS-fil bliver ikke ændret.
 
 ## Kommentarer og tidligere udgaver
 
 - **Kommentarer** hører til slidet eller det, du har valgt. De ligger i .deck-filen, så slet dem, før du sender den til nogen, der ikke skal se dem. De kommer ikke med i skabeloner og eksport.
-- **Mere → Tidligere udgaver:** Offstage gemmer en udgave cirka hvert 10. minut og alt fra det sidste døgn, derefter én om dagen i en måned. De ligger kun på din computer. Filer over 40 MB, typisk video, bliver ikke gemt igen.
+- **Fil → Tidligere udgaver:** Offstage gemmer en udgave cirka hvert 10. minut og alt fra det sidste døgn, derefter én om dagen i en måned. De ligger kun på din computer. Filer over 40 MB, typisk video, bliver ikke gemt igen.
 
 ## Eksport til PowerPoint
 
@@ -133,7 +140,7 @@ Hvert slide bliver et billede med rigtige tekstfelter ovenpå, og noterne følge
 
 ## Diagrammer fra spørgeskemaer
 
-Åbn fanen **Data** til højre, og importér en fil fra Excel, CSV eller LibreOffice. Den kan komme fra Forms, Google eller SurveyMonkey, eller være en lille tabel med færdige tal.
+Åbn **Data** i menuen til venstre, og importér en fil fra Excel, CSV eller LibreOffice. Den kan komme fra Forms, Google eller SurveyMonkey, eller være en lille tabel med færdige tal.
 
 - Hvert spørgsmål bliver til et diagram i listen. Klik på et for at sætte det på slidet, eller sæt flueben ved flere og tryk **Lav slides**.
 - Offstage kender enkeltvalg, flervalg, skalaer, skemaer med flere udsagn og tal. Svar som "meget enig" til "meget uenig" kommer i den rigtige rækkefølge. Spørgsmål i træk med samme skala bliver samlet i ét skema, som du kan dele op igen.
@@ -144,7 +151,7 @@ Hvert slide bliver et billede med rigtige tekstfelter ovenpå, og noterne følge
 
 ## Prototyper
 
-Tryk **Prototype**, indsæt et link, og vælg den skærm, siden er lavet til. Det kan være Figma, en hjemmeside eller `localhost`.
+Vælg **Medier → Prototype**, indsæt et link, og vælg den skærm, siden er lavet til. Det kan være Figma, en hjemmeside eller `localhost`.
 
 - Under præsentationen åbner et klik eller P prototypen i fuld størrelse. Esc lukker den, og clickeren skifter slide som ellers.
 - Siden får altid de mål, du har valgt, og Offstage zoomer kun resultatet. `vh`, `vw` og media queries er derfor de samme på alle skærme (højst en pixel fra på grund af afrunding).
@@ -172,7 +179,7 @@ Forbindelsen går direkte mellem computerne med [iroh](https://docs.iroh.compute
 
 ## AI
 
-Tryk **AI**, slå adgangen til, og følg vejledningen for Claude Code, Claude på computeren eller Cursor. Derefter kan du skrive fx "lav tre slides om resultaterne i min åbne præsentation".
+Åbn **AI** i menuen til venstre, slå adgangen til, og følg vejledningen for Claude Code, Claude på computeren eller Cursor. Derefter kan du skrive fx "lav tre slides om resultaterne i min åbne præsentation".
 
 - AI'en kan læse, tilføje, rette, flytte og slette slides, skrive noter og se et billede af resultatet. Hver handling kan fortrydes med Cmd/Ctrl+Z.
 - Adgangen er slået fra, til du selv slår den til. Forbindelsen er lokal og kræver en nøgle, som skiftes, hver gang appen åbner.
@@ -196,7 +203,7 @@ Offstage undersøger koden, før den bliver til slides.
 
 ## Eksport
 
-Tryk **Eksportér**, og vælg PDF eller PNG, hele præsentationen eller ét slide.
+Vælg **Fil → Eksportér**, og vælg PDF, PowerPoint eller PNG, hele præsentationen eller ét slide.
 
 - I PDF'en er hvert slide et billede med usynlig tekst ovenpå, så man kan søge, kopiere og klikke på links. Tegn uden for vesteuropæiske sprog kan ses, men ikke søges frem.
 - Video bliver til et stillbillede. Af sider, der kan scrolles, kommer kun toppen med.
@@ -205,7 +212,6 @@ Tryk **Eksportér**, og vælg PDF eller PNG, hele præsentationen eller ét slid
 
 - Klik inde i et slide sker kun i det vindue, du klikker i. Dine klik på noteskærmen vises altså ikke for publikum.
 - Det næste slide indlæses på forhånd. CSS-animationer starter forfra, når det vises, men animationer styret af JavaScript kan være begyndt.
-- Der er endnu intet brandkit og ingen slide-overgange.
 - Det, JavaScript selv tegner på et slide, kan ikke rettes med musen.
 
 ## Koden
@@ -220,6 +226,8 @@ Tryk **Eksportér**, og vælg PDF eller PNG, hele præsentationen eller ét slid
 - `src-tauri/src/mcp.rs`, `ai.rs` og `snapshot.rs`: MCP-server, lokal forbindelse og billeder
 - `src-tauri/src/library.rs` og `src-tauri/templates/`: seneste filer og skabeloner
 - `src/StartPage.tsx`: startsiden
+- `src/Rail.tsx`, `src/SidePanels.tsx` og `src/Panel.tsx`: menuen til venstre, dens paneler og højre side
+- `src/ui/`: ikoner, menuer og skrifttypen Albert Sans (SIL Open Font License)
 - `src-tauri/src/import.rs`, `inspect.js`, `capture.js` og `src/import/`: undersøger og deler almindelige sider
 - `src/export/` og `src/camera.ts`: PDF, PNG og billeder af slides
 - `src-tauri/src/prototype.rs`, `remote.js` og `src/Mirror.tsx`: prototyper, fjernstyring og livebillede

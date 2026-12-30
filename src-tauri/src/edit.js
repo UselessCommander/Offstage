@@ -292,7 +292,7 @@
     .rotate{border-radius:50%;cursor:grab}
     .peer{border:calc(2px/var(--s)) solid var(--c)}
     .name{left:calc(-2px/var(--s));bottom:100%;padding:0 calc(5px/var(--s));background:var(--c);color:#fff;font:600 calc(11px/var(--s))/1.5 system-ui,sans-serif;white-space:nowrap}
-    .step{left:calc(-2px/var(--s));top:calc(-2px/var(--s));min-width:calc(20px/var(--s));height:calc(20px/var(--s));padding:0 calc(5px/var(--s));display:grid;place-items:center;background:#1a8f6d;color:#fff;font:700 calc(12px/var(--s))/1 system-ui,sans-serif}
+    .step{transform:translateX(calc(-100% - 5px/var(--s)));left:calc(-2px/var(--s));top:calc(-2px/var(--s));min-width:calc(20px/var(--s));height:calc(20px/var(--s));padding:0 calc(5px/var(--s));display:grid;place-items:center;background:#1a8f6d;color:#fff;font:700 calc(12px/var(--s))/1 system-ui,sans-serif}
     .pin{pointer-events:auto;cursor:pointer;left:calc(100% + 16px/var(--s));top:0;width:calc(24px/var(--s));height:calc(24px/var(--s));margin:calc(-12px/var(--s));display:grid;place-items:center;border:calc(2px/var(--s)) solid #fff;border-radius:50% 50% 50% 0;background:#b4532a;color:#fff;font:700 calc(12px/var(--s))/1 system-ui,sans-serif}
     .cursor{width:0;height:0;transition:left .09s linear,top .09s linear}
     .cursor svg{position:absolute;width:calc(18px/var(--s));height:calc(18px/var(--s));overflow:visible}
@@ -381,6 +381,8 @@
       const tag = document.createElement('div')
       tag.className = 'step'
       tag.textContent = own.length > 1 ? `${own[0]}–${own.at(-1)}` : own[0]
+      // Helt ude ved kanten er der ikke plads ved siden af
+      if (b.cx - b.w / 2 < 90) tag.style.transform = 'none'
       shape('', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle).append(tag)
     }
   }
@@ -973,7 +975,7 @@
     if (topZ() > 0) el.style.zIndex = String(topZ() + 1)
     append(el)
     if (isText(el)) {
-      const least = el.tagName === 'P' ? 40 : 96
+      const least = { P: 40, H2: 60 }[el.tagName] ?? 96
       if (px(css(el).fontSize) < least) el.style.fontSize = `${least}px`
     }
     if (isChart(el) || isTable(el)) fit(el)

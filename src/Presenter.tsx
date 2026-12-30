@@ -8,6 +8,7 @@ import { Overview } from './Overview'
 import { Pointer, zoomStyle } from './Pointer'
 import { act, closePrototype, stop, usePresentation } from './present'
 import { prototypesOf } from './prototype'
+import { Icon, Tool } from './ui/Icon'
 import { SlideFrame } from './SlideFrame'
 
 const SIZES = [18, 22, 26, 32, 38, 46]
@@ -53,17 +54,18 @@ export function Presenter() {
           <strong className="timer" data-pace={pace} aria-label={left < 0 ? 'Over tiden' : 'Tid tilbage'}>{left < 0 ? '+' : ''}{formatTime(left < 0 ? left : left + 999)}</strong>
         ) : <strong className="timer">{formatTime(elapsed)}</strong>}
         {total > 0 && <span className="muted">{pace === 'over' ? 'over tiden' : 'tilbage'} · {formatTime(elapsed)} gået</span>}
-        <button onClick={() => act('pause')}>{view.running ? 'Pause' : 'Fortsæt'}</button>
-        <button onClick={() => act('reset')}>Nulstil</button>
+        <Tool icon={view.running ? 'pause' : 'play'} label={view.running ? 'Sæt uret på pause' : 'Start uret igen'} onClick={() => act('pause')} />
+        <Tool icon="reset" label="Nulstil uret" onClick={() => act('reset')} />
         <label className="minutes">
-          <input type="number" min={0} max={600} placeholder="–" value={view.minutes ?? ''} onChange={(e) => act(`minutes:${e.target.value}`)} onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur() }} />
-          min. i alt
+          <Icon name="timer" />
+          <input type="number" aria-label="Minutter i alt" min={0} max={600} placeholder="–" value={view.minutes ?? ''} onChange={(e) => act(`minutes:${e.target.value}`)} onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur() }} />
+          min.
         </label>
         <span className="spacer" />
         <span className="clock">{new Date().toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' })}</span>
-        <button onClick={() => setPhone(true)}>Mobil</button>
-        <button onClick={swap} disabled={!view.connected}>Byt skærme</button>
-        <button className="stop" onClick={stop}>Stop</button>
+        <button onClick={() => setPhone(true)}><Icon name="phone" />Mobil</button>
+        <button onClick={swap} disabled={!view.connected}><Icon name="swap" />Byt skærme</button>
+        <button className="stop" onClick={stop}><Icon name="close" />Stop</button>
       </header>
       {!view.connected && (
         <p className="alert" role="alert">Den eksterne skærm er væk. Præsentationen fortsætter, når den er tilsluttet igen.</p>
@@ -79,23 +81,23 @@ export function Presenter() {
           {view.black && !prototype && <p className="blacked">Skærmen er sort. Tryk B for at vise slidet igen.</p>}
         </div>
         <nav>
-          <button onClick={() => act('previous')} disabled={view.previous === null && view.step === 0}>Forrige</button>
+          <button className="tool" aria-label="Forrige" title="Forrige" onClick={() => act('previous')} disabled={view.previous === null && view.step === 0}><Icon name="left" size={20} /></button>
           <span>{view.index + 1} af {view.count}{view.steps > 0 && <span className="muted"> · klik {view.step} af {view.steps}</span>}</span>
-          <button onClick={() => act('next')} disabled={!waiting && view.next === null && !view.black}>Næste</button>
+          <button className="light" onClick={() => act('next')} disabled={!waiting && view.next === null && !view.black}>Næste<Icon name="right" /></button>
           <span className="spacer" />
           {prototype ? (
             <>
-              {prototype.state === 'live' && <button onClick={() => go('back')}>Tilbage</button>}
-              {prototype.state === 'live' && <button onClick={() => go('reload')}>Start forfra</button>}
-              <button className="strong" onClick={() => void closePrototype()}>Luk prototype (Esc)</button>
+              {prototype.state === 'live' && <button onClick={() => go('back')}><Icon name="undo" />Tilbage</button>}
+              {prototype.state === 'live' && <button onClick={() => go('reload')}><Icon name="refresh" />Start forfra</button>}
+              <button className="strong" onClick={() => void closePrototype()}><Icon name="close" />Luk prototype (Esc)</button>
             </>
           ) : prototypes.map((_, i) => (
-            <button key={i} className="strong" disabled={!view.connected} onClick={() => openPrototype(i)}>{prototypes.length > 1 ? `Åbn prototype ${i + 1}` : 'Åbn prototype (P)'}</button>
+            <button key={i} className="strong" disabled={!view.connected} onClick={() => openPrototype(i)}><Icon name="prototype" />{prototypes.length > 1 ? `Åbn prototype ${i + 1}` : 'Åbn prototype (P)'}</button>
           ))}
-          <button aria-pressed={overview} title="O" onClick={() => setOverview(!overview)}>Oversigt</button>
-          <button aria-pressed={view.laser} title="L" onClick={() => act('laser')}>Laser</button>
-          <button aria-pressed={zooming || !!view.zoom} title="Z" onClick={() => { if (view.zoom) void act('zoom:'); setZooming(!(zooming || view.zoom)) }}>Zoom</button>
-          <button aria-pressed={view.black} title="B" onClick={() => act('black')}>Sort skærm</button>
+          <button aria-pressed={overview} title="Oversigt (O)" onClick={() => setOverview(!overview)}><Icon name="overview" />Oversigt</button>
+          <button aria-pressed={view.laser} title="Laser (L)" onClick={() => act('laser')}><Icon name="laser" />Laser</button>
+          <button aria-pressed={zooming || !!view.zoom} title="Zoom (Z)" onClick={() => { if (view.zoom) void act('zoom:'); setZooming(!(zooming || view.zoom)) }}><Icon name="zoom" />Zoom</button>
+          <button aria-pressed={view.black} title="Sort skærm (B)" onClick={() => act('black')}><Icon name="black" />Sort</button>
         </nav>
         {zooming && !view.zoom && <p className="muted">Klik på det, publikum skal se tættere på. Rul for mere eller mindre, og klik igen for at zoome ud.</p>}
       </section>

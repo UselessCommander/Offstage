@@ -3,6 +3,7 @@ import { open, save } from '@tauri-apps/plugin-dialog'
 import { useEffect, useRef, useState } from 'react'
 import { withCamera } from '../camera'
 import { type Deck, slideUrl } from '../deck'
+import { Icon, type IconName } from '../ui/Icon'
 import { Dialog } from '../Dialog'
 import { makePptx, type PptxSlide } from './pptx'
 import { makePdf, type PdfPage } from './pdf'
@@ -100,9 +101,10 @@ export function ExportDialog({ deck, index, sync, onClose, onDone }: Props) {
     }
   }
 
-  const pick = <T extends string>(group: string, value: T, current: T, set: (v: T) => void, title: string, text: string) => (
+  const pick = <T extends string>(group: string, value: T, current: T, set: (v: T) => void, title: string, text: string, icon: IconName) => (
     <label className={value === current ? 'on' : ''}>
       <input type="radio" name={group} checked={value === current} onChange={() => set(value)} />
+      <Icon name={icon} size={22} />
       <span><strong>{title}</strong><br />{text}</span>
     </label>
   )
@@ -119,18 +121,18 @@ export function ExportDialog({ deck, index, sync, onClose, onDone }: Props) {
   return (
     <Dialog title="Eksportér" onClose={onClose}>
       <div className="choices">
-        {pick('format', 'pdf', format, setFormat, 'PDF', 'Én side pr. slide. Man kan søge i teksten og klikke på links.')}
-        {pick('format', 'pptx', format, setFormat, 'PowerPoint', 'Teksten og noterne kan rettes. Former, billeder og diagrammer bliver til ét billede bagved.')}
-        {pick('format', 'png', format, setFormat, 'PNG-billeder', 'Ét billede pr. slide.')}
+        {pick('format', 'pdf', format, setFormat, 'PDF', 'Én side pr. slide. Man kan søge i teksten og klikke på links.', 'pdf')}
+        {pick('format', 'pptx', format, setFormat, 'PowerPoint', 'Teksten og noterne kan rettes. Former, billeder og diagrammer bliver til ét billede bagved.', 'pptx')}
+        {pick('format', 'png', format, setFormat, 'PNG-billeder', 'Ét billede pr. slide.', 'picture')}
       </div>
       <div className="choices">
-        {pick('range', 'all', range, setRange, 'Hele præsentationen', `${range === 'all' ? slides.length : deck.slides.length} slides${range === 'all' && slides.length < deck.slides.length ? ', uden de skjulte' : ''}`)}
-        {pick('range', 'one', range, setRange, 'Kun det valgte slide', `Slide ${index + 1}`)}
+        {pick('range', 'all', range, setRange, 'Hele præsentationen', `${range === 'all' ? slides.length : deck.slides.length} slides${range === 'all' && slides.length < deck.slides.length ? ', uden de skjulte' : ''}`, 'slides')}
+        {pick('range', 'one', range, setRange, 'Kun det valgte slide', `Slide ${index + 1}`, 'slide')}
       </div>
       <p className="muted">Animationer vises, som de ser ud til sidst. Video bliver til et stillbillede, og af sider, der kan scrolles, kommer kun toppen med.</p>
       {format === 'pptx' && <p className="muted">Skrifttyper følger ikke med i filen. Mangler de på den anden computer, vælger PowerPoint en anden. Klik, der viser én ting ad gangen, kommer heller ikke med.</p>}
       {error && <p role="alert">{error}</p>}
-      <div className="row"><button className="primary" disabled={!slides.length} onClick={run}>Eksportér</button></div>
+      <div className="row"><button className="primary" disabled={!slides.length} onClick={run}><Icon name="download" />Eksportér</button></div>
     </Dialog>
   )
 }

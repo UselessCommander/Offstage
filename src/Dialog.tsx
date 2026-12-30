@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef } from 'react'
+import { Tool } from './ui/Icon'
 
 export function Dialog({ title, onClose, className, children }: { title: string; onClose: () => void; className?: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -13,7 +14,7 @@ export function Dialog({ title, onClose, className, children }: { title: string;
     <dialog ref={ref} className={className} onCancel={(e) => { e.preventDefault(); onClose() }} aria-label={title}>
       <header>
         <h2>{title}</h2>
-        <button className="quiet" onClick={onClose}>Luk</button>
+        <Tool icon="close" label="Luk" onClick={onClose} />
       </header>
       {children}
     </dialog>

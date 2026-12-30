@@ -2,6 +2,7 @@ import { getVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useCallback, useEffect, useState } from 'react'
+import { Icon } from './ui/Icon'
 import { Dialog } from './Dialog'
 
 export type Update = { version: string; notes: string; megabytes: number }
@@ -72,7 +73,7 @@ export function UpdateDialog({ update, current, prepare, onClose }: {
           <p>Offstage gemmer dit arbejde, henter {update.megabytes} MB og lukker. Så åbner installationsguiden.</p>
           {error && <p role="alert">{error}</p>}
           <div className="row">
-            <button className="primary" onClick={install}>Opdatér nu</button>
+            <button className="primary" onClick={install}><Icon name="download" />Opdatér nu</button>
             <button onClick={onClose}>Senere</button>
           </div>
         </>

@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useState } from 'react'
+import { Icon } from './ui/Icon'
 import { Dialog } from './Dialog'
 import { cleanUrl, isFigmaFile, type Page, SIZES } from './prototype'
 
@@ -58,8 +59,8 @@ export function PrototypeDialog({ source, current, onClose, onDone }: Props) {
         <p className="muted">Siden tror altid, at skærmen har de mål. Offstage gør den kun større eller mindre bagefter, så vh og vw passer på alle skærme.</p>
         {error && <p role="alert">{error}</p>}
         <div className="row">
-          <button className="primary" disabled={!valid || busy}>{busy ? 'Tager et billede …' : current ? 'Gem' : 'Indsæt'}</button>
-          <button type="button" disabled={!valid || busy} onClick={() => invoke('prototype_try', { page }).catch((e) => setError(String(e)))}>Åbn og log ind</button>
+          <button className="primary" disabled={!valid || busy}><Icon name="check" />{busy ? 'Tager et billede …' : current ? 'Gem' : 'Indsæt'}</button>
+          <button type="button" disabled={!valid || busy} onClick={() => invoke('prototype_try', { page }).catch((e) => setError(String(e)))}><Icon name="join" />Åbn og log ind</button>
         </div>
       </form>
     </Dialog>

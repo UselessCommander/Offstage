@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
+import { Icon, type IconName } from '../ui/Icon'
 import { type Chart, restyle } from './chart'
 import { type Kind, kinds, type View } from './survey'
 
 const NAMES: Record<Kind, string> = { bars: 'Vandret', columns: 'Lodret', split: 'Delt bjælke', stacked: 'Skema', number: 'Stort tal' }
+
+const LOOKS: Record<Kind, IconName> = { bars: 'bars', columns: 'columns', split: 'stacked', stacked: 'stacked', number: 'number' }
 
 type Props = {
   chart: Chart
@@ -30,9 +33,9 @@ export function ChartSection({ chart, known, onChange, onStandard }: Props) {
         <span className="muted">Titel</span>
         <textarea rows={2} value={title} onChange={(e) => setTitle(e.target.value)} onBlur={rename} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } }} />
       </label>
-      {all.length > 1 && <div className="actions even">{all.map((k) => <button key={k} aria-pressed={view.kind === k} onClick={() => set({ kind: k, ...(k === 'number' && view.highlight < 0 && { highlight: 0 }) })}>{NAMES[k]}</button>)}</div>}
+      {all.length > 1 && <div className="actions even">{all.map((k) => <button key={k} aria-pressed={view.kind === k} onClick={() => set({ kind: k, ...(k === 'number' && view.highlight < 0 && { highlight: 0 }) })}><Icon name={LOOKS[k]} />{NAMES[k]}</button>)}</div>}
       {chart.type !== 'values' && (
-        <div className="buttons">
+        <div className="segment wide">
           {toggle('Procent', view.unit === 'percent', () => set({ unit: 'percent' }))}
           {toggle('Antal', view.unit === 'count', () => set({ unit: 'count' }))}
         </div>
@@ -52,7 +55,7 @@ export function ChartSection({ chart, known, onChange, onStandard }: Props) {
         <span>Farve</span>
         <input type="color" aria-label="Farve på diagrammet" value={chart.accent} onChange={(e) => set({ color: e.target.value })} />
       </label>
-      {known && <button disabled={saved} onClick={() => { onStandard(); setSaved(true) }}>{saved ? 'Gemt i biblioteket' : 'Gem udseende i biblioteket'}</button>}
+      {known && <button disabled={saved} onClick={() => { onStandard(); setSaved(true) }}><Icon name={saved ? 'check' : 'save'} />{saved ? 'Gemt i biblioteket' : 'Gem udseende i biblioteket'}</button>}
       <p className="muted">Næste gang du bruger spørgsmålet, ser det ud som her.</p>
     </section>
   )

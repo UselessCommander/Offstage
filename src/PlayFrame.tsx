@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { countSteps, type Deck, type Slide, stepUrl } from './deck'
+import { Tool } from './ui/Icon'
 import { SlideFrame } from './SlideFrame'
 
 /** Afspil i editoren: som publikum ser det, også det, der først kommer frem ved et klik. */
@@ -29,9 +30,9 @@ export function PlayFrame({ deck, slide }: { deck: Deck; slide: Slide }) {
       <SlideFrame url={stepUrl(deck, slide)} title="Valgt slide" step={step} />
       {steps > 0 && (
         <div className="play">
-          <button disabled={!step} onClick={() => setStep(step - 1)}>Tilbage</button>
+          <Tool icon="left" label="Et klik tilbage" disabled={!step} onClick={() => setStep(step - 1)} />
           <span>Klik {step} af {steps}</span>
-          <button disabled={step === steps} onClick={() => setStep(step + 1)}>Næste klik</button>
+          <Tool icon="right" label="Næste klik" disabled={step === steps} onClick={() => setStep(step + 1)} />
         </div>
       )}
     </>

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Icon, Tool } from '../ui/Icon'
 import type { Deck } from '../deck'
 import { type Chart, chartInner, makeChart, readChart, renew } from './chart'
 import { type Dataset, format, listed, type Question } from './survey'
@@ -43,9 +44,10 @@ export function DataPanel({ data, deck, onInsert, onSlides, onImport, onUpdate, 
   if (!shown) {
     return (
       <div className="data-empty">
+        <Icon name="chart" size={34} />
         <p><strong>Lav diagrammer af et spørgeskema</strong></p>
         <p className="muted">Vælg en Excel- eller CSV-fil, fx fra Forms, Google eller SurveyMonkey. Hvert spørgsmål bliver til et diagram, og du vælger selv, hvilke der skal på et slide.</p>
-        <button className="primary" onClick={onImport}>Importér fil</button>
+        <button className="primary" onClick={onImport}><Icon name="upload" />Importér fil</button>
         <p className="muted">Kun optællingerne bliver gemt. Navne, mails og de enkelte svar bliver i filen.</p>
       </div>
     )
@@ -74,11 +76,11 @@ export function DataPanel({ data, deck, onInsert, onSlides, onImport, onUpdate, 
           <select aria-label="Datasæt" value={set.id} onChange={(e) => { data.select(e.target.value); setPicked([]); setDeleting(false) }}>
             {sets.map((s) => <option key={s.set.id} value={s.set.id}>{s.set.title}</option>)}
           </select>
-          <button onClick={onImport}>Importér</button>
+          <Tool icon="upload" label="Importér en fil mere" onClick={onImport} />
         </div>
         <p className="muted">{set.answers ? `${format(set.answers)} svar · ` : ''}hentet {new Date(set.read).toLocaleDateString('da-DK', { day: 'numeric', month: 'short' })}</p>
-        {shown.changed && <p className="data-new">Filen er ændret. <button onClick={() => onUpdate(set, false)}>Hent nye tal</button></p>}
-        {!shown.changed && old > 0 && <p className="data-new">{old} {old === 1 ? 'diagram bruger' : 'diagrammer bruger'} ældre tal. <button onClick={() => onSpread(set)}>Opdatér</button></p>}
+        {shown.changed && <p className="data-new">Filen er ændret. <button onClick={() => onUpdate(set, false)}><Icon name="refresh" />Hent nye tal</button></p>}
+        {!shown.changed && old > 0 && <p className="data-new">{old} {old === 1 ? 'diagram bruger' : 'diagrammer bruger'} ældre tal. <button onClick={() => onSpread(set)}><Icon name="refresh" />Opdatér</button></p>}
         {all.length > 5 && <input type="search" placeholder="Søg i spørgsmål" aria-label="Søg i spørgsmål" value={query} onChange={(e) => setQuery(e.target.value)} />}
       </div>
 
@@ -99,8 +101,8 @@ export function DataPanel({ data, deck, onInsert, onSlides, onImport, onUpdate, 
               </button>
               <div className="question-foot">
                 <span className="muted">{NAMES[q.type]}{slides ? ` · På slide ${[...new Set(slides)].join(', ')}` : ''}</span>
-                {q.parts && <button className="quiet" onClick={() => data.change(set, q.key, (x) => ({ ...x, split: true }))}>Del op</button>}
-                {whole && whole.parts![0].key === q.key && <button className="quiet" onClick={() => data.change(set, whole.key, (x) => ({ ...x, split: false }))}>Saml</button>}
+                {q.parts && <button className="quiet" onClick={() => data.change(set, q.key, (x) => ({ ...x, split: true }))}><Icon name="split" size={16} />Del op</button>}
+                {whole && whole.parts![0].key === q.key && <button className="quiet" onClick={() => data.change(set, whole.key, (x) => ({ ...x, split: false }))}><Icon name="group" size={16} />Saml</button>}
               </div>
             </li>
           )
@@ -114,10 +116,10 @@ export function DataPanel({ data, deck, onInsert, onSlides, onImport, onUpdate, 
             </details>
           )}
           <div className="row">
-            <button onClick={() => onUpdate(set, true)}>Opdatér fra ny fil</button>
+            <button onClick={() => onUpdate(set, true)}><Icon name="refresh" />Opdatér fra ny fil</button>
             {deleting
               ? <button onClick={() => { setDeleting(false); void data.remove(set.id) }}>Ja, slet</button>
-              : <button onClick={() => setDeleting(true)}>Slet datasæt</button>}
+              : <button onClick={() => setDeleting(true)}><Icon name="trash" />Slet datasæt</button>}
           </div>
           {deleting && <p className="muted">Diagrammer på dine slides bliver liggende, men kan ikke opdateres.</p>}
           {shown.missing && <p className="muted">Filen er flyttet eller slettet. Diagrammerne virker stadig.</p>}
@@ -126,7 +128,7 @@ export function DataPanel({ data, deck, onInsert, onSlides, onImport, onUpdate, 
 
       {chosen.length > 0 && (
         <div className="data-pick">
-          <button className="primary" onClick={() => { onSlides(set, chosen); setPicked([]) }}>Lav {chosen.length} {chosen.length === 1 ? 'slide' : 'slides'}</button>
+          <button className="primary" onClick={() => { onSlides(set, chosen); setPicked([]) }}><Icon name="slides" />Lav {chosen.length} {chosen.length === 1 ? 'slide' : 'slides'}</button>
           <button className="quiet" onClick={() => setPicked([])}>Fravælg</button>
         </div>
       )}

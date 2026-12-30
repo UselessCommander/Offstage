@@ -3,6 +3,8 @@ const box = 'position:absolute;margin:0;'
 /** Ting, der kan sættes ind på et slide. Tekst arver slidets egen stil. */
 export const insertable = {
   heading: { html: `<h1 style="${box}width:1100px">Overskrift</h1>`, edit: true },
+  subheading: { html: `<h2 style="${box}width:1000px">Mellemoverskrift</h2>`, edit: true },
+  list: { html: `<ul style="${box}width:900px;font-size:44px;line-height:1.5;padding-left:1.1em"><li style="font-size:inherit">Første punkt</li><li style="font-size:inherit">Andet punkt</li><li style="font-size:inherit">Tredje punkt</li></ul>` },
   body: { html: `<p style="${box}width:900px">Skriv din tekst her</p>`, edit: true },
 } satisfies Record<string, { html: string; edit?: boolean }>
 

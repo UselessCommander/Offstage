@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef } from 'react'
 import { textChange } from '../src-tauri/src/align.js'
 
-type Props = { value: string; placeholder?: string; readOnly?: boolean; onChange: (value: string) => void }
+type Props = { id?: string; value: string; placeholder?: string; readOnly?: boolean; onChange: (value: string) => void }
 
 /** Et tekstfelt, hvor markøren bliver stående, når en anden retter i teksten imens. */
-export function SharedTextarea({ value, placeholder, readOnly, onChange }: Props) {
+export function SharedTextarea({ id, value, placeholder, readOnly, onChange }: Props) {
   const field = useRef<HTMLTextAreaElement>(null)
   const last = useRef({ value, start: 0, end: 0 })
   const remember = () => {
@@ -26,6 +26,7 @@ export function SharedTextarea({ value, placeholder, readOnly, onChange }: Props
 
   return (
     <textarea
+      id={id}
       readOnly={readOnly}
       ref={field}
       value={value}

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { Deck } from './deck'
+import { Icon } from './ui/Icon'
 import { Dialog } from './Dialog'
 import { find, replaceAll } from './find'
 
@@ -19,7 +20,7 @@ export function FindDialog({ deck, onGo, onReplace, onClose }: Props) {
         <button disabled={!hits.length} onClick={() => {
           onReplace((d) => replaceAll(d, query, to, exact))
           setDone(`Rettet ${hits.length} ${hits.length === 1 ? 'sted' : 'steder'}. Fortryd bringer det gamle tilbage.`)
-        }}>{to ? 'Erstat alle' : 'Fjern alle'}</button>
+        }}><Icon name="replace" />{to ? 'Erstat alle' : 'Fjern alle'}</button>
       </div>
       <label className="switch plain"><input type="checkbox" checked={exact} onChange={(e) => setExact(e.target.checked)} />Skeln mellem store og små bogstaver</label>
       {done ? <p role="status">{done}</p> : query.trim() && <p className="muted">{hits.length ? `${hits.length} ${hits.length === 1 ? 'resultat' : 'resultater'}` : 'Ingen resultater'}</p>}

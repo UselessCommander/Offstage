@@ -1,6 +1,7 @@
+import { Icon } from './ui/Icon'
 import type { Deck, Slide } from './deck'
 
-const TRANSITIONS = [['', 'Skift med det samme'], ['fade', 'Ton over'], ['push', 'Skub til siden'], ['morph', 'Glid fra forrige slide']] as const
+const TRANSITIONS = [['', 'Ingen'], ['fade', 'Ton over'], ['push', 'Skub til siden'], ['morph', 'Glid fra forrige']] as const
 
 /** Vises, når intet på slidet er valgt. */
 export function SlideSettings({ deck, slide, index, onSlide, onDeck }: {
@@ -23,7 +24,7 @@ export function SlideSettings({ deck, slide, index, onSlide, onDeck }: {
           </select>
         </label>
         {value === 'morph' && <p className="muted">Det, der går igen på forrige slide, glider hen til sin nye plads. Dublér et slide, og flyt rundt på tingene.</p>}
-        {!same && <button onClick={() => onDeck((d) => ({ ...d, slides: d.slides.map((s) => ({ ...s, transition: slide.transition })) }))}>Brug på alle slides</button>}
+        {!same && <button onClick={() => onDeck((d) => ({ ...d, slides: d.slides.map((s) => ({ ...s, transition: slide.transition })) }))}><Icon name="slides" />Brug på alle slides</button>}
         <label className="check">
           <input type="checkbox" checked={!!slide.hidden} onChange={(e) => onSlide({ hidden: e.target.checked || undefined })} />
           Spring over, når jeg præsenterer
