@@ -1,4 +1,5 @@
 mod ai;
+mod clipboard;
 mod collab;
 mod data;
 mod deck;
@@ -323,6 +324,8 @@ pub fn run() {
             add_media_file,
             add_media,
             share_assets,
+            clipboard::clipboard_read,
+            clipboard::clipboard_write,
             localize_fonts,
             get_deck,
             set_deck,

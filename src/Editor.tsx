@@ -30,8 +30,8 @@ import { PhoneRemote } from './PhoneRemote'
 import { Panel } from './Panel'
 import { Rail, type Side, SIDES } from './Rail'
 import { LayersPanel, MediaPanel, TextPanel } from './SidePanels'
-import { Icon, shortcut, Tool } from './ui/Icon'
-import { type Item, Menu } from './ui/Menu'
+import { Icon, type IconName, shortcut, Tool } from './ui/Icon'
+import { ContextMenu, type Item, Menu } from './ui/Menu'
 import { PlayFrame } from './PlayFrame'
 import { type Page, pictureHtml, prototypeHtml } from './prototype'
 import { PrototypeDialog } from './PrototypeDialog'
@@ -115,6 +115,9 @@ export function Editor() {
   }
   const [thread, setThread] = useState('')
   const clip = useRef<Clip | null>(null)
+  /** Udseendet fra Kopiér udseende. */
+  const [look, setLook] = useState<Record<string, string> | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; on: 'canvas' | 'slide' } | null>(null)
   /** Hvor der sidst blev klikket. Afgør, om Slet gælder slidet eller elementet. */
   const area = useRef<'list' | 'canvas'>('list')
   const [modal, setModal] = useState<Modal | null>(null)
@@ -376,6 +379,23 @@ export function Editor() {
     if (slide && from && from !== slide.source) await invoke('share_assets', { from, to: slide.source })
     canvas.current?.send('insertClip', { html })
   })
+  /** Kopiér fra menuen. Kan computerens udklipsholder ikke bruges, virker det stadig inde i Offstage. */
+  const copied = async (html: string, text: string) => {
+    const system = await invoke('clipboard_write', { html, text }).then(() => true, () => false)
+    clip.current = { html, system }
+    canvas.current?.send('clip', { clip: clip.current })
+  }
+  const pasteNow = () => attempt(async () => {
+    canvas.current?.focus()
+    if (clip.current && !clip.current.system) return void paste(clip.current.html)
+    const found = await invoke<{ html: string; text: string; files: string[]; image: string }>('clipboard_read')
+    if (!slide) return
+    const media = found.files.filter((f) => mediaTypes.includes(f.split('.').pop()?.toLowerCase() ?? ''))
+    if (found.html.includes('data-offstage')) return void paste(found.html)
+    if (media.length) for (const path of media.slice(0, 20)) addMedia(await invoke<string>('add_media_file', { source: slide.source, path }))
+    else if (found.image) await dropFile('billede.png', Uint8Array.from(atob(found.image), (c) => c.charCodeAt(0)).buffer)
+    else canvas.current?.send('put', { html: found.html, plain: found.text })
+  })
   // ---------- Kommentarer ----------
 
   const editComments = (id: string, change: (comments: Comment[]) => Comment[]) =>
@@ -587,6 +607,7 @@ export function Editor() {
     else if (typing) return
     else if (inCanvas && command && key === 'd') run('duplicate')
     else if (inCanvas && command && key === 'g') run(e.shiftKey ? 'ungroup' : 'group')
+    else if (inCanvas && command && key === 'l') run(e.shiftKey ? 'lockAll' : 'lock')
     else if (inCanvas && (e.key === 'Delete' || e.key === 'Backspace')) run('delete')
     else if (inCanvas && !e.altKey && e.key.startsWith('Arrow')) run(e.key.slice(5).toLowerCase())
     else if (e.altKey && e.key === 'ArrowUp' && slide) move(slide.id, index - 1)
@@ -655,6 +676,67 @@ export function Editor() {
     { icon: 'phone', label: 'Mobilen som fjernbetjening', run: () => setModal({ kind: 'phone' }) },
     { icon: 'screens', label: 'Afprøv skærmene', run: () => setModal({ kind: 'displays' }) },
   ]
+  const act = (icon: IconName, label: string, name: string, keys?: string, disabled = false) => ({ icon, label, keys, disabled, run: () => command(name) })
+  /** Det, der giver mening for det valgte. Uden noget valgt handler menuen om slidet. */
+  const canvasMenu = (): Item[] => {
+    const pasteItem: Item = { icon: 'paste', label: 'Indsæt', keys: 'mod+v', run: pasteNow }
+    const marginOn = !!margin
+    if (!info) return [
+      pasteItem,
+      act('selectAll', 'Vælg alt', 'all', 'mod+a', !canvasState?.layers.length),
+      ...(canvasState?.locks ? [act('unlock', 'Lås alt op', 'unlockAll')] : []),
+      'line',
+      { icon: 'type', label: 'Tekst', run: () => insert('body') },
+      { icon: 'image', label: 'Billede eller video', run: insertMedia },
+      { icon: 'shapes', label: 'Elementer', run: () => openSide('elements') },
+      'line',
+      { icon: 'margin', label: marginOn ? 'Slå margenen fra' : 'Slå margenen til', run: () => change((d) => ({ ...d, margin: { ...MARGIN, ...d.margin, on: !marginOn } })) },
+      { icon: 'duplicate', label: 'Dublér slidet', run: duplicate },
+    ]
+    if (info.locked) return [
+      act('unlock', 'Lås op', 'lock', 'mod+l'),
+      'line',
+      act('copy', 'Kopiér', 'copy', 'mod+c'),
+      pasteItem,
+      { icon: 'comment', label: 'Kommentér', run: () => openSide('comments') },
+    ]
+    return [
+      act('cut', 'Klip', 'cut', 'mod+x'),
+      act('copy', 'Kopiér', 'copy', 'mod+c'),
+      pasteItem,
+      act('duplicate', 'Dublér', 'duplicate', 'mod+d'),
+      'line',
+      act('look', 'Kopiér udseende', 'copyLook'),
+      ...(look ? [{ icon: 'wand' as const, label: 'Indsæt udseende', run: () => { canvas.current?.send('style', { styles: look, key: '' }); canvas.current?.focus() } }] : []),
+      'line',
+      ...(info.groupable || !info.grouped ? [act('group', 'Gruppér', 'group', 'mod+g', !info.groupable)] : []),
+      ...(info.grouped ? [act('ungroup', 'Opløs gruppen', 'ungroup', 'mod+shift+g')] : []),
+      ...(info.fixed ? [act('unlock', 'Lås op', 'lock', 'mod+l')] : [act('lock', 'Lås position', 'lock', 'mod+l')]),
+      act('lockFull', 'Lås helt', 'lockAll', 'mod+shift+l'),
+      'line',
+      { label: 'Lag', tools: [act('front', 'Forrest', 'front', 'mod+shift+]'), act('up', 'Et lag frem', 'forward', 'mod+]'), act('arrowDown', 'Et lag tilbage', 'backward', 'mod+['), act('back', 'Bagerst', 'back', 'mod+shift+[')] },
+      ...(info.fixed ? [] : [
+        { label: 'Vandret', tools: [act('alignLeft', 'Venstre', 'alignLeft'), act('alignCenter', 'Midt, vandret', 'alignCenter'), act('alignRight', 'Højre', 'alignRight'), ...(info.units > 2 ? [act('spreadX', 'Fordel vandret', 'distributeX')] : [])] },
+        { label: 'Lodret', tools: [act('alignTop', 'Top', 'alignTop'), act('alignMiddle', 'Midt, lodret', 'alignMiddle'), act('alignBottom', 'Bund', 'alignBottom'), ...(info.units > 2 ? [act('spreadY', 'Fordel lodret', 'distributeY')] : [])] },
+      ]),
+      ...(info.kind === 'table' ? [{ label: 'Tilføj', tools: [act('rowAdd', 'Række under', 'rowAdd'), act('columnAdd', 'Kolonne til højre', 'columnAdd')] }] : []),
+      'line',
+      ...(info.kind === 'image' ? [{ icon: 'replace' as const, label: 'Skift billede', run: replaceImage }] : []),
+      { icon: 'comment', label: 'Kommentér', run: () => openSide('comments') },
+      act('trash', 'Slet', 'delete'),
+    ]
+  }
+  const slideMenu = (): Item[] => [
+    { icon: 'slide', label: 'Nyt slide efter', run: addBlank },
+    { icon: 'duplicate', label: 'Dublér', run: duplicate },
+    { icon: slide?.hidden ? 'eye' : 'eyeOff', label: slide?.hidden ? 'Vis igen' : 'Spring over', run: () => edit({ hidden: slide?.hidden ? undefined : true }, '') },
+    'line',
+    { icon: 'up', label: 'Flyt op', keys: 'alt+↑', disabled: !index, run: () => slide && move(slide.id, index - 1) },
+    { icon: 'arrowDown', label: 'Flyt ned', keys: 'alt+↓', disabled: index === slides.length - 1, run: () => slide && move(slide.id, index + 2) },
+    'line',
+    { icon: 'play', label: 'Præsentér herfra', run: () => void present() },
+    { icon: 'trash', label: 'Slet', run: remove },
+  ]
   const sideContent = () => {
     if (!slide) return null
     if (side === 'text') return <TextPanel onInsert={insert} />
@@ -662,7 +744,7 @@ export function Editor() {
     if (side === 'media') return <MediaPanel slides={slides} source={slide.source} onPick={insertMedia} onPrototype={() => setModal({ kind: 'prototype', current: null })} onInsert={addMedia} />
     if (side === 'data') return <DataPanel data={data} deck={deck} onInsert={insertChart} onSlides={chartSlides} onImport={importData} onUpdate={updateData} onSpread={spreadData} />
     if (side === 'style') return <StylePanel deck={deck} paper={canvasState?.paper} onChange={store.changeOutside} />
-    if (side === 'layers') return <LayersPanel layers={canvasState?.layers ?? []} onSelect={(path, add) => canvas.current?.send('select', { path, add })} />
+    if (side === 'layers') return <LayersPanel layers={canvasState?.layers ?? []} onSelect={(path, add) => canvas.current?.send('select', { path, add })} onMenu={(x, y) => setMenu({ x, y, on: 'canvas' })} />
     if (side === 'ai') return <AiPanel ai={ai} />
     if (side === 'comments') return (
       <Comments deck={deck} slide={slide} onElement={!!info} name={collab.name} setName={collab.setName} chosen={thread} readOnly={viewing}
@@ -697,7 +779,8 @@ export function Editor() {
                 setDropAt(null)
               }}
             >
-              <button className="thumb" data-hidden={!!s.hidden} aria-current={s.id === slide.id} aria-label={`Slide ${i + 1}`} onClick={() => { setSelected(s.id); setFollowing(false) }}>
+              <button className="thumb" data-hidden={!!s.hidden} aria-current={s.id === slide.id} aria-label={`Slide ${i + 1}`} onClick={() => { setSelected(s.id); setFollowing(false) }}
+                onContextMenu={(e) => { if (viewing) return; setSelected(s.id); setFollowing(false); setMenu({ x: e.clientX, y: e.clientY, on: 'slide' }) }}>
                 <span className="number">{i + 1}</span>
                 <span className="here">
                   {openThreads(s).length > 0 && <u title="Åbne kommentarer">{openThreads(s).length}</u>}
@@ -811,8 +894,8 @@ export function Editor() {
                       <Tool icon="duplicate" label="Dublér" keys="mod+d" disabled={info.locked} onClick={() => command('duplicate')} />
                       {info.grouped
                         ? <Tool icon="ungroup" label="Opløs gruppen" keys="mod+shift+g" onClick={() => command('ungroup')} />
-                        : <Tool icon="group" label="Gruppér" keys="mod+g" disabled={info.count < 2} onClick={() => command('group')} />}
-                      <Tool icon={info.locked ? 'unlock' : 'lock'} label={info.locked ? 'Lås op' : 'Lås'} keys="mod+l" pressed={info.locked} onClick={() => command('lock')} />
+                        : <Tool icon="group" label="Gruppér" keys="mod+g" disabled={!info.groupable} onClick={() => command('group')} />}
+                      <Tool icon={info.fixed ? 'unlock' : 'lock'} label={info.fixed ? 'Lås op' : 'Lås position'} keys="mod+l" pressed={info.fixed} onClick={() => command('lock')} />
                       <Tool icon="comment" label="Kommentér" onClick={() => setSide('comments')} />
                       <Tool icon="trash" label="Slet" disabled={info.locked} onClick={() => command('delete')} />
                     </div>
@@ -856,6 +939,9 @@ export function Editor() {
                       onKey={canvasKey}
                       onFile={dropFile}
                       onPaste={paste}
+                      onCopied={copied}
+                      onLook={setLook}
+                      onMenu={(x, y) => { area.current = 'canvas'; setMenu({ x, y, on: 'canvas' }) }}
                       onTable={(rows) => insertHtml(tableHtml(rows, true, elementColors()))}
                       onFailed={setMessage}
                     />
@@ -886,6 +972,8 @@ export function Editor() {
         )}
       </div>
       )}
+
+      {menu && slide && <ContextMenu x={menu.x} y={menu.y} items={menu.on === 'slide' ? slideMenu() : canvasMenu()} onClose={() => setMenu(null)} />}
 
       {modal?.kind === 'template' && (
         <Dialog title="Gem som skabelon" onClose={close}>

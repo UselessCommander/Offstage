@@ -5,10 +5,16 @@ import type { CanvasChange } from './useDeck'
 
 export type Info = {
   count: number
+  /** Hele ting, der kan flyttes. En gruppe tæller som én. */
+  units: number
   kind: 'text' | 'image' | 'video' | 'svg' | 'box' | 'prototype' | 'chart' | 'table' | 'mixed'
   hasText: boolean
+  /** Kan slet ikke ændres. */
   locked: boolean
+  /** Positionen er låst, enten alene eller sammen med resten. */
+  fixed: boolean
   grouped: boolean
+  groupable: boolean
   x: number
   y: number
   w: number
@@ -62,6 +68,8 @@ export type CanvasState = {
   motions: (Motion & { path: string; name: string; step: number; clicks: string })[]
   /** Så mange ting ligger ud over margenen. */
   outside: number
+  /** Så mange ting er låst på slidet. */
+  locks: number
 }
 export type CanvasKey = { key: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean }
 export type CanvasApi = {
@@ -87,6 +95,11 @@ type Props = {
   onKey: (key: CanvasKey) => void
   onFile: (name: string, bytes: ArrayBuffer) => void
   onPaste: (html: string) => void
+  /** Kopiér fra menuen. */
+  onCopied: (html: string, text: string) => void
+  onLook: (styles: Record<string, string>) => void
+  /** Højreklik, målt i vinduet. */
+  onMenu: (x: number, y: number) => void
   onTable: (rows: string[][]) => void
   onThread: (id: string) => void
   onFailed: (message: string) => void
@@ -133,6 +146,13 @@ export function Canvas({ ref, url, html, source, revision, clip, ...on }: Props)
       else if (m.type === 'file') on.onFile(m.name, m.bytes)
       else if (m.type === 'clip') clip.current = { html: m.html, system: m.system }
       else if (m.type === 'paste') on.onPaste(m.html)
+      else if (m.type === 'copied') on.onCopied(m.html, m.text)
+      else if (m.type === 'look') on.onLook(m.styles)
+      else if (m.type === 'menu') {
+        const r = frame.current!.getBoundingClientRect()
+        const s = r.width / frame.current!.offsetWidth
+        on.onMenu(r.left + m.x * s, r.top + m.y * s)
+      }
       else if (m.type === 'thread') on.onThread(m.id)
       else if (m.type === 'table') on.onTable(m.rows)
       else if (m.type === 'failed') on.onFailed(m.message)

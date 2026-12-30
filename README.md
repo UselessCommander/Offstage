@@ -119,7 +119,7 @@ I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 
 ## Redigering
 
-- Klik vælger, dobbeltklik skriver, og træk flytter. Skift+klik vælger flere, og træk på baggrunden vælger med en ramme.
+- Klik vælger hele gruppen eller kortet, dobbeltklik går ind i det og skriver, og træk flytter. Højreklik viser resten. Skift+klik vælger flere, og træk på baggrunden vælger med en ramme.
 - Hjørnerne på tekst ændrer skriftstørrelsen. Siderne ændrer kun bredden.
 - På billeder beholder hjørnerne proportionerne, og siderne beskærer.
 - Hold Cmd/Ctrl nede for at slå hjælpelinjer fra, Alt for at trække en kopi og Skift for at låse retningen.
@@ -131,7 +131,7 @@ I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 | Cmd/Ctrl+Z, Skift+Cmd/Ctrl+Z | Fortryd, gentag |
 | Cmd/Ctrl+C, X, V, D | Kopiér, klip, sæt ind, dublér |
 | Cmd/Ctrl+G, Skift+Cmd/Ctrl+G | Gruppér, opløs |
-| Cmd/Ctrl+L | Lås |
+| Cmd/Ctrl+L, Skift+Cmd/Ctrl+L | Lås position eller lås op, lås helt |
 | Cmd/Ctrl+] og [ | Frem og tilbage. Med Skift: helt forrest og bagerst |
 | Pile, Skift+pile | Flyt 1 eller 10 pixels |
 | Esc | Vælg boksen udenom |

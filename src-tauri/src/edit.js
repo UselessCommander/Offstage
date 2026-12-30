@@ -24,6 +24,7 @@
   const send = (type, data = {}) => parent.postMessage({ offstage: 'canvas', type, ...data }, '*')
   const css = (el) => getComputedStyle(el)
   const px = (value) => parseFloat(value) || 0
+  const mac = /Mac/.test(navigator.userAgent)
   const round = (n) => Math.round(n * 10) / 10
 
   // ---------- Indhold ----------
@@ -44,7 +45,10 @@
   const isUnit = (el) => isMedia(el) || isTable(el)
   const hasText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim())
   const isText = (el) => el instanceof HTMLElement && !isMedia(el) && (hasText(el) || (TEXT_TAGS.includes(el.tagName) && !el.children.length))
-  const isLocked = (el) => el.hasAttribute('data-locked')
+  /** Helt låst: kan hverken flyttes eller ændres. */
+  const isLocked = (el) => !!el.closest('[data-locked]:not([data-locked="position"])')
+  /** Står fast. Er det kun positionen, der er låst, kan indholdet stadig rettes. */
+  const isFixed = (el) => !!el.closest('[data-locked]')
   const kind = (el) => (isPrototype(el) ? 'prototype' : isChart(el) ? 'chart' : isTable(el) ? 'table' : el.tagName === 'svg' ? 'svg' : /^(IMG|PICTURE)$/.test(el.tagName) ? 'image' : el.tagName === 'VIDEO' ? 'video' : isText(el) ? 'text' : 'box')
 
   function html() {
@@ -273,7 +277,7 @@
   }
 
   const topmost = (list) => list.filter((el) => !list.some((other) => other !== el && other.contains(el)))
-  const movable = () => topmost(selected).filter((el) => !isLocked(el))
+  const movable = () => topmost(selected).filter((el) => !isFixed(el))
 
   // ---------- Overlæg i shadow DOM, så slidens CSS ikke rammer det ----------
 
@@ -284,6 +288,9 @@
     div{position:absolute;box-sizing:border-box}
     .box{border:calc(2px/var(--s)) solid #1a8f6d}
     .box.locked{border-style:dashed;border-color:#8a8f8c}
+    .open{border:calc(1.5px/var(--s)) dashed #1a8f6d99}
+    .lock{right:calc(-2px/var(--s));top:calc(-2px/var(--s));width:calc(22px/var(--s));height:calc(22px/var(--s));padding:calc(4px/var(--s));background:#8a8f8c}
+    .lock svg{display:block;width:100%;height:100%}
     .hover{border:calc(1.5px/var(--s)) solid #1a8f6d99}
     .marquee{border:calc(1px/var(--s)) solid #1a8f6d;background:#1a8f6d22}
     .guide{background:#e0357a}
@@ -326,14 +333,27 @@
     drawSteps()
     drawAuto()
     drawPins()
-    if (hover?.isConnected && !selected.includes(hover) && !gesture) {
-      const b = box(hover)
+    for (const at of opened) {
+      const list = typeof at === 'string' ? members(at) : [at]
+      if (!list.length) continue
+      const u = union(list)
+      shape('open', u.left - 6 / scale, u.top - 6 / scale, u.width + 12 / scale, u.height + 12 / scale)
+    }
+    if (hover?.isConnected && !gesture) for (const el of whole(hover)) {
+      if (selected.includes(el)) continue
+      const b = box(el)
       shape('hover', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle)
     }
     for (const el of selected) {
       const b = box(el)
-      const frame = shape(isLocked(el) ? 'box locked' : 'box', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle)
-      if (selected.length === 1 && !isLocked(el) && !editing) addHandles(frame, el, b)
+      const frame = shape(isFixed(el) ? 'box locked' : 'box', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle)
+      if (isFixed(el)) {
+        const badge = document.createElement('div')
+        badge.className = 'lock'
+        badge.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>'
+        frame.append(badge)
+      }
+      if (selected.length === 1 && !isFixed(el) && !editing) addHandles(frame, el, b)
       if (isTable(el) && cell?.isConnected && el.contains(cell) && !editing) {
         const c = cell.getBoundingClientRect()
         shape('hover', c.left, c.top, c.width, c.height)
@@ -413,6 +433,7 @@
   /** Flader, der går helt ud til kanten, er lavet sådan med vilje. */
   const flush = (r) => [r.left, r.top, r.right - W, r.bottom - H].some((d) => Math.abs(d) < 2)
   const outside = () => (margin ? tops().filter((el) => {
+    if (isFixed(el)) return false
     const r = el.getBoundingClientRect()
     return !flush(r) && inward(r).some((d) => Math.abs(d) > 1)
   }) : [])
@@ -631,7 +652,7 @@
     if (!el || !inside(el)) return null
     el = el.closest('[data-prototype], [data-chart]') ?? el.closest('table') ?? el.closest('svg')?.parentElement?.closest('svg') ?? el.closest('svg') ?? el.closest('picture') ?? el
     while (el.parentElement && !isMedia(el) && css(el).display.startsWith('inline') && isText(el.parentElement) && inside(el.parentElement)) el = el.parentElement
-    if (el === slideRoot() || isBackdrop(el) || isInvisible(el) || el.closest('[data-locked]')) return null
+    if (el === slideRoot() || isBackdrop(el) || isInvisible(el) || isLocked(el)) return null
     return el
   }
   /** Usynlige lag, der dækker slidet, må ikke stå i vejen for det, man kan se under dem. */
@@ -641,13 +662,53 @@
     for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
       const found = pick(el)
       if (found) return found
-      if (!inside(el) || el.closest('[data-locked]') || !isInvisible(el)) return null
+      if (!inside(el) || isLocked(el) || !isInvisible(el)) return null
     }
     return null
   }
-  function withGroup(el) {
-    const id = el.getAttribute('data-group')
-    return id ? [...document.querySelectorAll(`[data-group="${CSS.escape(id)}"]`)].filter(inside) : [el]
+
+  // ---------- Det, der hører sammen ----------
+
+  /** Grupper i grupper: den yderste står først. */
+  const groupsOf = (el) => (el.getAttribute('data-group') ?? '').split(' ').filter(Boolean)
+  const setGroups = (el, ids) => (ids.length ? el.setAttribute('data-group', ids.join(' ')) : el.removeAttribute('data-group'))
+  const members = (id) => [...document.querySelectorAll(`[data-group~="${CSS.escape(id)}"]`)].filter(inside)
+  const together = (el) => (groupsOf(el).length ? members(groupsOf(el)[0]) : [el])
+  /** Et kort: en synlig boks med indhold. Store flader, som hele slidet ligger på, tæller ikke med. */
+  function isCard(el) {
+    if (!el.children.length || isText(el) || isUnit(el) || isBackdrop(el) || isInvisible(el)) return false
+    const r = el.getBoundingClientRect()
+    return r.width * r.height < W * H * 0.45
+  }
+  /** De grupper og kort, du har dobbeltklikket dig ind i. Grupper står med deres navn. */
+  let opened = new Set()
+  function chain(el) {
+    const list = []
+    for (let p = el; p && p !== slideRoot() && inside(p); p = p.parentElement) list.unshift(p)
+    return list
+  }
+  /** Det yderste, som elementet hører til, og som ikke er åbnet. Det er det, et klik vælger. */
+  function whole(el) {
+    for (const at of chain(el)) {
+      const id = groupsOf(at).find((g) => !opened.has(g))
+      if (id) return members(id)
+      if (at !== el && !opened.has(at) && isCard(at)) return [at]
+    }
+    return [el]
+  }
+  /** Går helt ind til elementet, så det kan vælges alene. */
+  function enter(el) {
+    opened = new Set(chain(el).flatMap((at) => [...groupsOf(at), ...(at !== el && isCard(at) ? [at] : [])]))
+  }
+  /** Går ud af alt det, som elementet ikke ligger i. */
+  function leave(el) {
+    if (!opened.size) return
+    const around = el ? chain(el).flatMap((at) => [...groupsOf(at), at]) : []
+    opened = new Set([...opened].filter((at) => around.includes(at)))
+  }
+  function lockedAt(target) {
+    const found = (target instanceof Element ? target : null)?.closest('[data-locked]')
+    return found && inside(found) ? found : null
   }
   /** Den celle, der sidst blev klikket på. Rækker og kolonner tilføjes derfra. */
   let cell = null
@@ -768,22 +829,26 @@
     }, () => (started ? changed() : onClick?.()))
   }
 
-  function startMarquee(e, add) {
+  /** Et rent klik på noget låst vælger det, så det kan låses op. */
+  function startMarquee(e, add, locked) {
     const before = add ? selected : []
+    let dragged = false
     const [x, y] = [e.clientX, e.clientY]
     begin(e, (dx, dy) => {
+      if (!dragged && Math.hypot(dx, dy) * scale < 4) return
+      dragged = true
       marquee = { left: Math.min(x, x + dx), top: Math.min(y, y + dy), right: Math.max(x, x + dx), bottom: Math.max(y, y + dy) }
       const found = []
       const visit = (el) => {
         if (isLocked(el) || el instanceof SVGElement && el.tagName !== 'svg') return
         const r = el.getBoundingClientRect()
-        const whole = r.width && r.height && r.left >= marquee.left && r.right <= marquee.right && r.top >= marquee.top && r.bottom <= marquee.bottom
-        if (whole && el !== slideRoot() && !isBackdrop(el)) found.push(...withGroup(el))
+        const within = r.width && r.height && r.left >= marquee.left && r.right <= marquee.right && r.top >= marquee.top && r.bottom <= marquee.bottom
+        if (within && el !== slideRoot() && !isBackdrop(el)) found.push(...whole(el))
         else if (!isText(el) && !isUnit(el)) [...el.children].forEach(visit)
       }
       roots().forEach(visit)
       selected = [...new Set([...before, ...found])]
-    }, () => refresh())
+    }, () => (!dragged && locked ? select([...before, ...together(locked)]) : refresh()))
   }
 
   function startResize(e, el, sx, sy) {
@@ -868,7 +933,8 @@
   }
 
   addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return
+    // Ctrl-klik er højreklik på Mac
+    if (e.button !== 0 || (e.ctrlKey && mac)) return
     if (previews.length) stopPreview()
     if (e.target === host) return // håndtagene klarer sig selv
     if (editing?.contains(e.target)) return
@@ -882,19 +948,21 @@
     }
     cell = next
     if (editing) stopEditing()
+    leave(el)
     if (!el) {
       if (!e.shiftKey) select([])
-      startMarquee(e, e.shiftKey)
+      const locked = lockedAt(e.target)
+      startMarquee(e, e.shiftKey, locked && !isBackdrop(locked) ? locked : null)
       return
     }
-    const group = withGroup(el)
+    const group = whole(el)
     if (e.shiftKey) {
       const on = group.every((g) => selected.includes(g))
       select(on ? selected.filter((s) => !group.includes(s)) : [...selected, ...group])
       return startMove(e)
     }
-    // Ligger klikket i noget, der allerede er valgt, trækkes det hele. Et rent klik vælger det inderste.
-    if (selected.some((s) => s.contains(el))) return startMove(e, () => select(selected.includes(el) && group.length > 1 ? selected : group))
+    // Ligger klikket i noget, der allerede er valgt, trækkes det hele. Dobbeltklik går ind i det.
+    if (selected.some((s) => s.contains(el))) return startMove(e, () => select(group))
     select(group)
     startMove(e)
   }, true)
@@ -905,6 +973,7 @@
     const el = pickAt({ target: document.elementFromPoint(e.clientX, e.clientY), clientX: e.clientX, clientY: e.clientY })
     if (!el) return
     e.preventDefault()
+    enter(el)
     select([el])
     if (isText(el)) startEditing(el, e)
     else if (isTable(el)) {
@@ -915,6 +984,25 @@
   addEventListener('click', (e) => e.preventDefault(), true)
   addEventListener('submit', (e) => e.preventDefault(), true)
   addEventListener('dragstart', (e) => e.preventDefault(), true)
+
+  addEventListener('contextmenu', (e) => {
+    // Systemets egen menu har stavekontrol
+    if (editing?.contains(e.target)) return
+    e.preventDefault()
+    if (editing) stopEditing()
+    gesture = null
+    marquee = null
+    guides = []
+    if (e.target !== host) {
+      const el = pickAt(e) ?? lockedAt(e.target)
+      leave(el)
+      if (!el) select([])
+      else if (!selected.some((s) => s.contains(el))) select(isLocked(el) ? together(el) : whole(el))
+      cell = el && isTable(el) ? cellAt(e.target) : null
+      draw()
+    }
+    send('menu', { x: e.clientX, y: e.clientY })
+  }, true)
 
   // ---------- Skriv ----------
 
@@ -945,6 +1033,7 @@
     const p = document.createElement('p')
     p.style.cssText = `margin:0;font-size:${Math.max(24, Math.min(48, Math.round(el.offsetHeight / 6)))}px;line-height:1.2;font-weight:600;min-width:1em`
     el.append(p)
+    enter(p)
     select([p])
     startEditing(p)
   }
@@ -1054,6 +1143,13 @@
     if (!isFlowing(el)) setHeight(el, b.h)
     centerAt(el, b.cx, b.cy)
   }
+  /** Kopier får deres egne grupper og er ikke låst. */
+  function renew(el, ids) {
+    for (const e of [el, ...el.querySelectorAll('[data-group], [data-locked]')]) {
+      setGroups(e, groupsOf(e).map((g) => (ids[g] ??= newId())))
+      e.removeAttribute('data-locked')
+    }
+  }
   function duplicate(offset = 30, save = true) {
     const groups = {}
     const copies = topmost(selected).map((el) => {
@@ -1061,8 +1157,7 @@
       const copy = el.cloneNode(true)
       TEMPORARY.filter((a) => a !== 'data-sf-show').forEach((a) => copy.removeAttribute(a))
       for (const c of [copy, ...copy.querySelectorAll('[data-comments]')]) c.removeAttribute('data-comments')
-      const group = copy.getAttribute('data-group')
-      if (group) copy.setAttribute('data-group', (groups[group] ??= newId()))
+      renew(copy, groups)
       el.parentElement.append(copy)
       detach(copy, { ...b, cx: b.cx + offset, cy: b.cy + offset })
       if (offset) keepIn(copy, el.getBoundingClientRect())
@@ -1116,8 +1211,7 @@
       const [cx, cy, w, h] = (el.getAttribute('data-sf-box') ?? '960 540 600 200').split(' ').map(Number)
       el.removeAttribute('data-sf-box')
       el.querySelectorAll('script').forEach((s) => s.remove())
-      const group = el.getAttribute('data-group')
-      if (group) el.setAttribute('data-group', (groups[group] ??= newId()))
+      renew(el, groups)
       append(el)
       // Rykkes lidt, hvis der allerede ligger noget præcis der.
       const taken = roots().flatMap((r) => [...r.querySelectorAll('*')]).some((o) => o !== el && !el.contains(o) && Math.abs(box(o).cx - cx) < 1 && Math.abs(box(o).cy - cy) < 1)
@@ -1239,36 +1333,50 @@
     return rows.length <= 60 && rows[0].length > 1 && rows[0].length <= 14 && rows.every((r) => r.length === rows[0].length) ? rows : null
   }
 
-  function alignTo(side) {
-    const list = movable()
-    if (!list.length) return
-    const frame = list.length > 1 ? union(list) : area() ?? { left: 0, top: 0, right: W, bottom: H }
+  /** Det valgte som hele ting: en gruppe tæller som én, så den ikke bliver skilt ad. */
+  function units() {
+    const found = new Map()
+    for (const el of movable()) {
+      const first = whole(el)[0]
+      found.set(first, [...(found.get(first) ?? []), el])
+    }
+    return [...found.values()]
+  }
+  function shift(list, dx, dy) {
     for (const el of list) {
       const b = free(el)
-      const r = el.getBoundingClientRect()
-      const x = { left: frame.left + r.width / 2, center: (frame.left + frame.right) / 2, right: frame.right - r.width / 2 }[side]
-      const y = { top: frame.top + r.height / 2, middle: (frame.top + frame.bottom) / 2, bottom: frame.bottom - r.height / 2 }[side]
-      centerAt(el, x ?? b.cx, y ?? b.cy)
+      centerAt(el, b.cx + dx, b.cy + dy)
+    }
+  }
+  function alignTo(side) {
+    const list = units()
+    if (!list.length) return
+    const frame = list.length > 1 ? union(list.flat()) : area() ?? { left: 0, top: 0, right: W, bottom: H }
+    for (const unit of list) {
+      const r = union(unit)
+      const dx = { left: frame.left - r.left, center: (frame.left + frame.right - r.left - r.right) / 2, right: frame.right - r.right }[side]
+      const dy = { top: frame.top - r.top, middle: (frame.top + frame.bottom - r.top - r.bottom) / 2, bottom: frame.bottom - r.bottom }[side]
+      shift(unit, dx ?? 0, dy ?? 0)
     }
     changed()
   }
   function distribute(horizontal) {
-    const [start, size, center] = horizontal ? ['left', 'width', 'cx'] : ['top', 'height', 'cy']
-    const items = movable().map((el) => ({ el, b: free(el), r: el.getBoundingClientRect() })).sort((a, b) => a.r[start] - b.r[start])
+    const [start, size] = horizontal ? ['left', 'width'] : ['top', 'height']
+    const items = units().map((unit) => ({ unit, r: union(unit) })).sort((a, b) => a.r[start] - b.r[start])
     if (items.length < 3) return
-    const u = union(items.map((i) => i.el))
+    const u = union(items.flatMap((i) => i.unit))
     const gap = (u[size] - items.reduce((sum, i) => sum + i.r[size], 0)) / (items.length - 1)
     let at = u[start]
-    for (const { el, b, r } of items) {
-      const middle = at + r[size] / 2
-      centerAt(el, center === 'cx' ? middle : b.cx, center === 'cy' ? middle : b.cy)
+    for (const { unit, r } of items) {
+      const by = at - r[start]
+      shift(unit, horizontal ? by : 0, horizontal ? 0 : by)
       at += r[size] + gap
     }
     changed()
   }
 
   function order(where) {
-    for (const el of movable()) {
+    for (const el of topmost(selected).filter((e) => !isLocked(e))) {
       if (css(el).position === 'static') el.style.position = 'relative'
       const others = [...el.parentElement.children].filter((c) => c !== el && !selected.includes(c)).map((c) => Number(css(c).zIndex) || 0)
       const now = Number(css(el).zIndex) || 0
@@ -1307,6 +1415,22 @@
     return found
   }
 
+  const LOOK_BOX = ['background-color', 'background-image', 'background-clip', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-radius', 'box-shadow', 'opacity']
+  const LOOK_TEXT = ['color', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-decoration-line', 'line-height', 'letter-spacing', 'text-align', '-webkit-text-fill-color']
+  const words = () => selected.map((el) => el.textContent.trim()).join('\n')
+  /** Mindst to ting, der ikke allerede er præcis én gruppe. */
+  function groupable() {
+    const list = topmost(selected)
+    if (list.length < 2 || list.some(isFixed)) return false
+    const same = whole(list[0])
+    return same.length !== list.length || !list.every((el) => same.includes(el))
+  }
+  function lock(how) {
+    const all = new Set(selected.flatMap((el) => (how === null ? together(el.closest('[data-locked]') ?? el) : together(el))))
+    for (const el of all) how === null ? el.removeAttribute('data-locked') : el.setAttribute('data-locked', how)
+    changed()
+  }
+
   const commands = {
     delete() {
       topmost(selected).filter((el) => !isLocked(el)).forEach((el) => {
@@ -1334,31 +1458,60 @@
     },
     duplicate: () => duplicate(),
     group() {
-      if (selected.length < 2) return
+      const list = topmost(selected)
+      if (!groupable()) return
       const id = newId()
-      selected.forEach((el) => el.setAttribute('data-group', id))
+      // Er du inde i en gruppe, bliver den nye en gruppe i den.
+      for (const el of list) {
+        const ids = groupsOf(el)
+        const depth = ids.findIndex((g) => !opened.has(g))
+        ids.splice(depth < 0 ? ids.length : depth, 0, id)
+        setGroups(el, ids)
+      }
       changed()
     },
     ungroup() {
-      selected.forEach((el) => el.removeAttribute('data-group'))
+      const outer = new Set(selected.flatMap((el) => groupsOf(el).find((g) => !opened.has(g)) ?? groupsOf(el).at(-1) ?? []))
+      for (const id of outer) members(id).forEach((el) => setGroups(el, groupsOf(el).filter((g) => g !== id)))
       changed()
     },
-    lock() {
-      const on = !selected.every(isLocked)
-      selected.forEach((el) => el.toggleAttribute('data-locked', on))
+    /** Låser positionen eller låser op. En gruppe følges altid ad. */
+    lock: () => lock(selected.every(isFixed) ? null : 'position'),
+    lockAll: () => lock(''),
+    unlockAll() {
+      document.querySelectorAll('[data-locked]').forEach((el) => inside(el) && el.removeAttribute('data-locked'))
       changed()
+    },
+    copy() {
+      if (selected.length) send('copied', { html: copied(), text: words() })
+    },
+    cut() {
+      commands.copy()
+      commands.delete()
+    },
+    copyLook() {
+      const el = selected[0]
+      if (!el) return
+      const names = [...(isText(el) ? LOOK_TEXT : []), ...(isMedia(el) ? ['border-radius', 'opacity', 'box-shadow'] : LOOK_BOX)]
+      send('look', { styles: Object.fromEntries(names.map((n) => [n, n === 'opacity' && el.hasAttribute('data-sf-show') ? '1' : css(el).getPropertyValue(n)])) })
     },
     all: () => select(tops()),
     /** Rykker det, der ligger ud over margenen, ind. */
     tuck() {
-      for (const el of outside()) {
+      for (const el of outside().filter((e) => !isFixed(e))) {
         free(el)
         keepIn(el)
       }
       changed()
     },
     parent() {
-      const up = selected[0]?.parentElement
+      const el = selected[0]
+      if (opened.size) {
+        opened.delete([...opened].at(-1))
+        return select(el ? whole(el) : [])
+      }
+      if (selected.length > 1) return select([])
+      const up = el?.parentElement
       select(up && inside(up) && up !== slideRoot() && !isBackdrop(up) ? [up] : [])
     },
     text() {
@@ -1406,7 +1559,7 @@
     const visit = (el, depth) => {
       if (list.length >= 250 || /^(SCRIPT|STYLE|LINK|BR|TEMPLATE)$/.test(el.tagName) || el.hasAttribute('data-space') || css(el).display === 'none') return
       const hidden = el === slideRoot()
-      if (!hidden) list.push({ path: pathOf(el), name: describe(el), kind: kind(el), depth, locked: isLocked(el), selected: selected.includes(el) })
+      if (!hidden) list.push({ path: pathOf(el), name: describe(el), kind: kind(el), depth, locked: el.hasAttribute('data-locked'), selected: selected.includes(el) })
       if (!isText(el) && !isUnit(el)) [...el.children].forEach((c) => visit(c, hidden ? depth : depth + 1))
     }
     roots().forEach((r) => visit(r, 0))
@@ -1440,10 +1593,13 @@
     const u = selected.length > 1 ? union(selected) : { left: b.cx - b.w / 2, top: b.cy - b.h / 2, width: b.w, height: b.h }
     return {
       count: selected.length,
+      units: units().length,
       kind: selected.every((e) => kind(e) === kind(el)) ? kind(el) : 'mixed',
       hasText: selected.some((e) => !isMedia(e) && e.textContent.trim() !== ''),
       locked: selected.every(isLocked),
-      grouped: selected.some((e) => e.hasAttribute('data-group')),
+      fixed: selected.every(isFixed),
+      grouped: selected.some((e) => groupsOf(e).length > 0),
+      groupable: groupable(),
       x: Math.round(u.left), y: Math.round(u.top), w: Math.round(u.width), h: Math.round(u.height),
       angle: Math.round((((b.angle % 360) + 540) % 360 - 180) * 10) / 10,
       color: hex(s.webkitTextFillColor || s.color) || hex(s.color),
@@ -1481,6 +1637,7 @@
   }
   function refresh() {
     selected = selected.filter((el) => el.isConnected)
+    for (const at of opened) if (typeof at === 'string' ? !members(at).length : !at.isConnected) opened.delete(at)
     draw()
     const back = backgroundTarget()
     send('state', {
@@ -1493,6 +1650,7 @@
       paper: paper(back),
       motions: motions(),
       outside: outside().length,
+      locks: [...document.querySelectorAll('[data-locked]')].filter(inside).length,
     })
   }
 
@@ -1544,7 +1702,7 @@
     if (command && key === 'd') return run('duplicate')
     if (command && key === 'a') return run('all')
     if (command && key === 'g') return run(e.shiftKey ? 'ungroup' : 'group')
-    if (command && key === 'l') return run('lock')
+    if (command && key === 'l') return run(e.shiftKey ? 'lockAll' : 'lock')
     if (command && e.key === ']') return run(e.shiftKey ? 'front' : 'forward')
     if (command && e.key === '[') return run(e.shiftKey ? 'back' : 'backward')
     if (!selected.length) return ['ArrowUp', 'ArrowDown'].includes(e.key) ? forward() : undefined
@@ -1567,35 +1725,37 @@
     e.preventDefault()
     const text = copied()
     e.clipboardData.setData('text/html', text)
-    e.clipboardData.setData('text/plain', selected.map((el) => el.textContent.trim()).join('\n'))
+    e.clipboardData.setData('text/plain', words())
     clip = { html: text, system: true }
     send('clip', { html: text, system: true })
   }
   addEventListener('copy', onCopy, true)
   addEventListener('cut', onCopy, true)
-  addEventListener('paste', (e) => {
-    clearTimeout(pasteTimer)
-    e.preventDefault()
-    const data = e.clipboardData
-    const plain = data.getData('text/plain')
+  /** Sætter det rigtige ind. Giver false, når det er filerne, der skal bruges. */
+  function put(rich, plain, files) {
     if (editing && isCell(editing) && grid(plain)) {
       const start = editing
       stopEditing()
-      return fill(start, grid(plain))
-    }
-    if (editing) return document.execCommand('insertText', false, plain)
-    if (clip && !clip.system) return send('paste', { html: clip.html })
-    const rich = data.getData('text/html')
-    if (rich.includes('data-offstage')) return send('paste', { html: rich })
+      fill(start, grid(plain))
+    } else if (editing) document.execCommand('insertText', false, plain)
+    else if (rich.includes('data-offstage')) send('paste', { html: rich })
     // Excel lægger også et billede af cellerne med, så tabellen skal komme først.
-    if (grid(plain)) return send('table', { rows: grid(plain) })
-    if (data.files.length) return sendFiles(data.files)
-    if (plain.trim()) {
+    else if (grid(plain)) send('table', { rows: grid(plain) })
+    else if (files) return false
+    else if (plain.trim()) {
       const p = document.createElement('p')
       p.textContent = plain.trim()
       p.style.cssText = 'position:absolute;margin:0;width:900px;white-space:pre-wrap'
       insert(p.outerHTML, false)
     } else send('failed', { message: 'Der var ikke noget i udklipsholderen, som kan sættes ind. Brug Billede eller træk filen ind i stedet.' })
+    return true
+  }
+  addEventListener('paste', (e) => {
+    clearTimeout(pasteTimer)
+    e.preventDefault()
+    const data = e.clipboardData
+    if (clip && !clip.system && !editing) return send('paste', { html: clip.html })
+    if (!put(data.getData('text/html'), data.getData('text/plain'), data.files.length > 0)) void sendFiles(data.files)
   }, true)
   async function sendFiles(files) {
     for (const file of files) send('file', { name: file.name || 'billede.png', mime: file.type, bytes: await file.arrayBuffer() })
@@ -1625,6 +1785,8 @@
     } else if (m.type === 'command') commands[m.name]?.()
     else if (m.type === 'style') applyStyles(m.styles, m.key)
     else if (m.type === 'insert') insert(m.html, m.edit)
+    else if (m.type === 'put') put(m.html, m.plain, false)
+    else if (m.type === 'clip') clip = m.clip
     else if (m.type === 'insertMany') insertMany(m.html)
     else if (m.type === 'step') setStep(m)
     else if (m.type === 'preview') preview(m.all)
@@ -1640,7 +1802,10 @@
       changed()
     } else if (m.type === 'findThread') {
       const el = [...document.querySelectorAll('[data-comments]')].find((e) => pinsOf(e).includes(m.id))
-      if (el) select([el])
+      if (el) {
+        enter(el)
+        select([el])
+      }
     }
     else if (m.type === 'insertClip') pasteClip(m.html)
     else if (m.type === 'replaceImage' && selected[0]) {
@@ -1666,6 +1831,7 @@
       changed()
     } else if (m.type === 'select') {
       const el = byPath(m.path)
+      if (el && !m.add) enter(el)
       if (el) select(m.add ? (selected.includes(el) ? selected.filter((s) => s !== el) : [...selected, el]) : [el])
     } else if (m.type === 'background') {
       const target = backgroundTarget()
@@ -1678,7 +1844,7 @@
         const u = union(selected)
         return nudge(m.x === undefined ? 0 : m.x - u.left, m.y === undefined ? 0 : m.y - u.top)
       }
-      if (isLocked(el)) return
+      if (isFixed(el)) return
       if (m.w !== undefined || m.h !== undefined) sizer(el)(m.w ?? null, m.h ?? null, 1, 1)
       const b = free(el)
       if (m.angle !== undefined) setAngle(el, m.angle)

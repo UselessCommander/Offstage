@@ -25,14 +25,15 @@ export function TextPanel({ onInsert }: { onInsert: (id: keyof typeof insertable
 }
 
 const LAYER: Record<Layer['kind'], IconName> = { text: 'type', image: 'image', video: 'video', svg: 'shapes', box: 'slide', prototype: 'prototype', chart: 'chart', table: 'table', mixed: 'layers' }
-export function LayersPanel({ layers, onSelect }: { layers: Layer[]; onSelect: (path: string, add: boolean) => void }) {
+export function LayersPanel({ layers, onSelect, onMenu }: { layers: Layer[]; onSelect: (path: string, add: boolean) => void; onMenu: (x: number, y: number) => void }) {
   useEffect(() => document.querySelector('.layers [aria-pressed=true]')?.scrollIntoView({ block: 'nearest' }), [layers])
   if (!layers.length) return <p className="pad muted">Der er ikke noget på slidet endnu.</p>
   return (
     <ul className="layers">
       {layers.map((l) => (
         <li key={l.path}>
-          <button aria-pressed={l.selected} style={{ paddingLeft: 10 + Math.min(l.depth, 8) * 14 }} onClick={(e) => onSelect(l.path, e.shiftKey || e.metaKey)}>
+          <button aria-pressed={l.selected} style={{ paddingLeft: 10 + Math.min(l.depth, 8) * 14 }} onClick={(e) => onSelect(l.path, e.shiftKey || e.metaKey)}
+            onContextMenu={(e) => { if (!l.selected) onSelect(l.path, false); onMenu(e.clientX, e.clientY) }}>
             <Icon name={LAYER[l.kind]} size={16} /><span>{l.name}</span>{l.locked && <Icon name="lock" size={14} />}
           </button>
         </li>

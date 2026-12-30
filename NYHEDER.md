@@ -2,6 +2,16 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.6.0
+
+- **Højreklik.** Menuen har klip, kopiér, indsæt, dublér, gruppér, lås, lag og justering. Den virker på slidet, under Lag og på de små slides i venstre side.
+- **Ting, der hører sammen, bliver sammen.** Klik og træk gælder nu hele gruppen eller hele kortet, også når du rammer teksten i det. Dobbeltklik for at gå ind og flytte eller rette en enkelt ting, og tryk Esc for at gå ud igen.
+- **Grupper i grupper.** Justerer du flere ting, bliver en gruppe holdt samlet.
+- **Lås position.** Tingen bliver, hvor den er, men du kan stadig rette tekst og farver. Lås helt låser også indholdet. Klik på noget låst for at låse det op.
+- **Kopiér udseende** fra én ting til en anden.
+
+I Kollab skal alle have 1.6.
+
 ## 1.5.1
 
 - **Tastaturet virker med det samme.** Når du trykker Præsentér på Mac, kan du bruge piletaster, mellemrum og Esc uden at klikke på præsentationen først. Det gælder både på én skærm og med ekstern skærm.

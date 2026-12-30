@@ -277,6 +277,12 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
 
         {view === 'place' && (
           <>
+            {info.fixed ? (
+              <Section title="Position">
+                <p className="muted">Positionen er låst, så det bliver, hvor det er. Resten kan stadig ændres.</p>
+                <button onClick={() => command('lock')}><Icon name="unlock" />Lås op</button>
+              </Section>
+            ) : <>
             <Section title="Position og størrelse">
               <div className="pair">
                 <NumberField label="X" value={info.x} onChange={(x) => geometry({ x })} />
@@ -292,7 +298,7 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
                 </>
               )}
             </Section>
-            <Section title={one ? 'Justér efter slidet' : 'Justér efter hinanden'}>
+            <Section title={info.units === 1 ? 'Justér efter slidet' : 'Justér efter hinanden'}>
               <div className="toolset">
                 <div className="segment">
                   <Tool icon="alignLeft" label="Venstre" onClick={() => command('alignLeft')} />
@@ -305,13 +311,14 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
                   <Tool icon="alignBottom" label="Bund" onClick={() => command('alignBottom')} />
                 </div>
               </div>
-              {info.count > 2 && (
+              {info.units > 2 && (
                 <div className="buttons">
                   <button onClick={() => command('distributeX')}><Icon name="spreadX" />Fordel vandret</button>
                   <button onClick={() => command('distributeY')}><Icon name="spreadY" />Fordel lodret</button>
                 </div>
               )}
             </Section>
+            </>}
             <Section title="Rækkefølge">
               <div className="buttons">
                 <button onClick={() => command('front')}><Icon name="front" />Forrest</button>
