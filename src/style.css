@@ -213,7 +213,8 @@ input[type=checkbox], input[type=radio] { width: 17px; height: 17px; margin: 0; 
   .strip { padding: 0 8px; gap: 4px; }
   .strip .segment button { padding: 0 7px; gap: 5px; }
   .strip .tools .tool { width: 31px; }
-  .panel > .tabs button { padding: 0 10px; }
+  .panel > .tabs button { padding: 0 3px; font-size: 12px; }
+  .design { padding: 0 12px 20px; }
 }
 
 /* Slides */
@@ -621,3 +622,7 @@ dialog.importer { width: min(1180px, 94vw); max-height: 94vh; }
 .link-field { position: relative; }
 .link-field input { width: 100%; min-height: 34px; padding: 0 36px 0 10px; border: 0; border-radius: 6px; background: var(--field); }
 .link-field .tool { position: absolute; right: 0; top: 0; }
+.toolset { gap: 6px; }
+.toolset .segment { min-width: 0; }
+.toolset .segment .tool { flex: 0 1 auto; min-width: 0; }
+@media (max-width: 1260px) { .panel > .tabs { padding: 6px 4px 0; gap: 0; } .panel > .tabs button { padding: 0 2px; font-size: 12px; } .toolset .segment .tool { width: 29px; padding: 0; } }

@@ -258,7 +258,7 @@ export function Canvas({ ref, url, html, source, revision, zoom, clip, ...on }: 
       <iframe
         ref={frame}
         src={url}
-        title="Lærred"
+        aria-label="Lærred"
         sandbox="allow-scripts"
         style={{ width, height: heightFor(width), transform: `scale(${scale})` }}
       />

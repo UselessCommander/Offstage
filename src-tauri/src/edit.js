@@ -1627,6 +1627,8 @@
     if (isTable(el)) return true
     if (isMedia(el) || !el.textContent.trim()) return false
     if (!isText(el)) return kind(el) === 'box' && !isInvisible(el)
+    // Uden en fast højde er boksen altid lige så høj som listen.
+    if (isList(el) && !el.style.height) return false
     const text = document.createRange()
     text.selectNodeContents(el)
     return el.clientHeight - px(css(el).paddingTop) - px(css(el).paddingBottom) - text.getBoundingClientRect().height > Math.max(6, px(css(el).lineHeight) * 0.6)
