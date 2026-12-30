@@ -307,6 +307,8 @@
     .hover{border:calc(1.5px/var(--s)) solid #1a8f6d99}
     .marquee{border:calc(1px/var(--s)) solid #1a8f6d;background:#1a8f6d22}
     .guide{background:#e0357a}
+    .wrong{overflow:visible}
+    .wrong svg{display:block;overflow:visible}
     .margin{border:calc(1.5px/var(--s)) dashed #d6457e99}
     .margin.hit{border:calc(2.5px/var(--s)) solid #d6457e}
     .step.auto{background:#b4762a}
@@ -361,6 +363,7 @@
     layer.textContent = ''
     const room = area()
     if (room) shape(atEdge ? 'margin hit' : 'margin', room.left, room.top, room.right - room.left, room.bottom - room.top)
+    drawWrong()
     drawPeers()
     drawSteps()
     drawAuto()
@@ -427,6 +430,121 @@
     // Lægges under elementet, når der ikke er plads over det.
     if (b.cy - b.h / 2 < 40 / scale) knob.style.top = `calc(100% + ${24 / scale}px)`
     else knob.style.top = `${-24 / scale}px`
+  }
+
+  // ---------- Stavekontrol ----------
+
+  let spelling = true
+  /** Ord, appen har svaret på. Sand betyder, at det er stavet forkert. */
+  const verdicts = new Map()
+  const asked = new Set()
+  /** Steder på slidet med en stavefejl. Range følger selv med, når noget flytter sig. */
+  let wrong = []
+  let wroteAt = 0
+  let spellTimer = 0
+  function spellSoon(wait = 200) {
+    clearTimeout(spellTimer)
+    spellTimer = setTimeout(checkSpelling, wait)
+  }
+  /** Teksten samlet, som den læses. Et ord må gerne være delt af fed skrift eller en farve. */
+  function* writings() {
+    const skip = 'script,style,svg,code,pre,textarea,video,audio,[data-chart],[data-code-box],[data-prototype],[data-sf-cls~="notes"],aside.notes'
+    let block = null
+    let nodes = []
+    let text = ''
+    for (const root of sfNodes()) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (n) => (n.nodeType === 1 && n.matches(skip) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT))
+      if (root.nodeType === 1 && root.matches(skip)) continue
+      for (let n = root; n; n = walker.nextNode()) {
+        if (n.nodeType === 1) {
+          if (n.tagName === 'BR') text += ' '
+          continue
+        }
+        if (n.nodeType !== 3 || !n.parentElement) continue
+        let owner = n.parentElement
+        while (css(owner).display === 'inline' && owner.parentElement) owner = owner.parentElement
+        if (owner !== block) {
+          if (nodes.length) yield { nodes, text }
+          block = owner
+          nodes = []
+          text = ''
+        }
+        nodes.push({ node: n, at: text.length })
+        text += n.data
+      }
+    }
+    if (nodes.length) yield { nodes, text }
+  }
+  function checkSpelling() {
+    clearTimeout(spellTimer)
+    wrong = []
+    if (!spelling) return draw()
+    const ask = []
+    const caret = getSelection()
+    const writing = editing && performance.now() - wroteAt < 1200 && caret.isCollapsed ? caret : null
+    for (const { nodes, text } of writings()) {
+      const place = (at, end) => {
+        const i = nodes.filter((n) => (end ? n.at < at : n.at <= at)).length - 1
+        return [nodes[i].node, Math.min(at - nodes[i].at, nodes[i].node.length)]
+      }
+      for (const { at, word } of spellWords(text)) {
+        if (!verdicts.has(word)) {
+          if (!asked.has(word)) ask.push(word)
+          asked.add(word)
+          continue
+        }
+        if (!verdicts.get(word)) continue
+        const spot = document.createRange()
+        spot.setStart(...place(at, false))
+        spot.setEnd(...place(at + word.length, true))
+        // Ordet er måske ikke skrevet færdigt.
+        if (writing && spot.isPointInRange(writing.focusNode, writing.focusOffset)) spellSoon(1250)
+        else wrong.push({ word, spot })
+      }
+    }
+    if (ask.length) send('spell', { words: ask })
+    draw()
+  }
+  /** Linjerne under et ord. Er teksten drejet, bliver de drejet med. */
+  function wrongLines({ spot }) {
+    const el = spot.startContainer.parentElement
+    if (!el?.isConnected || spot.collapsed) return []
+    const angle = ownAngle(el) + outerAngle(el)
+    const [cos, sin] = [Math.abs(Math.cos((angle * Math.PI) / 180)), Math.abs(Math.sin((angle * Math.PI) / 180))]
+    return [...spot.getClientRects()].filter((r) => r.width > 1 && r.height > 1).map((r) => {
+      let [w, h] = [r.width, r.height]
+      if (sin > 0.01) {
+        h = Math.min(h, px(css(el).fontSize) * 1.2)
+        w = cos > sin ? (r.width - h * sin) / cos : (r.height - h * cos) / sin
+      }
+      return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, w: Math.max(0, w), h, angle }
+    })
+  }
+  function drawWrong() {
+    if (previews.length || cropping) return
+    const step = 3 / scale
+    for (const one of wrong.slice(0, 300)) for (const { cx, cy, w, h, angle } of wrongLines(one)) {
+      const line = shape('wrong', cx - w / 2, cy - h / 2, w, h, angle)
+      let path = `M0 ${step / 2}`
+      for (let x = 0, up = true; x < w; x += step, up = !up) path += `q${step / 2} ${up ? -step : step} ${step} 0`
+      line.innerHTML = `<svg width="${w}" height="${step}" style="margin-top:${h * 0.92}px"><path d="${path}" fill="none" stroke="#e5322d" stroke-width="${1.5 / scale}"/></svg>`
+    }
+  }
+  const wrongAt = (e) => wrong.find(({ spot }) => (e.target.contains(spot.startContainer) || spot.startContainer.parentElement?.contains(e.target)) && [...spot.getClientRects()].some((r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom))
+  /** Stavefejlen, menuen er åbnet på. */
+  let fixing = null
+  function fixWord(to) {
+    const { word, spot } = fixing ?? {}
+    fixing = null
+    if (!spot || String(spot) !== word || isLocked(spot.startContainer.parentElement)) return
+    const { startContainer: node, startOffset: at } = spot
+    if (node === spot.endContainer) node.replaceData(at, word.length, to)
+    else {
+      spot.deleteContents()
+      node.insertData(at, to)
+    }
+    if (editing?.contains(node)) getSelection().collapse(node, at + to.length)
+    changed()
   }
 
   // ---------- Margener ----------
@@ -1379,8 +1497,13 @@
   addEventListener('dragstart', (e) => e.preventDefault(), true)
 
   addEventListener('contextmenu', (e) => {
-    // Systemets egen menu har stavekontrol
-    if (editing?.contains(e.target)) return
+    fixing = wrongAt(e) ?? null
+    // Midt i teksten er det systemets egen menu, medmindre ordet er stavet forkert.
+    if (editing?.contains(e.target)) {
+      if (!fixing) return
+      e.preventDefault()
+      return send('menu', { x: e.clientX, y: e.clientY, word: fixing.word, only: true })
+    }
     e.preventDefault()
     if (editing) stopEditing()
     gesture = null
@@ -1394,17 +1517,17 @@
       cell = el && isTable(el) ? cellAt(e.target) : null
       draw()
     }
-    send('menu', { x: e.clientX, y: e.clientY })
+    send('menu', { x: e.clientX, y: e.clientY, word: fixing?.word ?? '' })
   }, true)
 
   // ---------- Skriv ----------
 
-  let spelling = true
   function startEditing(el, at) {
     if (isLocked(el)) return
     editing = el
     el.setAttribute('contenteditable', 'true')
-    el.setAttribute('spellcheck', String(spelling))
+    // Offstage har sin egen stavekontrol
+    el.setAttribute('spellcheck', 'false')
     el.focus({ preventScroll: true })
     const selection = getSelection()
     if (at && document.caretRangeFromPoint) {
@@ -1456,6 +1579,7 @@
   }, true)
   addEventListener('input', () => {
     if (!editing) return
+    wroteAt = performance.now()
     // Er alt slettet, skal listen stadig have et punkt at skrive i.
     if (/^(UL|OL)$/.test(editing.tagName) && !editing.querySelector('li')) {
       editing.innerHTML = '<li><br></li>'
@@ -2286,6 +2410,7 @@
     selected = selected.filter((el) => el.isConnected)
     for (const at of opened) if (typeof at === 'string' ? !members(at).length : !at.isConnected) opened.delete(at)
     draw()
+    spellSoon()
     runCodes()
     const back = backgroundTarget()
     send('state', {
@@ -2502,8 +2627,13 @@
     else if (m.type === 'link') setLink(String(m.to ?? ''))
     else if (m.type === 'spelling') {
       spelling = !!m.on
-      editing?.setAttribute('spellcheck', String(spelling))
-    } else if (m.type === 'cropZoom') zoomCrop(m.zoom)
+      checkSpelling()
+    } else if (m.type === 'spelled') {
+      const bad = new Set(m.wrong)
+      for (const word of m.words) verdicts.set(word, bad.has(word))
+      checkSpelling()
+    } else if (m.type === 'fixWord') fixWord(String(m.to))
+    else if (m.type === 'cropZoom') zoomCrop(m.zoom)
     else if (m.type === 'insertClip') pasteClip(m.html)
     else if (m.type === 'replaceImage' && selected[0]) {
       const el = selected[0]

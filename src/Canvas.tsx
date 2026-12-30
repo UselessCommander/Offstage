@@ -125,7 +125,9 @@ type Props = {
   onCopied: (html: string, text: string) => void
   onLook: (styles: Record<string, string>) => void
   /** Højreklik, målt i vinduet. */
-  onMenu: (x: number, y: number) => void
+  onMenu: (x: number, y: number, word: string, only: boolean) => void
+  /** Ord fra slidet, der skal slås op i ordbogen. */
+  onSpell: (words: string[]) => void
   onTable: (rows: string[][]) => void
   onThread: (id: string) => void
   /** Koden til en kopi af et kodeelement. */
@@ -216,8 +218,9 @@ export function Canvas({ ref, url, html, source, revision, zoom, clip, ...on }: 
       else if (m.type === 'menu') {
         const r = frame.current!.getBoundingClientRect()
         const s = r.width / frame.current!.offsetWidth
-        on.onMenu(r.left + m.x * s, r.top + m.y * s)
+        on.onMenu(r.left + m.x * s, r.top + m.y * s, String(m.word ?? ''), !!m.only)
       }
+      else if (m.type === 'spell') on.onSpell(m.words)
       else if (m.type === 'pickImage') on.onPickImage()
       else if (m.type === 'wheel' || m.type === 'pinch' || m.type === 'pan') {
         const r = frame.current!.getBoundingClientRect()
