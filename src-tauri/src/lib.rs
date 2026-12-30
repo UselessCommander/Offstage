@@ -348,6 +348,7 @@ pub fn run() {
             update::update_fetch,
             update::update_resume,
             update::update_install,
+            update::update_guide,
             ai::ai_enable,
             ai::ai_program,
             ai::ai_reply,

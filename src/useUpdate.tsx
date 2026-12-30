@@ -47,6 +47,13 @@ export function useUpdate() {
   return { version, update, ready, status, automatic, check, toggle }
 }
 
+/** Punkter og fed skrift fra NYHEDER.md. */
+const lines = (notes: string) => notes.trim().split('\n').filter((l) => l.trim()).map((line, i) => (
+  <p key={i} data-point={line.startsWith('- ') || undefined}>
+    {line.replace(/^- /, '').split(/\*\*(.+?)\*\*/g).map((part, k) => (k % 2 ? <strong key={k}>{part}</strong> : part))}
+  </p>
+))
+
 export function UpdateDialog({ update, current, ready, prepare, onClose }: {
   update: Update
   ready: boolean
@@ -57,6 +64,19 @@ export function UpdateDialog({ update, current, ready, prepare, onClose }: {
 }) {
   const [percent, setPercent] = useState<number | null>(null)
   const [error, setError] = useState('')
+  const [step, setStep] = useState('')
+  /** Det plejer at tage få sekunder. Trækker det ud, skal der være en anden vej. */
+  const [slow, setSlow] = useState(false)
+  const swapping = percent === 100
+  useEffect(() => {
+    if (!swapping) return
+    const timer = setTimeout(() => setSlow(true), 20_000)
+    return () => { clearTimeout(timer); setSlow(false) }
+  }, [swapping])
+  useEffect(() => {
+    const listening = listen<string>('update-step', (e) => setStep(e.payload))
+    return () => void listening.then((off) => off())
+  }, [])
   useEffect(() => {
     const listening = listen<number>('update-progress', (e) => setPercent(e.payload))
     return () => void listening.then((off) => off())
@@ -74,7 +94,7 @@ export function UpdateDialog({ update, current, ready, prepare, onClose }: {
   return (
     <Dialog title={`Offstage ${update.version} er klar`} onClose={percent === null ? onClose : () => {}}>
       <p className="muted">Du har {current}.</p>
-      {update.notes.trim() && <div className="notes-new">{update.notes.trim()}</div>}
+      {update.notes.trim() && <div className="notes-new">{lines(update.notes)}</div>}
       {percent === null ? (
         <>
           <p>{ready ? 'Den er hentet.' : `Der bliver hentet ${update.megabytes} MB.`} Offstage gemmer dit arbejde, genstarter og åbner samme sted igen.</p>
@@ -87,7 +107,13 @@ export function UpdateDialog({ update, current, ready, prepare, onClose }: {
       ) : (
         <>
           <progress max={100} value={percent < 100 ? percent : undefined} />
-          <p className="muted">{percent < 100 ? `Henter … ${percent} %` : 'Skifter til den nye version og genstarter …'}</p>
+          <p className="muted">{percent < 100 ? `Henter … ${percent} %` : `${step || 'Skifter til den nye version'} …`}</p>
+          {slow && (
+            <>
+              <p>Det tager længere tid, end det plejer. Spørger Mac'en om noget i et andet vindue, så svar der. Du kan også bruge installationsguiden. Dit arbejde er gemt.</p>
+              <div className="row"><button onClick={() => void invoke('update_guide').catch((e) => { setError(String(e)); setPercent(null) })}><Icon name="download" />Brug installationsguiden</button></div>
+            </>
+          )}
         </>
       )}
     </Dialog>

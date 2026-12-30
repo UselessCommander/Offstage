@@ -2,6 +2,10 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.6.1
+
+- **Opdateringen kan ikke længere sidde fast.** Hvert trin har en tidsgrænse, du kan se, hvor langt den er, og trækker det ud, kan du skifte til installationsguiden.
+
 ## 1.6.0
 
 - **Højreklik.** Menuen har klip, kopiér, indsæt, dublér, gruppér, lås, lag og justering. Den virker på slidet, under Lag og på de små slides i venstre side.

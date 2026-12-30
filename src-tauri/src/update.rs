@@ -102,6 +102,20 @@ pub fn update_check() -> Result<Option<Update>, String> {
     Ok(update)
 }
 
+/// Hvor opdateringen er nået til. Vises i vinduet og skrives ned, så man kan se, hvor det gik galt.
+fn step(app: &AppHandle, text: &str) {
+    note(text);
+    let _ = app.emit_to("main", "update-step", text);
+}
+static LOG: Mutex<Option<PathBuf>> = Mutex::new(None);
+fn note(text: &str) {
+    eprintln!("opdatering: {text}");
+    let Some(path) = LOG.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{} {text}", now());
+    }
+}
+
 fn matches(path: &Path, digest: Option<&str>) -> bool {
     let mut hasher = Sha256::new();
     let read = std::fs::File::open(path).and_then(|mut f| std::io::copy(&mut f, &mut hasher));
@@ -205,22 +219,49 @@ pub fn update_resume(app: AppHandle) -> Option<Resumed> {
 #[tauri::command(async)]
 pub fn update_install(app: AppHandle, place: Place) -> Result<(), String> {
     let found = FOUND.lock().unwrap().clone().ok_or("Der er ingen opdatering lige nu.")?;
+    let log = app.path().app_log_dir().map_err(|e| e.to_string())?;
+    let _ = std::fs::create_dir_all(&log);
+    let log = log.join("opdatering.log");
+    let _ = std::fs::write(&log, "");
+    *LOG.lock().unwrap_or_else(|e| e.into_inner()) = Some(log);
+    note(&format!("fra {} til {}", env!("CARGO_PKG_VERSION"), found.version));
     let path = download(&app, &found)?;
     let _ = app.emit_to("main", "update-progress", 100);
     let place = Place { from: env!("CARGO_PKG_VERSION").into(), at: now(), ..place };
     let file = place_file(&app)?;
     std::fs::write(&file, serde_json::to_vec(&place).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    if let Err(e) = replace(&path, &found.version) {
+    if let Err(e) = replace(&app, &path, &found.version) {
+        note(&e);
         let _ = std::fs::remove_file(file);
         return Err(e);
     }
+    step(&app, "Genstarter");
     app.exit(0);
     Ok(())
 }
 
+/// Udvejen, hvis det trækker ud: guiden kan altid installere den, der er hentet.
+#[tauri::command(async)]
+pub fn update_guide(app: AppHandle) -> Result<(), String> {
+    let found = FOUND.lock().unwrap().clone().ok_or("Der er ingen opdatering lige nu.")?;
+    let path = download(&app, &found)?;
+    note("guiden åbnes i stedet");
+    open_guide(&path)?;
+    std::thread::sleep(Duration::from_millis(600));
+    app.exit(0);
+    Ok(())
+}
+fn open_guide(path: &Path) -> Result<(), String> {
+    let mut command = if cfg!(target_os = "macos") { std::process::Command::new("/usr/bin/open") } else { std::process::Command::new(path) };
+    if cfg!(target_os = "macos") {
+        command.arg(path);
+    }
+    command.spawn().map(|_| ()).map_err(|e| format!("Installationsguiden kunne ikke åbnes: {e}"))
+}
+
 /// Installationen kører usynligt og åbner Offstage igen bagefter.
 #[cfg(windows)]
-fn replace(installer: &Path, _version: &str) -> Result<(), String> {
+fn replace(_app: &AppHandle, installer: &Path, _version: &str) -> Result<(), String> {
     std::process::Command::new(installer)
         .args(["/S", "/R", "/UPDATE"])
         .spawn()
@@ -230,10 +271,12 @@ fn replace(installer: &Path, _version: &str) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-fn replace(package: &Path, version: &str) -> Result<(), String> {
+fn replace(handle: &AppHandle, package: &Path, version: &str) -> Result<(), String> {
     let folder = package.parent().ok_or("Mappen mangler.")?;
     let done = mac::installed().ok_or(mac::Failed::Impossible).and_then(|app| {
+        step(handle, "Pakker den nye version ud");
         let fresh = mac::unpack(package, &folder.join("pakket ud"), "dk.floweffekt.offstage", version)?;
+        step(handle, "Skifter appen ud");
         let old = mac::swap(&fresh, &app)?;
         Ok((app, old))
     });
@@ -241,7 +284,8 @@ fn replace(package: &Path, version: &str) -> Result<(), String> {
         Ok((app, old)) => mac::reopen(&app, old.as_deref()),
         Err(mac::Failed::Refused) => Err("Opdateringen blev afbrudt. Offstage er, som det var.".into()),
         Err(mac::Failed::Impossible) => {
-            std::process::Command::new("/usr/bin/open").arg(package).spawn().map_err(|e| format!("Installationsguiden kunne ikke åbnes: {e}"))?;
+            step(handle, "Åbner installationsguiden");
+            open_guide(package)?;
             std::thread::sleep(Duration::from_millis(600));
             Ok(())
         }
@@ -250,7 +294,7 @@ fn replace(package: &Path, version: &str) -> Result<(), String> {
 
 /// Offstage udgives ikke til Linux. Her genstarter den kun, så resten kan prøves af.
 #[cfg(not(any(windows, target_os = "macos")))]
-fn replace(_file: &Path, _version: &str) -> Result<(), String> {
+fn replace(_app: &AppHandle, _file: &Path, _version: &str) -> Result<(), String> {
     let program = std::env::current_exe().map_err(|e| e.to_string())?;
     let wait = "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; exec \"$2\"";
     std::process::Command::new("/bin/sh").args(["-c", wait, "sh", &std::process::id().to_string()]).arg(program).spawn().map_err(|e| e.to_string())?;
@@ -263,6 +307,8 @@ mod mac {
     use std::os::unix::process::CommandExt;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
+    use std::io::Read;
+    use std::time::{Duration, Instant};
 
     #[derive(Debug, PartialEq)]
     pub enum Failed {
@@ -272,12 +318,43 @@ mod mac {
     }
 
     fn run(program: &str, arguments: &[&std::ffi::OsStr]) -> Result<String, Failed> {
-        let output = Command::new(program).args(arguments).stdin(Stdio::null()).output().map_err(|_| Failed::Impossible)?;
-        if output.status.success() {
-            return Ok(String::from_utf8_lossy(&output.stdout).trim().to_string());
+        // Ved adgangskoden skal der være tid til at skrive.
+        run_within(if program.ends_with("osascript") { 120 } else { 45 }, program, arguments)
+    }
+    /// Et program, der ikke svarer, må ikke få opdateringen til at stå stille for altid.
+    fn run_within(seconds: u64, program: &str, arguments: &[&std::ffi::OsStr]) -> Result<String, Failed> {
+        let begun = Instant::now();
+        let mut child = Command::new(program)
+            .args(arguments)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|_| Failed::Impossible)?;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if begun.elapsed() < Duration::from_secs(seconds) => std::thread::sleep(Duration::from_millis(20)),
+                _ => {
+                    super::note(&format!("{program} svarede ikke i {seconds} sekunder"));
+                    let _ = child.kill();
+                    return Err(Failed::Impossible);
+                }
+            }
+        };
+        let read = |from: Option<&mut dyn Read>| {
+            let mut bytes = Vec::new();
+            if let Some(from) = from {
+                let _ = from.read_to_end(&mut bytes);
+            }
+            String::from_utf8_lossy(&bytes).trim().to_string()
+        };
+        let output = read(child.stdout.as_mut().map(|s| s as &mut dyn Read));
+        let error = read(child.stderr.as_mut().map(|s| s as &mut dyn Read));
+        super::note(&format!("{program}: {status} efter {} ms {error}", begun.elapsed().as_millis()));
+        if status.success() {
+            return Ok(output);
         }
-        let error = String::from_utf8_lossy(&output.stderr);
-        eprintln!("{program}: {error}");
         // -128 er "User canceled".
         Err(if error.contains("(-128)") { Failed::Refused } else { Failed::Impossible })
     }
@@ -311,10 +388,12 @@ mod mac {
         let owner = |p: &Path| std::fs::metadata(p).map(|m| m.uid()).map_err(|_| Failed::Impossible);
         let me = owner(fresh)?;
         if owner(app)? == me {
-            if run("/usr/bin/ditto", &[fresh.as_ref(), ready.as_ref()]).is_ok() && std::fs::rename(app, &old).is_ok() {
-                if std::fs::rename(&ready, app).is_ok() {
-                    return Ok(Some(old));
-                }
+            // macOS kan holde flytningen tilbage, mens den tænker sig om, så den sker i et program, der kan stoppes.
+            let moved = |from: &Path, to: &Path| run_within(20, "/bin/mv", &[from.as_ref(), to.as_ref()]).is_ok();
+            if run("/usr/bin/ditto", &[fresh.as_ref(), ready.as_ref()]).is_ok() && moved(app, &old) && moved(&ready, app) {
+                return Ok(Some(old));
+            }
+            if !app.exists() && old.exists() {
                 let _ = std::fs::rename(&old, app);
             }
             let _ = std::fs::remove_dir_all(&ready);
@@ -339,7 +418,8 @@ end run"#;
 
     /// Venter, til denne udgave er lukket, og åbner den nye.
     pub fn reopen(app: &Path, old: Option<&Path>) -> Result<(), String> {
-        let wait = r#"while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 0.1; done; [ -n "$3" ] && /bin/rm -rf "$3"; exec /usr/bin/open "$2""#;
+        // Lukker den ikke selv inden for 8 sekunder, bliver den lukket. Arbejdet er gemt.
+        let wait = r#"n=0; while /bin/kill -0 "$1" 2>/dev/null; do n=$((n+1)); [ $n -gt 80 ] && /bin/kill -9 "$1"; /bin/sleep 0.1; done; [ -n "$3" ] && /bin/rm -rf "$3"; exec /usr/bin/open "$2""#;
         Command::new("/bin/sh")
             .args(["-c", wait, "sh", &std::process::id().to_string()])
             .arg(app)
@@ -396,6 +476,13 @@ end run"#;
             std::fs::write(fresh.join("Contents/Info.plist"), "x").unwrap();
             assert!(run("/usr/bin/codesign", &["--verify".as_ref(), "--strict".as_ref(), fresh.as_ref()]).is_err());
             std::fs::remove_dir_all(folder).unwrap();
+        }
+
+        #[test]
+        fn a_program_that_hangs_is_stopped() {
+            let begun = Instant::now();
+            assert_eq!(run_within(1, "/bin/sleep", &["30".as_ref()]), Err(Failed::Impossible));
+            assert!(begun.elapsed() < Duration::from_secs(5));
         }
 
         /// Den rigtige installationsfil, efter at den er bygget: OFFSTAGE_PKG=… cargo test -- --ignored

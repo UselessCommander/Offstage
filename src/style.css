@@ -403,7 +403,9 @@ dialog.history { width: min(980px, 94vw); }
 .phone img { width: 240px; height: 240px; border-radius: 6px; background: #fff; }
 .phone > div { display: grid; gap: 10px; align-content: start; }
 .address { overflow-wrap: anywhere; user-select: text; font-size: 12px; }
-.notes-new { max-height: 34vh; overflow-y: auto; white-space: pre-wrap; padding: 12px 14px; border-radius: 8px; background: var(--field); }
+.notes-new [data-point] { position: relative; padding-left: 15px; }
+.notes-new [data-point]::before { content: ''; position: absolute; left: 2px; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.notes-new { max-height: 34vh; overflow-y: auto; display: grid; gap: 7px; padding: 12px 14px; border-radius: 8px; background: var(--field); }
 
 /* Startside */
 .start { flex: 1; min-height: 0; display: grid; grid-template-columns: 248px minmax(0, 1fr); }
