@@ -2,6 +2,13 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.5.0
+
+- **Opdatering uden installationsguide.** Fra nu af henter Offstage nye versioner i baggrunden. Tryk Opdatér og genstart, så skifter appen sig selv ud og åbner igen på samme præsentation og samme slide.
+- Guiden skal bruges en sidste gang for at komme til den her version.
+
+I Kollab skal alle have 1.5.
+
 ## 1.4.0
 
 - **Animationer fra din HTML kommer med.** Importerer du et oplæg med sin egen kode, kører animationer, tegninger, knapper og klik, når du afspiller og præsenterer. Importér filen igen for at få dem med i en præsentation, du allerede har lavet.
