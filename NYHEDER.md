@@ -2,6 +2,15 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.11.0
+
+- **Zoom på slidet.** Brug knapperne under slidet, Ctrl og musehjulet eller to fingre på pladen. Hold mellemrum nede for at flytte rundt.
+- **Vælg flere slides** med Shift eller Ctrl, og flyt, kopiér, skjul eller slet dem samlet. De kan også sættes ind i en anden præsentation.
+- **Ti layouts til nye slides**, fx titel, to spalter, citat og tekst med billede. De får farver og skrifttyper fra det slide, du står på.
+- **Beskær billeder.** Dobbeltklik på et billede, træk i kanterne, og flyt eller zoom billedet i rammen. Du kan altid få hele billedet frem igen.
+
+I Kollab skal alle have 1.11.
+
 ## 1.10.1
 
 - **Markér ved at røre.** Træk en firkant, og alt, den rører ved, bliver valgt. Af en tekst tæller kun selve bogstaverne og ikke den tomme del af boksen.

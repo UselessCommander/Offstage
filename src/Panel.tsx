@@ -257,15 +257,33 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
 
             {media && one && !info.prototype && (
               <Section title={info.kind === 'image' ? 'Billede' : 'Video'}>
-                <button onClick={onReplaceImage}><Icon name="replace" />Udskift</button>
-                <div className="segment wide">
-                  <button aria-pressed={info.fit === 'cover'} onClick={() => style({ 'object-fit': 'cover' })}>Fyld rammen</button>
-                  <button aria-pressed={info.fit === 'contain'} onClick={() => style({ 'object-fit': 'contain' })}>Vis det hele</button>
+                <div className="buttons">
+                  <button onClick={onReplaceImage}><Icon name="replace" />Udskift</button>
+                  {(info.crop || info.cropable) && <button aria-pressed={!!info.crop?.on} onClick={() => command('crop')}><Icon name={info.crop?.on ? 'check' : 'crop'} />{info.crop?.on ? 'Færdig' : 'Beskær'}</button>}
                 </div>
+                {info.crop ? (
+                  <>
+                    <label className="line"><span>Zoom</span><input type="range" min={100} max={400} value={Math.min(400, info.crop.zoom)} onChange={(e) => canvas()?.send('cropZoom', { zoom: Number(e.target.value) / 100 })} /></label>
+                    {info.crop.on && <p className="muted">Træk i kanterne for at beskære, og træk i billedet for at flytte det. Tryk Enter, når du er færdig.</p>}
+                    <button onClick={() => command('cropReset')}><Icon name="reset" />Vis hele billedet</button>
+                  </>
+                ) : (
+                  <div className="segment wide">
+                    <button aria-pressed={info.fit === 'cover'} onClick={() => style({ 'object-fit': 'cover' })}>Fyld rammen</button>
+                    <button aria-pressed={info.fit === 'contain'} onClick={() => style({ 'object-fit': 'contain' })}>Vis det hele</button>
+                  </div>
+                )}
               </Section>
             )}
 
-            {!media && info.kind !== 'code' && !info.tint && (
+            {info.spot && (
+              <Section title="Plads til billede">
+                <button className="strong" onClick={onReplaceImage}><Icon name="image" />Vælg billede</button>
+                <p className="muted">Pladsen kan kun ses her. Publikum ser den ikke, før der er et billede i.</p>
+              </Section>
+            )}
+
+            {!media && info.kind !== 'code' && !info.tint && !info.spot && (
               <Section title="Udfyldning">
                 {info.stops ? <Gradient stops={info.stops} palette={palette} style={style} /> : (
                   <ColorField label="" value={info.gradient ? '' : info.fill} palette={palette} onChange={(background) => style({ background })} onClear={() => style({ background: 'none' })} />

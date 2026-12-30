@@ -15,6 +15,7 @@ mod present;
 mod protocol;
 mod prototype;
 mod snapshot;
+mod slides;
 mod snippets;
 mod update;
 
@@ -325,6 +326,8 @@ pub fn run() {
             add_media_file,
             add_media,
             share_assets,
+            slides::slides_copy,
+            slides::slides_paste,
             snippets::snippet_list,
             snippets::snippet_save,
             snippets::snippet_delete,

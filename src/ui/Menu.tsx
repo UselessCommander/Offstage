@@ -2,12 +2,12 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 're
 import { Icon, type IconName, shortcut } from './Icon'
 
 type Action = { icon: IconName; label: string; keys?: string; disabled?: boolean; run: () => void }
-export type Item = Action | 'line' | { label: string; tools: Action[] }
+export type Item = Action | 'line' | { label: string; body: (close: () => void) => ReactNode } | { label: string; tools: Action[] }
 type Props = { label: string; className?: string; align?: 'left' | 'right'; items: Item[]; children: ReactNode; disabled?: boolean }
 
 function Items({ items, close }: { items: Item[]; close: () => void }) {
   const run = (action: Action) => () => { close(); action.run() }
-  return items.map((item, i) => item === 'line' ? <hr key={i} /> : 'tools' in item ? (
+  return items.map((item, i) => item === 'line' ? <hr key={i} /> : 'body' in item ? <div key={item.label} role="group" aria-label={item.label}>{item.body(close)}</div> : 'tools' in item ? (
     <div key={item.label} className="tool-row" role="group" aria-label={item.label}>
       <span>{item.label}</span>
       {item.tools.map((t) => <button key={t.label} type="button" role="menuitem" aria-label={t.label} title={t.keys ? `${t.label} (${shortcut(t.keys)})` : t.label} disabled={t.disabled} onClick={run(t)}><Icon name={t.icon} size={17} /></button>)}

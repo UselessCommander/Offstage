@@ -1,4 +1,4 @@
-import { type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { type Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 
 import { type Code, heightFor, widthOf } from './deck'
 import type { CanvasChange } from './useDeck'
@@ -41,6 +41,11 @@ export type Info = {
   borderColor: string
   shadow: boolean
   fit: string
+  /** Beskæring: er den i gang, og hvor meget er billedet forstørret i procent? */
+  crop: { on: boolean; zoom: number } | null
+  cropable: boolean
+  /** En tom plads til et billede. */
+  spot: boolean
   /** Link og skærm, når det er en prototype. */
   prototype: { url: string; size: string } | null
   /** Diagrammets tal og udseende som JSON. */
@@ -78,6 +83,9 @@ export type CanvasKey = { key: string; meta: boolean; ctrl: boolean; shift: bool
 export type CanvasApi = {
   send: (type: string, data?: Record<string, unknown>) => void
   focus: () => void
+  /** Zoomer ind og ud omkring midten. 0 passer slidet ind. */
+  zoomBy: (factor: number) => void
+  zoomTo: (zoom: number) => void
 }
 export type CodeError = { message: string; line: number }
 export type Clip = { html: string; system: boolean }
@@ -88,6 +96,11 @@ type Props = {
   html: string
   source: string
   revision: number
+  /** 1 er slidets fulde størrelse. 0 er, så det lige passer. */
+  zoom: number
+  onZoom: (zoom: number) => void
+  onScale: (scale: number) => void
+  onPickImage: () => void
   clip: { current: Clip | null }
   /** Giver indhold og udgave under et samarbejde, ellers null. */
   onLoad: (first: boolean) => { html: string; rev: number; seen: number } | null
@@ -114,29 +127,64 @@ type Props = {
 }
 
 /** Slidet i redigeringstilstand. Selve redigeringen sker i iframen (edit.js), som ikke kan nå appen. */
-export function Canvas({ ref, url, html, source, revision, clip, ...on }: Props) {
+const LEAST = 0.1
+const MOST = 4
+
+export function Canvas({ ref, url, html, source, revision, zoom, clip, ...on }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const [space, setSpace] = useState(0)
   const width = widthOf(url)
-  const scale = space / width
+  /** Bredden på skærmen. Procenten regnes altid ud fra 1920, også når slidet er lavet til en mindre skærm. */
+  const size = zoom ? Math.round(zoom * 1920) : space
+  const scale = size / width
   const [ready, setReady] = useState(false)
   const loaded = useRef(false)
-  const latest = useRef({ html, on })
-  latest.current = { html, on }
+  const latest = useRef({ html, on, zoom, size })
+  latest.current = { html, on, zoom, size }
+  const height = Math.floor((size * 9) / 16)
 
   const send = useCallback((type: string, data = {}) => {
     frame.current?.contentWindow?.postMessage({ offstage: 'canvas', type, ...data }, '*')
   }, [])
   const focus = useCallback(() => frame.current?.focus(), [])
-  useImperativeHandle(ref, () => ({ send, focus }), [send, focus])
+  /** Det punkt på slidet, der skal blive under musen, mens der zoomes. */
+  const anchor = useRef<{ x: number; y: number; fx: number; fy: number } | null>(null)
+  const zoomAt = useCallback((next: number, x?: number, y?: number) => {
+    const { zoom, size, on } = latest.current
+    if (!next) return on.onZoom(0)
+    const to = Math.min(MOST, Math.max(LEAST, next))
+    const area = box.current!.getBoundingClientRect()
+    const slide = frame.current!.getBoundingClientRect()
+    const at = { x: x ?? area.left + area.width / 2, y: y ?? area.top + area.height / 2 }
+    if (Math.abs(to - (zoom || size / 1920)) < 0.001) return
+    anchor.current = { ...at, fx: (at.x - slide.left) / slide.width, fy: (at.y - slide.top) / slide.height }
+    on.onZoom(to)
+  }, [])
+  const zoomBy = useCallback((factor: number, x?: number, y?: number) => zoomAt((latest.current.zoom || latest.current.size / 1920) * factor, x, y), [zoomAt])
+  useLayoutEffect(() => {
+    const at = anchor.current
+    anchor.current = null
+    if (!at || !zoom) return
+    const slide = frame.current!.getBoundingClientRect()
+    box.current!.scrollLeft += slide.left + at.fx * slide.width - at.x
+    box.current!.scrollTop += slide.top + at.fy * slide.height - at.y
+  }, [zoom, size])
+  // Nyt slide med samme zoom: begynd midt på det.
+  useLayoutEffect(() => {
+    const el = box.current!
+    el.scrollTo((el.scrollWidth - el.clientWidth) / 2, (el.scrollHeight - el.clientHeight) / 2)
+  }, [])
+  useEffect(() => { if (size) latest.current.on.onScale(size / 1920) }, [size])
+  useImperativeHandle(ref, () => ({ send, focus, zoomBy, zoomTo: zoomAt }), [send, focus, zoomBy, zoomAt])
 
   useEffect(() => {
+    // Holderen udenom ændrer sig ikke, når der kommer rullebjælker.
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect
       setSpace(Math.min(width, (height * 16) / 9))
     })
-    observer.observe(box.current!)
+    observer.observe(box.current!.parentElement!)
     return () => observer.disconnect()
   }, [])
 
@@ -161,6 +209,16 @@ export function Canvas({ ref, url, html, source, revision, clip, ...on }: Props)
         const s = r.width / frame.current!.offsetWidth
         on.onMenu(r.left + m.x * s, r.top + m.y * s)
       }
+      else if (m.type === 'pickImage') on.onPickImage()
+      else if (m.type === 'wheel' || m.type === 'pinch' || m.type === 'pan') {
+        const r = frame.current!.getBoundingClientRect()
+        const s = r.width / frame.current!.offsetWidth
+        const [x, y] = [r.left + m.x * s, r.top + m.y * s]
+        if (m.type === 'pan') box.current!.scrollBy(-m.dx, -m.dy)
+        else if (m.type === 'pinch') zoomBy(m.factor, x, y)
+        else if (m.zoom) zoomBy(Math.exp(-Math.max(-60, Math.min(60, m.dy)) / 180), x, y)
+        else box.current!.scrollBy(m.dx, m.dy)
+      }
       else if (m.type === 'thread') on.onThread(m.id)
       else if (m.type === 'codeNew') on.onCodeNew(m.id, m.code)
       else if (m.type === 'openCode') on.onOpenCode(m.id)
@@ -170,7 +228,7 @@ export function Canvas({ ref, url, html, source, revision, clip, ...on }: Props)
     }
     addEventListener('message', receive)
     return () => removeEventListener('message', receive)
-  }, [clip])
+  }, [clip, zoomBy])
 
   useEffect(() => {
     if (!ready) return
@@ -185,14 +243,18 @@ export function Canvas({ ref, url, html, source, revision, clip, ...on }: Props)
   }, [ready, scale, send])
 
   return (
-    <div className="frame" ref={box}>
+    <div className="frame">
+      <div className="canvas-area" ref={box} data-zoomed={zoom > 0}>
+      <div className="canvas-sheet" style={{ width: size, height }}>
       <iframe
         ref={frame}
         src={url}
         title="Lærred"
         sandbox="allow-scripts"
-        style={{ width, height: heightFor(width), transform: `translate(-50%, -50%) scale(${scale})` }}
+        style={{ width, height: heightFor(width), transform: `scale(${scale})` }}
       />
+      </div>
+      </div>
     </div>
   )
 }

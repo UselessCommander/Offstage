@@ -501,6 +501,11 @@ animation-iteration-count:1!important;animation-fill-mode:both!important;transit
 
 const BRIDGE: &str = include_str!("bridge.js");
 
+/// En tom plads til et billede ses kun, mens man redigerer.
+const SPOT: &str = "<style>[data-placeholder]{visibility:hidden!important}</style>";
+const SPOT_EDIT: &str = "<style>:where([data-placeholder]){background:repeating-linear-gradient(135deg,rgb(128 128 128/.16) 0 14px,rgb(128 128 128/.08) 14px 28px);outline:3px dashed rgb(128 128 128/.55);outline-offset:-3px}\
+[data-placeholder]::after{content:'Dobbeltklik for at vælge et billede';position:absolute;inset:0;display:grid;place-items:center;padding:20px;text-align:center;font:600 30px/1.3 system-ui,sans-serif;color:rgb(110 110 110)}</style>";
+
 const OWN: &str = include_str!("own.js");
 /// Kun slides kan ses. Knapper og menuer uden om dem findes stadig, for koden kan have brug for dem.
 const ALONE: &str = "<style>body *:not([data-sf-part]):not([data-sf-part] *):not(:has([data-sf-part])):not(svg:has(symbol,defs)):not(svg:has(symbol,defs) *){display:none!important}\
@@ -589,6 +594,7 @@ pub fn render(source: &Source, slide: &Slide, mode: Mode, nonce: &str, look: Opt
     let width = slide.width.unwrap_or(WIDTH).clamp(320, 16000);
     let height = (width * 9 + 8) / 16;
     let reset = if slide.scroll || matches!(mode, Mode::Capture | Mode::Inspect) { PAGE_RESET.to_string() } else { reset(width, height) };
+    let reset = if slide.html.contains("data-placeholder") { reset + if mode == Mode::Edit { SPOT_EDIT } else { SPOT } } else { reset };
     let sized = |script: &str| {
         script.replacen("const W = 1920", &format!("const W = {width}"), 1).replacen("const H = 1080", &format!("const H = {height}"), 1)
     };

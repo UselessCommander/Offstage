@@ -38,7 +38,8 @@
   const isChart = (el) => el.hasAttribute('data-chart')
   const isPrototype = (el) => el.hasAttribute('data-prototype')
   const isCode = (el) => el.hasAttribute('data-code-box')
-  const isMedia = (el) => /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName) || isPrototype(el) || isChart(el) || isCode(el)
+  const isCrop = (el) => el.hasAttribute('data-crop')
+  const isMedia = (el) => isCrop(el) || /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName) || isPrototype(el) || isChart(el) || isCode(el)
   /** Skaleres som tekst: hjørnerne ændrer størrelsen, og siderne ændrer bredden. */
   const isFlowing = (el) => isText(el) || isChart(el) || isTable(el)
   const isTable = (el) => el.tagName === 'TABLE'
@@ -50,7 +51,7 @@
   const isLocked = (el) => !!el.closest('[data-locked]:not([data-locked="position"])')
   /** Står fast. Er det kun positionen, der er låst, kan indholdet stadig rettes. */
   const isFixed = (el) => !!el.closest('[data-locked]')
-  const kind = (el) => (isCode(el) ? 'code' : isPrototype(el) ? 'prototype' : isChart(el) ? 'chart' : isTable(el) ? 'table' : el.tagName === 'svg' ? 'svg' : /^(IMG|PICTURE)$/.test(el.tagName) ? 'image' : el.tagName === 'VIDEO' ? 'video' : isText(el) ? 'text' : 'box')
+  const kind = (el) => (isCode(el) ? 'code' : isPrototype(el) ? 'prototype' : isChart(el) ? 'chart' : isTable(el) ? 'table' : el.tagName === 'svg' ? 'svg' : isCrop(el) || /^(IMG|PICTURE)$/.test(el.tagName) ? 'image' : el.tagName === 'VIDEO' ? 'video' : isText(el) ? 'text' : 'box')
 
   function html() {
     const box = document.createElement('div')
@@ -305,6 +306,9 @@
     .handle{pointer-events:auto;touch-action:none;width:calc(11px/var(--s));height:calc(11px/var(--s));margin:calc(-5.5px/var(--s));background:#fff;border:calc(1.5px/var(--s)) solid #1a8f6d;border-radius:calc(2px/var(--s))}
     .handle::after{content:'';position:absolute;inset:calc(-6px/var(--s))}
     .rotate{border-radius:50%;cursor:grab}
+    .ghost img{position:absolute;max-width:none;opacity:.38}
+    .cut{border:calc(2px/var(--s)) solid #fff;outline:calc(1.5px/var(--s)) solid #14181a}
+    .cut .handle{background:#14181a;border-color:#fff}
     .peer{border:calc(2px/var(--s)) solid var(--c)}
     .name{left:calc(-2px/var(--s));bottom:100%;padding:0 calc(5px/var(--s));background:var(--c);color:#fff;font:600 calc(11px/var(--s))/1.5 system-ui,sans-serif;white-space:nowrap}
     .step{transform:translateX(calc(-100% - 5px/var(--s)));left:calc(-2px/var(--s));top:calc(-2px/var(--s));min-width:calc(20px/var(--s));height:calc(20px/var(--s));padding:0 calc(5px/var(--s));display:grid;place-items:center;background:#1a8f6d;color:#fff;font:700 calc(12px/var(--s))/1 system-ui,sans-serif}
@@ -329,6 +333,20 @@
     return div
   }
 
+  /** Hele billedet skygget og rammen, som bestemmer, hvad der bliver vist. */
+  function drawCrop() {
+    const b = box(cropping)
+    const r = cropRect(cropping)
+    const holder = shape('ghost', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle)
+    ghost ??= new Image()
+    const src = cropping.firstElementChild.currentSrc || cropping.firstElementChild.src
+    if (ghost.src !== src) ghost.src = src
+    ghost.style.cssText = `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px`
+    holder.append(ghost)
+    const frame = shape('cut', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle)
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [1, 0], [-1, 0], [0, 1], [0, -1]]) handle(frame, sx, sy, b.angle, (e) => startCut(e, cropping, sx, sy))
+  }
+
   function draw() {
     host.style.setProperty('--s', String(scale))
     layer.textContent = ''
@@ -351,6 +369,7 @@
       const b = box(el)
       shape('hover', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle)
     }
+    if (cropping) return drawCrop()
     for (const el of selected) {
       const b = box(el)
       const frame = shape(isFixed(el) ? 'box locked' : 'box', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle)
@@ -392,7 +411,7 @@
     const wide = b.w * scale > 34
     const flat = b.h < 14
     for (const [sx, sy] of flat ? [] : [[-1, -1], [1, -1], [1, 1], [-1, 1]]) handle(frame, sx, sy, b.angle, (e) => startResize(e, el, sx, sy))
-    for (const [sx, sy] of sides) if (roomy || flat ? sx || !flat : sx ? b.h * scale > 34 : wide) handle(frame, sx, sy, b.angle, (e) => startResize(e, el, sx, sy))
+    for (const [sx, sy] of sides) if (roomy || flat ? sx || !flat : sx ? b.h * scale > 34 : wide) handle(frame, sx, sy, b.angle, (e) => (isCrop(el) ? startCut : startResize)(e, el, sx, sy))
     const knob = handle(frame, 0, -1, b.angle, (e) => startRotate(e, el))
     knob.classList.add('rotate')
     knob.style.cursor = 'grab'
@@ -761,7 +780,7 @@
   function pick(target) {
     let el = target instanceof Element ? target : target?.parentElement
     if (!el || !inside(el)) return null
-    el = el.closest('[data-prototype], [data-chart], [data-code-box]') ?? el.closest('table') ?? el.closest('svg')?.parentElement?.closest('svg') ?? el.closest('svg') ?? el.closest('picture') ?? el
+    el = el.closest('[data-prototype], [data-chart], [data-code-box], [data-crop]') ?? el.closest('table') ?? el.closest('svg')?.parentElement?.closest('svg') ?? el.closest('svg') ?? el.closest('picture') ?? el
     while (el.parentElement && !isMedia(el) && css(el).display.startsWith('inline') && isText(el.parentElement) && inside(el.parentElement)) el = el.parentElement
     if (el === slideRoot() || isBackdrop(el) || isInvisible(el) || isLocked(el)) return null
     return el
@@ -825,6 +844,7 @@
   let cell = null
   const cellAt = (target) => (target instanceof Element ? target : target?.parentElement)?.closest('td, th') ?? null
   function select(list) {
+    if (cropping && !list.includes(cropping)) stopCrop()
     if (editing && !list.includes(editing)) stopEditing()
     selected = [...new Set(list)]
     refresh()
@@ -862,6 +882,41 @@
       draw()
     }
   }, true)
+  // Zoom og flytning sker i appen uden om slidet. Herfra sendes kun, hvad hånden gør.
+  let panning = false
+  const setPanning = (on) => {
+    panning = on
+    document.documentElement.style.cursor = on ? 'grab' : ''
+  }
+  function startHand(e) {
+    e.preventDefault()
+    e.stopPropagation()
+    window.focus()
+    let last = [e.screenX, e.screenY]
+    gesture = { id: e.pointerId, move: (ev) => {
+      send('pan', { dx: ev.screenX - last[0], dy: ev.screenY - last[1] })
+      last = [ev.screenX, ev.screenY]
+    } }
+    document.documentElement.setPointerCapture?.(e.pointerId)
+  }
+  addEventListener('wheel', (e) => {
+    const zoom = e.ctrlKey || e.metaKey
+    const page = document.scrollingElement
+    if (!zoom && page && page.scrollHeight > innerHeight + 1) return
+    e.preventDefault()
+    const k = e.deltaMode === 1 ? 32 : 1
+    send('wheel', { dx: e.deltaX * k, dy: e.deltaY * k, zoom, x: e.clientX, y: e.clientY })
+  }, { passive: false, capture: true })
+  let pinched = 1
+  addEventListener('gesturestart', (e) => { e.preventDefault(); pinched = 1 }, { passive: false })
+  addEventListener('gesturechange', (e) => {
+    e.preventDefault()
+    send('pinch', { factor: e.scale / pinched, x: e.clientX, y: e.clientY })
+    pinched = e.scale
+  }, { passive: false })
+  addEventListener('keyup', (e) => { if (e.key === ' ') setPanning(false) }, true)
+  addEventListener('blur', () => setPanning(false))
+
   function finishGesture(e) {
     if (!gesture || e.pointerId !== gesture.id) return
     const { end } = gesture
@@ -1015,7 +1070,7 @@
       let h = Math.max(4, from.h + sy * ly)
       const free = ev.metaKey || ev.ctrlKey || Math.abs(from.angle % 360) > 0.1
       const [mostW, mostH] = free ? [Infinity, Infinity] : roomFor(outer, sx, sy)
-      const keepRatio = corner && (text || (isMedia(el) ? !ev.shiftKey : ev.shiftKey))
+      const keepRatio = corner && (text || isCrop(el) || (isMedia(el) ? !ev.shiftKey : ev.shiftKey))
       if (keepRatio) {
         const s = Math.max(0.05, Math.min(Math.max(w / from.w, h / from.h), mostW / from.w, mostH / from.h))
         atEdge = s < Math.max(w / from.w, h / from.h) - 0.001
@@ -1045,6 +1100,184 @@
     }, () => changed())
   }
 
+  // ---------- Beskæring ----------
+
+  /** Rammen, der bliver beskåret lige nu. Billedet ligger i den med mål i procent, så det følger med i størrelse. */
+  let cropping = null
+  let ghost = null
+  /** Billedet, som det var, hvis beskæringen bliver lukket uden ændringer. */
+  let uncropped = null
+  const inner = (el) => {
+    const s = css(el)
+    const b = box(el)
+    return [b.w - px(s.borderLeftWidth) - px(s.borderRightWidth), b.h - px(s.borderTopWidth) - px(s.borderBottomWidth)]
+  }
+  function cropRect(el) {
+    const [w, h] = inner(el)
+    const s = el.firstElementChild.style
+    return { x: (px(s.left) * w) / 100, y: (px(s.top) * h) / 100, w: (px(s.width) * w) / 100, h: (px(s.height) * h) / 100 }
+  }
+  const force = (el, styles) => Object.entries(styles).forEach(([k, v]) => el.style.setProperty(k, v, 'important'))
+  function setCropRect(el, r) {
+    const [w, h] = inner(el)
+    const part = (v, of) => `${Math.round((v / of) * 100000) / 1000}%`
+    force(el.firstElementChild, { left: part(r.x, w), top: part(r.y, h), width: part(r.w, w), height: part(r.h, h) })
+  }
+  const keepCovered = (r, w, h) => ({ ...r, x: Math.min(0, Math.max(w - r.w, r.x)), y: Math.min(0, Math.max(h - r.h, r.y)) })
+  /** Hvor bredt billedet mindst skal være for at fylde rammen. */
+  const least = (r, w, h) => Math.max(w, (h * r.w) / r.h)
+  /** Lægger billedet i en ramme, der overtager dets plads, form og animation. */
+  function wrapCrop(img) {
+    if (!img.naturalWidth) return null
+    const b = box(img)
+    const s = css(img)
+    const w = document.createElement('div')
+    w.setAttribute('data-crop', '')
+    const loose = ['absolute', 'fixed'].includes(s.position)
+    const taken = {}
+    for (const name of ['z-index', 'border-radius', 'box-shadow', 'filter', 'rotate', 'transform', 'clip-path', 'border-top', 'border-right', 'border-bottom', 'border-left']) taken[name] = s.getPropertyValue(name)
+    if (!loose) for (const name of ['margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'grid-row-start', 'grid-row-end', 'grid-column-start', 'grid-column-end', 'align-self', 'justify-self', 'vertical-align', 'order', 'float']) taken[name] = s.getPropertyValue(name)
+    const fit = s.objectFit
+    const at = s.objectPosition.split(' ')
+    const opacity = img.hasAttribute('data-sf-show') ? '1' : s.opacity
+    const inline = s.display.startsWith('inline')
+    for (const { name, value } of [...img.attributes]) if (name.startsWith('data-') && !name.startsWith('data-sf') && name !== 'data-still') {
+      w.setAttribute(name, value)
+      img.removeAttribute(name)
+    }
+    img.replaceWith(w)
+    w.append(img)
+    for (const [name, value] of Object.entries(taken)) if (value && !['none', 'auto', 'normal'].includes(value) && !/^0px none/.test(value)) w.style.setProperty(name, value)
+    Object.assign(w.style, { position: loose ? 'absolute' : 'relative', overflow: 'hidden', boxSizing: 'border-box', opacity: opacity === '1' ? '' : opacity, left: '0px', top: '0px' })
+    if (!loose) Object.assign(w.style, { display: inline ? 'inline-block' : 'block', flex: 'none' })
+    else w.style.margin = '0'
+    setWidth(w, b.w)
+    setHeight(w, b.h)
+    force(img, {
+      position: 'absolute', margin: '0', padding: '0', border: '0', 'border-radius': '0', 'box-shadow': 'none', filter: 'none', transform: 'none', rotate: 'none', opacity: '1', float: 'none', 'clip-path': 'none',
+      'min-width': '0', 'min-height': '0', 'max-width': 'none', 'max-height': 'none', 'object-fit': 'fill', right: 'auto', bottom: 'auto', 'z-index': 'auto',
+    })
+    centerAt(w, b.cx, b.cy)
+    const [cw, ch] = inner(w)
+    const [nw, nh] = [img.naturalWidth, img.naturalHeight]
+    const scales = { cover: Math.max(cw / nw, ch / nh), contain: Math.min(cw / nw, ch / nh), 'scale-down': Math.min(1, cw / nw, ch / nh), none: 1 }
+    const [iw, ih] = fit === 'fill' || !scales[fit] ? [cw, ch] : [nw * scales[fit], nh * scales[fit]]
+    const place = (value, room) => (/%$/.test(value ?? '50%') ? (room * px(value ?? '50%')) / 100 : px(value))
+    const r = { x: place(at[0], cw - iw), y: place(at[1], ch - ih), w: iw, h: ih }
+    // Viser billedet ikke hele vejen ud, bliver rammen lige så lille som det.
+    const [fw, fh] = [Math.min(cw, iw), Math.min(ch, ih)]
+    if (cw - fw > 0.5 || ch - fh > 0.5) {
+      const [x, y] = [Math.max(0, r.x), Math.max(0, r.y)]
+      const [dx, dy] = turn(x + fw / 2 - cw / 2, y + fh / 2 - ch / 2, b.angle)
+      setWidth(w, b.w - cw + fw)
+      setHeight(w, b.h - ch + fh)
+      centerAt(w, b.cx + dx, b.cy + dy)
+      r.x -= x
+      r.y -= y
+    }
+    setCropRect(w, r)
+    return w
+  }
+  function startCrop(el) {
+    if (isLocked(el) || cropping === el) return
+    if (editing) stopEditing()
+    stopCrop()
+    let frame = el
+    if (!isCrop(el)) {
+      if (el.tagName !== 'IMG') return
+      const before = el.cloneNode(true)
+      frame = wrapCrop(el)
+      if (!frame) return
+      uncropped = { before, html: frame.outerHTML }
+    }
+    cropping = frame
+    hover = null
+    selected = [frame]
+    refresh()
+  }
+  function stopCrop() {
+    const el = cropping
+    if (!el) return
+    cropping = null
+    const { before, html: same } = uncropped ?? {}
+    uncropped = null
+    if (before && el.isConnected && el.outerHTML === same) {
+      el.replaceWith(before)
+      selected = selected.map((s) => (s === el ? before : s))
+    }
+    changed()
+  }
+  /** Punktet målt fra rammens hjørne, også når den er drejet. */
+  function inCrop(e) {
+    const b = box(cropping)
+    const [x, y] = turn(e.clientX - b.cx, e.clientY - b.cy, -b.angle)
+    const r = cropRect(cropping)
+    const [px0, py0] = [x + b.w / 2, y + b.h / 2]
+    return (px0 >= 0 && py0 >= 0 && px0 <= b.w && py0 <= b.h) || (px0 >= r.x && py0 >= r.y && px0 <= r.x + r.w && py0 <= r.y + r.h)
+  }
+  function startPan(e) {
+    const el = cropping
+    const r = cropRect(el)
+    const [w, h] = inner(el)
+    const { angle } = box(el)
+    begin(e, (dx, dy) => {
+      const [lx, ly] = turn(dx, dy, -angle)
+      setCropRect(el, keepCovered({ ...r, x: r.x + lx, y: r.y + ly }, w, h))
+    }, () => changed())
+  }
+  /** Rammen ændrer sig, og billedet bliver stående. */
+  function startCut(e, el, sx, sy) {
+    let from = null
+    begin(e, (dx, dy) => {
+      from ??= { r: cropRect(el), size: inner(el), resize: sizer(el), b: box(el) }
+      const { r, size: [w, h], b } = from
+      const [lx, ly] = turn(dx, dy, -b.angle)
+      const between = (v, lo, hi) => Math.min(Math.max(lo, hi), Math.max(lo, v))
+      const left = sx < 0 ? between(lx, Math.min(0, r.x), w - 16) : 0
+      const right = sx > 0 ? between(lx, 16 - w, Math.max(0, r.x + r.w - w)) : 0
+      const top = sy < 0 ? between(ly, Math.min(0, r.y), h - 16) : 0
+      const bottom = sy > 0 ? between(ly, 16 - h, Math.max(0, r.y + r.h - h)) : 0
+      from.resize(b.w - left + right, b.h - top + bottom, sx, sy)
+      setCropRect(el, { ...r, x: r.x - left, y: r.y - top })
+    }, () => changed())
+  }
+  function zoomCrop(z) {
+    const el = selected[0]
+    if (!el || !isCrop(el) || isLocked(el)) return
+    const r = cropRect(el)
+    const [w, h] = inner(el)
+    const width = least(r, w, h) * Math.max(1, Math.min(8, z))
+    const height = (width * r.h) / r.w
+    const [fx, fy] = [(w / 2 - r.x) / r.w, (h / 2 - r.y) / r.h]
+    setCropRect(el, keepCovered({ x: w / 2 - fx * width, y: h / 2 - fy * height, w: width, h: height }, w, h))
+    changed('cropZoom')
+  }
+  /** Viser hele billedet igen i den størrelse, det har. */
+  function resetCrop() {
+    const el = selected[0]
+    if (!el || !isCrop(el) || isLocked(el)) return
+    const r = cropRect(el)
+    const resize = sizer(el)
+    const b = box(el)
+    const [w, h] = inner(el)
+    const s = Math.min(1, (W * 0.92) / r.w, (H * 0.92) / r.h)
+    const [dx, dy] = turn(r.x + r.w / 2 - w / 2, r.y + r.h / 2 - h / 2, b.angle)
+    resize(b.w - w + r.w * s, b.h - h + r.h * s, 0, 0)
+    centerAt(el, b.cx + dx, b.cy + dy)
+    const u = el.getBoundingClientRect()
+    if (u.left < 0 || u.top < 0 || u.right > W || u.bottom > H) centerAt(el, Math.min(W - u.width / 2, Math.max(u.width / 2, b.cx + dx)), Math.min(H - u.height / 2, Math.max(u.height / 2, b.cy + dy)))
+    const [cw, ch] = inner(el)
+    setCropRect(el, { x: 0, y: 0, w: cw, h: ch })
+    changed()
+  }
+  /** Et nyt billede fylder den samme ramme. */
+  function refit(el, img) {
+    const [w, h] = inner(el)
+    const s = Math.max(w / img.naturalWidth, h / img.naturalHeight)
+    const [iw, ih] = [img.naturalWidth * s, img.naturalHeight * s]
+    setCropRect(el, { x: (w - iw) / 2, y: (h - ih) / 2, w: iw, h: ih })
+  }
+
   function setAngle(el, total) {
     const style = css(el)
     const current = style.rotate && style.rotate !== 'none' ? px(style.rotate) : 0
@@ -1066,11 +1299,16 @@
   }
 
   addEventListener('pointerdown', (e) => {
+    if (e.button === 1 || (panning && e.button === 0)) return startHand(e)
     // Ctrl-klik er højreklik på Mac
     if (e.button !== 0 || (e.ctrlKey && mac)) return
     if (previews.length) stopPreview()
     if (e.target === host) return // håndtagene klarer sig selv
     if (editing?.contains(e.target)) return
+    if (cropping) {
+      if (inCrop(e)) return startPan(e)
+      stopCrop()
+    }
     const el = pickAt(e)
     const next = el && isTable(el) ? cellAt(e.target) : null
     if (next && editing && el.contains(editing)) {
@@ -1110,6 +1348,7 @@
 
   addEventListener('dblclick', (e) => {
     if (editing) return
+    if (cropping) return stopCrop()
     // e.target er ændret af pointer capture
     const el = pickAt({ target: document.elementFromPoint(e.clientX, e.clientY), clientX: e.clientX, clientY: e.clientY })
     if (!el) return
@@ -1118,6 +1357,8 @@
     select([el])
     if (isText(el)) startEditing(el, e)
     else if (isCode(el)) send('openCode', { id: el.getAttribute('data-code') })
+    else if (isSpot(el)) send('pickImage')
+    else if (isCrop(el) || el.tagName === 'IMG') startCrop(el)
     else if (isTable(el)) {
       cell = cellAt(document.elementFromPoint(e.clientX, e.clientY)) ?? el.querySelector('td, th')
       if (cell) startEditing(cell, e)
@@ -1387,6 +1628,19 @@
     changed('copy')
   }
 
+  /** En plads til et billede fra et layout. */
+  const isSpot = (el) => el.hasAttribute('data-placeholder')
+  function fillSpot(spot, el) {
+    const s = spot.style
+    el.style.cssText = s.cssText
+    for (const name of ['border', 'background']) el.style.removeProperty(name)
+    el.style.objectFit = 'cover'
+    for (const { name, value } of [...spot.attributes]) if (name.startsWith('data-') && name !== 'data-placeholder' && !name.startsWith('data-sf')) el.setAttribute(name, value)
+    spot.replaceWith(el)
+    select([el])
+    changed()
+  }
+
   /** Et langt spørgsmål skal kunne være på slidet med det samme. */
   function fit(el) {
     for (let i = 0; i < 4; i++) {
@@ -1399,6 +1653,7 @@
     const template = document.createElement('template')
     template.innerHTML = text
     const el = document.importNode(template.content.firstElementChild, true)
+    if (/^(IMG|VIDEO)$/.test(el.tagName) && selected.length === 1 && isSpot(selected[0])) return fillSpot(selected[0], el)
     if (topZ() > 0) el.style.zIndex = String(topZ() + 1)
     append(el)
     if (isText(el)) {
@@ -1678,6 +1933,12 @@
       const up = el?.parentElement
       select(up && inside(up) && up !== slideRoot() && !isBackdrop(up) ? [up] : [])
     },
+    crop() {
+      const el = selected[0]
+      if (cropping) stopCrop()
+      else if (el && selected.length === 1) startCrop(el)
+    },
+    cropReset: () => resetCrop(),
     text() {
       if (tableOf()) startEditing((cell?.isConnected && tableOf().contains(cell) ? cell : null) ?? tableOf().querySelector('td, th'))
       else if (selected.length === 1 && isCode(selected[0])) send('openCode', { id: selected[0].getAttribute('data-code') })
@@ -1714,6 +1975,7 @@
     if (type === 'prototype') return 'Prototype'
     if (type === 'code') return 'Kode'
     if (type === 'chart') return `Diagram: ${(el.getAttribute('aria-label') ?? '').split('. ')[0].slice(0, 32)}`
+    if (isSpot(el)) return 'Plads til billede'
     if (type === 'box') {
       const words = (el.innerText ?? el.textContent).trim().replace(/\s+/g, ' ').slice(0, 28)
       return words ? `Boks: ${words}` : 'Form'
@@ -1788,6 +2050,9 @@
       borderColor: hex(own.borderTopColor),
       shadow: own.boxShadow !== 'none',
       fit: own.objectFit,
+      crop: selected.length === 1 && isCrop(el) ? { on: cropping === el, zoom: Math.round((cropRect(el).w / least(cropRect(el), ...inner(el))) * 100) } : null,
+      cropable: selected.length === 1 && el.tagName === 'IMG' && !!el.naturalWidth,
+      spot: selected.length === 1 && isSpot(el),
       step: selected.every((e) => stepOf(e) === stepOf(el)) ? stepOf(el) : -1,
       steps: usedSteps().length,
       motion: sfMotion(el),
@@ -1804,6 +2069,7 @@
     return '#ffffff'
   }
   function refresh() {
+    if (cropping && !cropping.isConnected) cropping = uncropped = null
     selected = selected.filter((el) => el.isConnected)
     for (const at of opened) if (typeof at === 'string' ? !members(at).length : !at.isConnected) opened.delete(at)
     draw()
@@ -1833,6 +2099,11 @@
       send('key', { key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey })
     }
     if ((command && ['s', 'o', 'z', 'y', 'f', 'enter'].includes(key)) || e.key === 'F5') return forward()
+    if (command && ['+', '=', '-', '0', '1'].includes(e.key)) return forward()
+    if (cropping && (e.key === 'Escape' || e.key === 'Enter')) {
+      e.preventDefault()
+      return stopCrop()
+    }
     if (editing) {
       if (e.key === 'Tab' && isCell(editing)) {
         e.preventDefault()
@@ -1851,6 +2122,10 @@
         stopEditing()
       }
       return
+    }
+    if (e.key === ' ' && !command) {
+      e.preventDefault()
+      return setPanning(true)
     }
     const run = (name) => {
       e.preventDefault()
@@ -1879,6 +2154,13 @@
     if (e.key === 'Escape') return run('parent')
     if (e.key === 'Enter') return run('text')
     const step = e.shiftKey ? 10 : 1
+    if (cropping && e.key.startsWith('Arrow')) {
+      e.preventDefault()
+      const [x, y] = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]
+      const r = cropRect(cropping)
+      setCropRect(cropping, keepCovered({ ...r, x: r.x + x, y: r.y + y }, ...inner(cropping)))
+      return changed('nudge')
+    }
     const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]
     if (move) {
       e.preventDefault()
@@ -1983,11 +2265,24 @@
         select([el])
       }
     }
+    else if (m.type === 'cropZoom') zoomCrop(m.zoom)
     else if (m.type === 'insertClip') pasteClip(m.html)
     else if (m.type === 'replaceImage' && selected[0]) {
-      selected[0].removeAttribute('srcset')
-      selected[0].setAttribute('src', m.src)
-      if (css(selected[0]).objectFit === 'fill') selected[0].style.objectFit = 'cover'
+      const el = selected[0]
+      if (isSpot(el)) {
+        const image = document.createElement('img')
+        image.src = m.src
+        image.alt = ''
+        return fillSpot(el, image)
+      }
+      const image = isCrop(el) ? el.firstElementChild : el
+      image.removeAttribute('srcset')
+      image.setAttribute('src', m.src)
+      if (isCrop(el)) {
+        image.addEventListener('load', () => { refit(el, image); changed() }, { once: true })
+        return
+      }
+      if (css(el).objectFit === 'fill') el.style.objectFit = 'cover'
       changed()
     } else if (m.type === 'chart' && selected[0] && isChart(selected[0])) {
       selected[0].setAttribute('data-chart', m.data)
@@ -2021,7 +2316,11 @@
         return nudge(m.x === undefined ? 0 : m.x - u.left, m.y === undefined ? 0 : m.y - u.top)
       }
       if (isFixed(el)) return
-      if (m.w !== undefined || m.h !== undefined) sizer(el)(m.w ?? null, m.h ?? null, 1, 1)
+      if (isCrop(el) && (m.w !== undefined || m.h !== undefined)) {
+        const now = box(el)
+        const s = m.w !== undefined ? m.w / now.w : m.h / now.h
+        sizer(el)(now.w * s, now.h * s, 1, 1)
+      } else if (m.w !== undefined || m.h !== undefined) sizer(el)(m.w ?? null, m.h ?? null, 1, 1)
       const b = free(el)
       if (m.angle !== undefined) setAngle(el, m.angle)
       const before = el.getBoundingClientRect()

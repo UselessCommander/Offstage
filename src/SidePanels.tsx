@@ -25,20 +25,19 @@ export function TextPanel({ onInsert }: { onInsert: (id: keyof typeof insertable
   )
 }
 
-const GROUPS: (Insert | 'file' | 'prototype' | 'slide' | 'comment')[][] = [
+const GROUPS: (Insert | 'file' | 'prototype' | 'comment')[][] = [
   ['text', 'file', 'media'],
   ['shapes', 'icons', 'table', 'layouts'],
   ['data', 'prototype', 'code'],
   ['slide', 'comment'],
 ]
 /** Alt, der kan sættes ind. Punkter med en pil har flere valg. */
-export function InsertPanel({ onOpen, onFile, onPrototype, onSlide, onComment }: {
-  onOpen: (side: Insert) => void; onFile: () => void; onPrototype: () => void; onSlide: () => void; onComment: () => void
+export function InsertPanel({ onOpen, onFile, onPrototype, onComment }: {
+  onOpen: (side: Insert) => void; onFile: () => void; onPrototype: () => void; onComment: () => void
 }) {
   const direct = {
     file: { name: 'Billede eller video', icon: 'image', run: onFile },
     prototype: { name: 'Prototype eller hjemmeside', icon: 'prototype', run: onPrototype },
-    slide: { name: 'Nyt slide', icon: 'slide', run: onSlide },
     comment: { name: 'Kommentar', icon: 'comment', run: onComment },
   } satisfies Record<string, { name: string; icon: IconName; run: () => void }>
   return (

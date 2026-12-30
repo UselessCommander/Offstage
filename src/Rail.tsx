@@ -1,7 +1,7 @@
 import logo from './logo.svg'
 import { Icon, type IconName } from './ui/Icon'
 
-export type Insert = 'text' | 'media' | 'shapes' | 'icons' | 'table' | 'layouts' | 'data' | 'code'
+export type Insert = 'slide' | 'text' | 'media' | 'shapes' | 'icons' | 'table' | 'layouts' | 'data' | 'code'
 export type Side = 'slides' | 'insert' | 'style' | 'layers' | 'comments' | 'ai' | Insert
 type Named = { name: string; icon: IconName }
 const MAIN: Record<Exclude<Side, Insert>, Named> = {
@@ -14,6 +14,7 @@ const MAIN: Record<Exclude<Side, Insert>, Named> = {
 }
 /** Undersiderne i Indsæt. */
 export const INSERTS: Record<Insert, Named> = {
+  slide: { name: 'Nyt slide', icon: 'slide' },
   text: { name: 'Tekst', icon: 'type' },
   media: { name: 'Brugte billeder', icon: 'overview' },
   shapes: { name: 'Former og pile', icon: 'shapes' },

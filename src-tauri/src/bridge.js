@@ -189,7 +189,7 @@
       const s = getComputedStyle(el)
       const r = el.getBoundingClientRect()
       if (s.display === 'none') return
-      const media = /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName) || el.hasAttribute('data-chart') || el.hasAttribute('data-prototype') || el.hasAttribute('data-code-box')
+      const media = /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName) || el.hasAttribute('data-crop') || el.hasAttribute('data-chart') || el.hasAttribute('data-prototype') || el.hasAttribute('data-code-box')
       const text = !media && hasOwn(el)
       const colored = s.backgroundImage !== 'none' || !/^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor) || num(s.borderTopWidth)
       const backdrop = r.width >= innerWidth * 0.95 && r.height >= innerHeight * 0.95
@@ -205,7 +205,7 @@
         found.push({
           el, path, tag: el.tagName, kind: media ? 'media' : text ? 'text' : 'box', ...c, bx: box.x, by: box.y,
           w: el.offsetWidth || r.width, h: el.offsetHeight || r.height, angle: angleOf(el), size: num(s.fontSize),
-          text: text ? el.textContent.trim().replace(/\s+/g, ' ') : '', source: el.getAttribute('src') ?? el.getAttribute('data-prototype') ?? el.getAttribute('data-code') ?? '', chart: chartKey(el),
+          text: text ? el.textContent.trim().replace(/\s+/g, ' ') : '', source: (el.hasAttribute('data-crop') ? el.firstElementChild : el)?.getAttribute('src') ?? el.getAttribute('data-prototype') ?? el.getAttribute('data-code') ?? '', chart: chartKey(el),
           plain: !el.textContent.trim() && !el.children.length, color: s.color, background: s.backgroundColor, radius: s.borderRadius,
         })
       }

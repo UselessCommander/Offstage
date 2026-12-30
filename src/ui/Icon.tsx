@@ -18,6 +18,6 @@ export function Tool({ icon, label, keys, pressed, size, className = '', ...rest
 
 const mac = /Mac/.test(navigator.userAgent)
 /** "mod+shift+s" som brugerens egen computer skriver det. */
-export const shortcut = (keys: string) => keys.split('+').map((k) => ({
+export const shortcut = (keys: string) => keys.split(/\+(?=.)/).map((k) => ({
   mod: mac ? '⌘' : 'Ctrl', shift: mac ? '⇧' : 'Shift', alt: mac ? '⌥' : 'Alt', enter: mac ? '↩' : 'Enter',
 })[k] ?? k.toUpperCase()).join(mac ? '' : '+')

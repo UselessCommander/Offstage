@@ -35,6 +35,8 @@ import { LazyFrame } from './LazyFrame'
 import { insertable, mediaHtml, mediaTypes } from './insert'
 import { PhoneRemote } from './PhoneRemote'
 import { Panel } from './Panel'
+import { layoutHtml, type SlideLayout, SLIDE_LAYOUTS } from './layouts'
+import { LayoutCards } from './ui/LayoutCards'
 import { Safe } from './ui/Safe'
 import { isInsert, Rail, type Side, SIDES } from './Rail'
 import { InsertPanel, LayersPanel, MediaPanel, TextPanel } from './SidePanels'
@@ -127,6 +129,9 @@ export function Editor() {
     setSide(next)
     if (next && !['slides', 'comments', 'ai'].includes(next)) setMode('edit')
   }
+  /** Zoom på slidet. 0 er, så det lige passer i vinduet. */
+  const [zoom, setZoom] = useState(0)
+  const [shownScale, setShownScale] = useState(0)
   const [thread, setThread] = useState('')
   const clip = useRef<Clip | null>(null)
   /** Udseendet fra Kopiér udseende. */
@@ -328,45 +333,101 @@ export function Editor() {
     })
   const importText = (html: string) => setModal({ kind: 'import', input: { html } })
 
-  const addBlank = () =>
+  /** Et nyt slide arver stilen fra det valgte. */
+  const addSlide = (layout: SlideLayout) =>
     attempt(async () => {
       const [id, sourceId] = await Promise.all([invoke<string>('create_id'), invoke<string>('create_id')])
-      // Et nyt slide arver stilen fra det valgte.
       const like = slide
+      const html = layoutHtml(layout, like)
       const added: Slide = like
-        ? { ...like, id, notes: '', html: blank.html, scroll: undefined, hidden: undefined, comments: undefined, codes: undefined }
-        : { id, source: sourceId, notes: '', before: '', after: '', html: blank.html }
+        ? { ...like, id, notes: '', html, scroll: undefined, hidden: undefined, comments: undefined, codes: undefined }
+        : { id, source: sourceId, notes: '', before: '', after: '', html }
+      const at = like ? Math.max(...chosen.map((c) => slides.findIndex((s) => s.id === c))) + 1 : 0
       change((d) => ({
         ...d,
         sources: like ? d.sources : { ...d.sources, [sourceId]: blank.source },
-        slides: [...d.slides.slice(0, index + 1), added, ...d.slides.slice(index + 1)],
+        slides: [...d.slides.slice(0, at), added, ...d.slides.slice(at)],
       }))
-      setSelected(id)
+      pickSlide(id)
     })
 
+  // ---------- Et eller flere slides ----------
+
+  /** Ét slide er altid åbent. Med Shift og Ctrl kan flere være valgt sammen med det. */
+  const [marked, setMarked] = useState<string[]>([])
+  const chosen = slide ? slides.filter((s) => s.id === slide.id || (marked.includes(slide.id) && marked.includes(s.id))).map((s) => s.id) : []
+  const many = chosen.length > 1
+  const pickSlide = (id: string) => { setMarked([]); setSelected(id); setFollowing(false) }
+  const clickSlide = (id: string, e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => {
+    if (viewing || !slide) return pickSlide(id)
+    if (e.shiftKey) {
+      const [from, to] = [index, slides.findIndex((s) => s.id === id)].sort((x, y) => x - y)
+      // Det åbne slide bliver stående, så næste Shift-klik regner derfra.
+      return setMarked(slides.slice(from, to + 1).map((s) => s.id))
+    }
+    if (e.metaKey || e.ctrlKey) {
+      if (!chosen.includes(id)) { setMarked([...chosen, id]); return setSelected(id) }
+      if (!many) return
+      const rest = chosen.filter((c) => c !== id)
+      setMarked(rest)
+      if (id === slide.id) setSelected(rest.at(-1)!)
+      return
+    }
+    pickSlide(id)
+  }
   const duplicate = () =>
     attempt(async () => {
-      const id = await invoke<string>('create_id')
-      change((d) => ({ ...d, slides: d.slides.flatMap((s) => (s.id === slide?.id ? [s, { ...s, id, comments: undefined }] : [s])) }))
-      setSelected(id)
+      const ids = new Map(await Promise.all(chosen.map(async (id) => [id, await invoke<string>('create_id')] as const)))
+      const last = chosen.at(-1)
+      change((d) => {
+        const copies = d.slides.filter((s) => ids.has(s.id)).map((s) => ({ ...s, id: ids.get(s.id)!, comments: undefined }))
+        return { ...d, slides: d.slides.flatMap((s) => (s.id === last ? [s, ...copies] : [s])) }
+      })
+      setMarked(many ? [...ids.values()] : [])
+      if (last) setSelected(ids.get(many ? chosen[0] : last)!)
     })
-
   const remove = () => {
     if (!slide) return
-    setSelected((slides[index + 1] ?? slides[index - 1])?.id ?? '')
-    change((d) => ({ ...d, slides: d.slides.filter((s) => s.id !== slide.id) }))
+    const gone = new Set(chosen)
+    const after = slides.slice(index).find((s) => !gone.has(s.id)) ?? slides.slice(0, index).filter((s) => !gone.has(s.id)).at(-1)
+    pickSlide(after?.id ?? '')
+    change((d) => ({ ...d, slides: d.slides.filter((s) => !gone.has(s.id)) }))
   }
-
-  const move = (id: string, to: number) => {
-    const from = slides.findIndex((s) => s.id === id)
-    const target = from < to ? to - 1 : to
-    if (from < 0 || target === from || target < 0 || target >= slides.length) return
+  /** Flytter slides hen foran nummer `to`. De beholder deres indbyrdes rækkefølge. */
+  const move = (ids: string[], to: number) => {
+    const moving = new Set(ids)
+    const before = slides[to]?.id
+    const target = before && moving.has(before) ? slides.slice(to).find((s) => !moving.has(s.id))?.id : before
+    const rest = slides.filter((s) => !moving.has(s.id))
+    const at = target ? rest.findIndex((s) => s.id === target) : rest.length
+    const next = [...rest.slice(0, at), ...slides.filter((s) => moving.has(s.id)), ...rest.slice(at)]
+    if (next.every((s, i) => s.id === slides[i].id)) return
+    const order = new Map(next.map((s, i) => [s.id, i]))
+    change((d) => ({ ...d, slides: [...d.slides].sort((x, y) => (order.get(x.id) ?? 1e9) - (order.get(y.id) ?? 1e9)) }))
+  }
+  const moveUp = () => move(chosen, Math.max(0, slides.findIndex((s) => s.id === chosen[0]) - 1))
+  const moveDown = () => move(chosen, Math.min(slides.length, slides.findIndex((s) => s.id === chosen.at(-1)) + 2))
+  const hide = () => {
+    const hidden = slide?.hidden ? undefined : true
+    change((d) => ({ ...d, slides: d.slides.map((s) => (chosen.includes(s.id) ? { ...s, hidden } : s)) }))
+  }
+  /** Kopierede slides kan også sættes ind i en anden præsentation. */
+  const [slidesCopied, setSlidesCopied] = useState(0)
+  const copySlides = () => attempt(async () => {
+    await sync()
+    setSlidesCopied(await invoke<number>('slides_copy', { ids: chosen }))
+  })
+  const pasteSlides = () => attempt(async () => {
+    const found = await invoke<Deck | null>('slides_paste')
+    if (!found?.slides.length) return
+    const last = chosen.at(-1)
     change((d) => {
-      const rest = d.slides.filter((s) => s.id !== id)
-      rest.splice(target, 0, d.slides[from])
-      return { ...d, slides: rest }
+      const at = d.slides.findIndex((s) => s.id === last) + 1
+      return { ...d, sources: { ...found.sources, ...d.sources }, slides: [...d.slides.slice(0, at), ...found.slides, ...d.slides.slice(at)] }
     })
-  }
+    setMarked(found.slides.length > 1 ? found.slides.map((s) => s.id) : [])
+    setSelected(found.slides[0].id)
+  })
 
   const edit = (part: Partial<Slide>, key: string) =>
     change((d) => ({ ...d, slides: d.slides.map((s) => (s.id === slide?.id ? { ...s, ...part } : s)) }), key && key + slide?.id)
@@ -681,6 +742,7 @@ export function Editor() {
   const onKey = useRef((_: KeyboardEvent) => {})
   onKey.current = (e) => {
     const inCanvas = mode === 'edit' && area.current === 'canvas' && !!canvasState?.info
+    const inList = area.current === 'list' && side === 'slides' && !collab.viewing && !!slide
     const run = (name: string) => canvas.current?.send('command', { name })
     if (modal) return
     if (view === 'start') {
@@ -707,10 +769,20 @@ export function Editor() {
     else if (inCanvas && command && key === 'l') run(e.shiftKey ? 'lockAll' : 'lock')
     else if (inCanvas && (e.key === 'Delete' || e.key === 'Backspace')) run('delete')
     else if (inCanvas && !e.altKey && e.key.startsWith('Arrow')) run(e.key.slice(5).toLowerCase())
-    else if (e.altKey && e.key === 'ArrowUp' && slide) move(slide.id, index - 1)
-    else if (e.altKey && e.key === 'ArrowDown' && slide) move(slide.id, index + 2)
-    else if (e.key === 'ArrowUp' && slides[index - 1]) setSelected(slides[index - 1].id)
-    else if (e.key === 'ArrowDown' && slides[index + 1]) setSelected(slides[index + 1].id)
+    else if (command && mode === 'edit' && ['+', '='].includes(e.key)) canvas.current?.zoomBy(1.25)
+    else if (command && mode === 'edit' && e.key === '-') canvas.current?.zoomBy(0.8)
+    else if (command && mode === 'edit' && e.key === '0') setZoom(0)
+    else if (command && mode === 'edit' && e.key === '1') canvas.current?.zoomTo(1)
+    else if (inList && command && key === 'a') setMarked(slides.map((s) => s.id))
+    else if (inList && command && key === 'c') void copySlides()
+    else if (inList && command && key === 'x') void copySlides().then(remove)
+    else if (inList && command && key === 'v') void pasteSlides()
+    else if (inList && command && key === 'd') void duplicate()
+    else if (e.altKey && e.key === 'ArrowUp' && slide) moveUp()
+    else if (e.altKey && e.key === 'ArrowDown' && slide) moveDown()
+    else if (e.key === 'Escape' && many) setMarked([])
+    else if (e.key === 'ArrowUp' && slides[index - 1]) pickSlide(slides[index - 1].id)
+    else if (e.key === 'ArrowDown' && slides[index + 1]) pickSlide(slides[index + 1].id)
     else if ((e.key === 'Delete' || e.key === 'Backspace') && area.current === 'list') remove()
     else return
     e.preventDefault()
@@ -748,7 +820,8 @@ export function Editor() {
     canvas.current?.focus()
   }
   const newSlide: Item[] = [
-    { icon: 'slide', label: 'Tomt slide', run: addBlank },
+    { label: 'Layouts', body: (close) => <LayoutCards role="menuitem" onPick={(l) => { close(); addSlide(l) }} /> },
+    'line',
     { icon: 'html', label: 'Fra en HTML-fil', run: importFile },
     { icon: 'code', label: 'Fra kode', run: () => setModal({ kind: 'paste' }) },
   ]
@@ -788,7 +861,7 @@ export function Editor() {
       { icon: 'plus', label: 'Flere elementer', run: () => openSide('insert') },
       'line',
       { icon: 'margin', label: marginOn ? 'Slå margenen fra' : 'Slå margenen til', run: () => change((d) => ({ ...d, margin: { ...MARGIN, ...d.margin, on: !marginOn } })) },
-      { icon: 'duplicate', label: 'Dublér slidet', run: duplicate },
+      { icon: 'duplicate', label: many ? 'Dublér de valgte slides' : 'Dublér slidet', run: duplicate },
     ]
     if (info.locked) return [
       act('unlock', 'Lås op', 'lock', 'mod+l'),
@@ -825,20 +898,26 @@ export function Editor() {
     ]
   }
   const slideMenu = (): Item[] => [
-    { icon: 'slide', label: 'Nyt slide efter', run: addBlank },
-    { icon: 'duplicate', label: 'Dublér', run: duplicate },
-    { icon: slide?.hidden ? 'eye' : 'eyeOff', label: slide?.hidden ? 'Vis igen' : 'Spring over', run: () => edit({ hidden: slide?.hidden ? undefined : true }, '') },
+    { icon: 'slide', label: 'Nyt slide efter', run: () => addSlide(SLIDE_LAYOUTS[0]) },
     'line',
-    { icon: 'up', label: 'Flyt op', keys: 'alt+↑', disabled: !index, run: () => slide && move(slide.id, index - 1) },
-    { icon: 'arrowDown', label: 'Flyt ned', keys: 'alt+↓', disabled: index === slides.length - 1, run: () => slide && move(slide.id, index + 2) },
+    { icon: 'cut', label: 'Klip', keys: 'mod+x', run: () => { void copySlides().then(remove) } },
+    { icon: 'copy', label: many ? `Kopiér ${chosen.length} slides` : 'Kopiér', keys: 'mod+c', run: copySlides },
+    { icon: 'paste', label: slidesCopied > 1 ? `Indsæt ${slidesCopied} slides` : 'Indsæt', keys: 'mod+v', disabled: !slidesCopied, run: pasteSlides },
+    { icon: 'duplicate', label: 'Dublér', keys: 'mod+d', run: duplicate },
+    'line',
+    { icon: slide?.hidden ? 'eye' : 'eyeOff', label: slide?.hidden ? 'Vis igen' : 'Spring over', run: hide },
+    'line',
+    { icon: 'up', label: 'Flyt op', keys: 'alt+↑', disabled: chosen[0] === slides[0]?.id, run: moveUp },
+    { icon: 'arrowDown', label: 'Flyt ned', keys: 'alt+↓', disabled: chosen.at(-1) === slides.at(-1)?.id, run: moveDown },
     'line',
     { icon: 'play', label: 'Præsentér herfra', run: () => void present() },
-    { icon: 'trash', label: 'Slet', run: remove },
+    { icon: 'trash', label: many ? `Slet ${chosen.length} slides` : 'Slet', run: remove },
   ]
   const sideContent = () => {
     if (!slide) return null
+    if (side === 'slide') return <div className="pad"><LayoutCards onPick={addSlide} /></div>
     if (side === 'text') return <TextPanel onInsert={insert} />
-    if (side === 'insert') return <InsertPanel onOpen={openSide} onFile={insertMedia} onPrototype={() => setModal({ kind: 'prototype', current: null })} onSlide={addBlank} onComment={() => openSide('comments')} />
+    if (side === 'insert') return <InsertPanel onOpen={openSide} onFile={insertMedia} onPrototype={() => setModal({ kind: 'prototype', current: null })} onComment={() => openSide('comments')} />
     if (side === 'shapes' || side === 'icons' || side === 'layouts' || side === 'table') return <Elements key={side} tab={side} colors={elementColors()} onInsert={(html, many) => insertHtml(html, {}, many ? 'insertMany' : 'insert')} />
     if (side === 'media') return <MediaPanel slides={slides} source={slide.source} onInsert={addMedia} />
     if (side === 'data') return <DataPanel data={data} deck={deck} onInsert={insertChart} onSlides={chartSlides} onImport={importData} onUpdate={updateData} onSpread={spreadData} />
@@ -863,6 +942,7 @@ export function Editor() {
               onDragStart={(e) => {
                 e.dataTransfer.setData('text/plain', s.id)
                 e.dataTransfer.effectAllowed = 'move'
+                if (!chosen.includes(s.id)) pickSlide(s.id)
                 setDragged(s.id)
               }}
               onDragEnd={() => { setDragged(null); setDropAt(null) }}
@@ -874,13 +954,13 @@ export function Editor() {
               }}
               onDrop={(e) => {
                 e.preventDefault()
-                if (dragged && dropAt !== null) move(dragged, dropAt)
+                if (dragged && dropAt !== null) move(chosen.includes(dragged) ? chosen : [dragged], dropAt)
                 setDragged(null)
                 setDropAt(null)
               }}
             >
-              <button className="thumb" data-hidden={!!s.hidden} aria-current={s.id === slide.id} aria-label={`Slide ${i + 1}`} onClick={() => { setSelected(s.id); setFollowing(false) }}
-                onContextMenu={(e) => { if (viewing) return; setSelected(s.id); setFollowing(false); setMenu({ x: e.clientX, y: e.clientY, on: 'slide' }) }}>
+              <button className="thumb" data-hidden={!!s.hidden} aria-current={s.id === slide.id} data-marked={many && chosen.includes(s.id)} aria-label={`Slide ${i + 1}`} onClick={(e) => clickSlide(s.id, e)}
+                onContextMenu={(e) => { if (viewing) return; if (!chosen.includes(s.id)) pickSlide(s.id); setMenu({ x: e.clientX, y: e.clientY, on: 'slide' }) }}>
                 <span className="number">{i + 1}</span>
                 <span className="here">
                   {openThreads(s).length > 0 && <u title="Åbne kommentarer">{openThreads(s).length}</u>}
@@ -955,7 +1035,7 @@ export function Editor() {
             <h1>Start med dit første slide</h1>
             <p>Har du HTML, bliver hver &lt;section&gt; til et slide, og talenoter kan ligge i &lt;aside class="notes"&gt;.</p>
             <div className="big-actions">
-              <button onClick={addBlank}><Icon name="slide" size={24} /><span><strong>Tomt slide</strong>Byg det op fra bunden</span></button>
+              <button onClick={() => addSlide(SLIDE_LAYOUTS[0])}><Icon name="slide" size={24} /><span><strong>Tomt slide</strong>Byg det op fra bunden</span></button>
               <button onClick={importFile}><Icon name="html" size={24} /><span><strong>HTML-fil</strong>Vælg en fil fra computeren</span></button>
               <button onClick={() => setModal({ kind: 'paste' })}><Icon name="code" size={24} /><span><strong>Kode</strong>Sæt HTML ind, fx fra en AI</span></button>
               <button onClick={() => importText(example)}><Icon name="eye" size={24} /><span><strong>Eksempel</strong>Se, hvad Offstage kan</span></button>
@@ -968,7 +1048,7 @@ export function Editor() {
                 <header data-back={isInsert(side) || undefined}>
                   {isInsert(side) && <Tool icon="left" label="Tilbage til Indsæt" onClick={() => setSide('insert')} />}
                   <h2>{SIDES[side].name}</h2>
-                  {side === 'slides' && !viewing && <Menu label="Nyt slide" className="quiet" align="right" items={newSlide}><Icon name="plus" />Nyt</Menu>}
+                  {side === 'slides' && !viewing && <Menu label="Nyt slide" className="quiet" items={newSlide}><Icon name="plus" />Nyt</Menu>}
                   <Tool icon="collapse" label="Fold ind" onClick={() => setSide(null)} />
                 </header>
                 <Safe name={SIDES[side].name}>{sideContent()}</Safe>
@@ -1003,10 +1083,10 @@ export function Editor() {
                   ) : (
                     <div className="tools" role="group" aria-label="Slidet">
                       <Menu label="Nyt slide" className="tool" align="right" items={newSlide}><Icon name="plus" /></Menu>
-                      <Tool icon="duplicate" label="Dublér slidet" onClick={duplicate} />
+                      <Tool icon="duplicate" label={many ? `Dublér ${chosen.length} slides` : 'Dublér slidet'} onClick={duplicate} />
                       <Tool icon="margin" label={margin ? 'Slå margenen fra' : 'Hold alt inden for en margen'} pressed={!!margin} onClick={() => change((d) => ({ ...d, margin: { ...MARGIN, ...d.margin, on: !margin } }))} />
-                      <Tool icon={slide.hidden ? 'eyeOff' : 'eye'} label={slide.hidden ? 'Vis slidet igen' : 'Spring slidet over'} pressed={!!slide.hidden} onClick={() => edit({ hidden: slide.hidden ? undefined : true }, '')} />
-                      <Tool icon="trash" label="Slet slidet" onClick={remove} />
+                      <Tool icon={slide.hidden ? 'eyeOff' : 'eye'} label={slide.hidden ? 'Vis slidet igen' : 'Spring slidet over'} pressed={!!slide.hidden} onClick={hide} />
+                      <Tool icon="trash" label={many ? `Slet ${chosen.length} slides` : 'Slet slidet'} onClick={remove} />
                     </div>
                   )}
                 </div>
@@ -1026,6 +1106,10 @@ export function Editor() {
                       source={slide.source}
                       revision={revision}
                       clip={clip}
+                      zoom={zoom}
+                      onZoom={setZoom}
+                      onScale={setShownScale}
+                      onPickImage={replaceImage}
                       onLoad={(first) => store.canvasLoad(slide.id, first)}
                       onLoaded={store.canvasLoaded}
                       onReady={() => { collab.showPeers(); showThreads(); showMargin(); showCodes(true) }}
@@ -1061,10 +1145,21 @@ export function Editor() {
               <div className="notes">
                 <label htmlFor="notes"><Icon name="notes" size={16} />Noter</label>
                 <span className="spacer" />
+                {mode === 'edit' && (
+                  <div className="zooming">
+                    <Tool icon="minus" label="Zoom ud" keys="mod+-" onClick={() => canvas.current?.zoomBy(0.8)} />
+                    <Menu label="Zoom" align="right" items={[
+                      { icon: 'reset', label: 'Tilpas til vinduet', keys: 'mod+0', run: () => setZoom(0) },
+                      'line',
+                      ...[50, 100, 200, 300].map((p): Item => ({ icon: 'search', label: `${p} %`, keys: p === 100 ? 'mod+1' : undefined, run: () => canvas.current?.zoomTo(p / 100) })),
+                    ]}>{Math.round(shownScale * 100)} %</Menu>
+                    <Tool icon="plus" label="Zoom ind" keys="mod++" onClick={() => canvas.current?.zoomBy(1.25)} />
+                  </div>
+                )}
                 <div className="pager">
-                  <Tool icon="left" label="Forrige slide" disabled={!index} onClick={() => { setSelected(slides[index - 1].id); setFollowing(false) }} />
+                  <Tool icon="left" label="Forrige slide" disabled={!index} onClick={() => pickSlide(slides[index - 1].id)} />
                   <span>{index + 1} / {slides.length}</span>
-                  <Tool icon="right" label="Næste slide" disabled={index === slides.length - 1} onClick={() => { setSelected(slides[index + 1].id); setFollowing(false) }} />
+                  <Tool icon="right" label="Næste slide" disabled={index === slides.length - 1} onClick={() => pickSlide(slides[index + 1].id)} />
                 </div>
                 <SharedTextarea key={slide.id} id="notes" readOnly={viewing} value={slide.notes} placeholder="Kun du ser dem, når du præsenterer" onChange={(notes) => edit({ notes }, 'notes')} />
               </div>
