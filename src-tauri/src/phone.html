@@ -22,7 +22,7 @@ button[aria-pressed=true]{background:#7fc9b0;color:#10201b}
 .small{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.small button{height:48px}
 .big{display:grid;grid-template-columns:1fr 2.4fr;gap:10px}.big button{height:112px;font-size:22px;font-weight:600}
 #go{background:#7fc9b0;color:#10201b;border-color:#7fc9b0}#go:active{background:#66b299}
-#pad{display:none;height:40vh;border:1px dashed #4a524f;border-radius:10px;place-items:center;color:#9aa39f;touch-action:none;text-align:center;padding:20px}
+#pad{display:none;flex:1;min-height:0;border:1px dashed #4a524f;border-radius:10px;place-items:center;color:#9aa39f;touch-action:none;text-align:center;padding:20px}
 .laser #pad{display:grid}.laser #notes{display:none}
 #off{position:fixed;inset:0;display:grid;place-content:center;gap:8px;text-align:center;padding:32px;background:#171a19}
 #off[hidden]{display:none}#off b{font-size:22px}

@@ -31,7 +31,9 @@ export function find(deck: Deck, query: string, exact: boolean): Hit[] {
 
 export function replaceAll(deck: Deck, query: string, to: string, exact: boolean): Deck {
   const re = pattern(query, exact)
-  const swap = (text: string) => text.replace(re, () => to)
+  // "Klik" bliver til "Trin", selv om der er søgt med småt.
+  const like = (found: string) => (!exact && /^\p{Lu}/u.test(found) && !/^\p{Lu}/u.test(query) ? to.charAt(0).toUpperCase() + to.slice(1) : to)
+  const swap = (text: string) => text.replace(re, like)
   return {
     ...deck,
     slides: deck.slides.map((s) => {

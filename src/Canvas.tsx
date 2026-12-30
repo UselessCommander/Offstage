@@ -55,6 +55,7 @@ export type CanvasState = {
   /** Stien til hvert valgt element. Kun under samarbejde. */
   selection: string[]
   background: { color: string; image: boolean } | null
+  paper: string
 }
 export type CanvasKey = { key: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean }
 export type CanvasApi = {

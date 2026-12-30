@@ -100,10 +100,16 @@ export function roles(used: Used[], shownPaper: string | undefined): Theme {
   }
   return { name: '', paper, ink, accents: accents.slice(0, 4) }
 }
+const light = (hex: string) => lab(hex)[0]
+/** Er der flere farver end i den nye stil, bliver de ekstra lyse eller mørke udgaver, så de stadig kan skelnes. */
+const shade = (accent: string, like: string) => {
+  const [L, a, b] = lab(accent)
+  const wanted = Math.abs(light(like) - L) > 0.12 ? light(like) : L > 0.6 ? L - 0.2 : L + 0.2
+  return unlab([wanted, a * 0.85, b * 0.85])
+}
 /** Hver farve får sin plads i den nye stil. Lyse og mørke udgaver af en farve bliver ved med at være det. */
 export function mapping(from: Theme, to: Theme) {
-  const exact = new Map([[from.paper, to.paper], [from.ink, to.ink], ...from.accents.map((a, i): [string, string] => [a, to.accents[i % to.accents.length]])])
-  const light = (hex: string) => lab(hex)[0]
+  const exact = new Map([[from.paper, to.paper], [from.ink, to.ink], ...from.accents.map((a, i): [string, string] => [a, i < to.accents.length ? to.accents[i] : shade(to.accents[i % to.accents.length], a)])])
   const known = new Map<string, string>()
   return (hex: string) => {
     let next = exact.get(hex) ?? known.get(hex)

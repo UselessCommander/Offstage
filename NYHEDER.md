@@ -2,6 +2,30 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.2.0
+
+**Når du præsenterer**
+- Vis ting ét klik ad gangen, også punkter i en liste, rækker i en tabel og svar i et diagram.
+- Overgange mellem slides. Med Glid flytter tingene sig fra deres plads på forrige slide.
+- Nedtælling, oversigt over alle slides, laser, zoom og slides, der springes over.
+- Mobilen som fjernbetjening med noter, ur og laser.
+
+**Når du designer**
+- Ikoner, tabeller, flere former og pile, færdige opstillinger og farveovergange.
+- Skift farver og skrifttyper i hele præsentationen på én gang, og gem din egen stil.
+- Søg og erstat i alle slides og noter.
+- Kopiér celler fra Excel direkte ind på et slide.
+
+**Når I er flere**
+- Kommentarer på slides. AI'en kan læse og løse dem.
+- Tidligere udgaver, som du kan gå tilbage til.
+- En kode til Kollab, hvor man kun kan se med.
+
+**Eksport**
+- PowerPoint, hvor teksten og noterne kan rettes.
+
+I Kollab skal alle have 1.2.
+
 ## 1.1.1
 
 - Spørgsmål, hvor man vælger svar, bliver ikke længere forvekslet med fritekst, når kun få har svaret.

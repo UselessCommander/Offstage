@@ -169,7 +169,8 @@
       used.add(i)
       pairs.set(b, from[i])
     }
-    const timing = { duration: 700, easing: 'cubic-bezier(.45,0,.15,1)', fill: 'backwards' }
+    // Først når det nye slide helt dækker det gamle, begynder tingene at flytte sig.
+    const timing = { duration: 700, delay: 120, easing: 'cubic-bezier(.45,0,.15,1)', fill: 'backwards' }
     const busy = []
     for (const b of here) {
       // Ligger det i noget, der allerede bevæger sig, følger det med.
@@ -180,7 +181,7 @@
       const a = pairs.get(b)
       if (!a) {
         busy.push(b.el)
-        b.el.animate([{ opacity: 0 }, {}], { duration: 420, delay: 260, easing: 'ease-out', fill: 'backwards' })
+        b.el.animate([{ opacity: 0 }, {}], { duration: 420, delay: 360, easing: 'ease-out', fill: 'backwards' })
         continue
       }
       const text = b.kind === 'text'
@@ -199,6 +200,7 @@
       if (Object.keys(start).length) busy.push(b.el)
       if (text && a.color !== b.color) start.color = a.color
       if (b.kind === 'box' && a.background !== b.background) start.backgroundColor = a.background
+      if (b.kind === 'box' && a.radius !== b.radius) start.borderRadius = a.radius
       if (Object.keys(start).length) b.el.animate([start, {}], timing)
     }
   }

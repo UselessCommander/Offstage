@@ -49,12 +49,15 @@ Dublering er afprøvet på en Mac. Resten af listen mangler. Start med **Skærme
 - [ ] Skærme med forskellig skalering, fx 150 % og 100 %
 - [ ] Clicker
 - [ ] Appen tvangslukkes under en præsentation (Mac: dubleringen kommer selv igen. Windows: appen tilbyder det ved næste start)
-- [ ] Kollab på samme wi-fi
-- [ ] Kollab med hver sit internet, fx den ene på mobilens hotspot
+- [x] Kollab på samme wi-fi
+- [x] Kollab med hver sit internet, fx den ene på mobilens hotspot
 - [ ] Eksport til PDF og PNG: skarpe billeder, og teksten kan søges frem
 - [ ] Prototype: åbn, klik og skriv fra din egen skærm, og Esc tilbage
 - [ ] Installationsguiden, og dobbeltklik på en .deck-fil
 - [ ] AI: Claude eller Cursor kan lave et slide og få et billede af det
+- [ ] Klik ad gangen og Glid på den eksterne skærm
+- [ ] Mobilen som fjernbetjening på samme wi-fi, og computerens spørgsmål om forbindelser
+- [ ] PowerPoint-filen åbnet i rigtig PowerPoint og Keynote
 - [ ] AirPlay eller Miracast, hvis du bruger det
 
 ## Startside og skabeloner
@@ -74,9 +77,23 @@ Offstage åbner på startsiden. Klik på logoet øverst til venstre for at komme
 | Home / End | Første / sidste slide |
 | Pil op og ned på en side, der kan scrolles | Scroller på begge skærme. Skift slide med pil højre eller PageDown |
 | B eller . | Sort skærm |
+| O | Oversigt. Klik på et slide, eller skriv nummeret og tryk Enter |
+| L | Laser |
+| Z | Zoom. Klik for at zoome ind, rul for mere, og klik igen for at zoome ud |
 | P | Åbn prototypen på slidet |
 | N | Noter til og fra på én skærm |
 | Esc | Stop |
+
+## Klik, overgange og tid
+
+- Vælg noget på slidet, og find **Vis ved klik** i panelet. Lister, tabeller og diagrammer kan vises ét punkt ad gangen. **Afspil** viser det, som publikum ser det.
+- Klik på baggrunden for at vælge slidets **Overgang**. **Glid** finder det, der går igen på forrige slide: samme tekst, samme billede eller samme plads i HTML'en.
+- **Varighed** samme sted får uret til at tælle ned. Det kan også ændres under præsentationen.
+- I HTML hedder det `data-step="1"`, `data-parts` og `data-enter="up"` (eller `slide`, `zoom`, `none`).
+
+## Mobil som fjernbetjening
+
+Tryk **Mobil** på din egen skærm, og scan koden. Siden ligger på din computer og kan kun nås på det samme netværk med adressen i koden. Forbindelsen er ikke krypteret, så andre på et åbent netværk kan i princippet læse med i noterne. Telefonen kan skifte slide, pege og læse noter, og ikke andet.
 
 I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 
@@ -98,6 +115,21 @@ I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 | Cmd/Ctrl+] og [ | Frem og tilbage. Med Skift: helt forrest og bagerst |
 | Pile, Skift+pile | Flyt 1 eller 10 pixels |
 | Esc | Vælg boksen udenom |
+
+## Stil, ikoner og tabeller
+
+- **Elementer** har former, ikoner, opstillinger og tabeller. Ikonerne er fra [Lucide](https://lucide.dev) (ISC-licens) og ligger i appen.
+- Dobbeltklik på en form eller en celle for at skrive. Tab går til næste celle.
+- Fanen **Stil** ændrer farver og skrifttyper i hele præsentationen. En stil, du gemmer, ligger på din computer. Farver i en importeret CSS-fil bliver ikke ændret.
+
+## Kommentarer og tidligere udgaver
+
+- **Kommentarer** hører til slidet eller det, du har valgt. De ligger i .deck-filen, så slet dem, før du sender den til nogen, der ikke skal se dem. De kommer ikke med i skabeloner og eksport.
+- **Mere → Tidligere udgaver:** Offstage gemmer en udgave cirka hvert 10. minut og alt fra det sidste døgn, derefter én om dagen i en måned. De ligger kun på din computer. Filer over 40 MB, typisk video, bliver ikke gemt igen.
+
+## Eksport til PowerPoint
+
+Hvert slide bliver et billede med rigtige tekstfelter ovenpå, og noterne følger med. Former, billeder og diagrammer kan altså ikke rettes hver for sig. Skrifttyper skal være installeret på den computer, der åbner filen.
 
 ## Diagrammer fra spørgeskemaer
 
@@ -129,7 +161,7 @@ Tryk **Prototype**, indsæt et link, og vælg den skærm, siden er lavet til. De
 
 Forbindelsen går direkte mellem computerne med [iroh](https://docs.iroh.computer) og er krypteret. Der skal ikke åbnes porte i routeren. Kan I ikke nå hinanden direkte, går trafikken krypteret gennem irohs offentlige mellemled. De er beregnet til test og har begrænset hastighed, så brug jeres egne til fast brug (`presets::N0` i `src-tauri/src/collab.rs`).
 
-- Alle med koden kan se og ændre alt. Koden virker, til værten stopper.
+- Der er to koder. Med den ene kan man se og ændre alt, og med den anden kan man kun se med. Værtens computer afviser ændringer fra dem, der ser med. Koderne virker, til værten stopper.
 - Alle skal have samme version af Offstage.
 - Værtens computer skal være tændt med Offstage åben. Ryger forbindelsen, kan alle arbejde videre, og ændringerne flettes, når den er tilbage.
 - Når samarbejdet stopper, har alle en kopi. Gem den som fil. Har du den åben, næste gang du deltager, bliver dine ændringer flettet ind.

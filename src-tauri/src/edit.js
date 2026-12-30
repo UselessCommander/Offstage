@@ -293,7 +293,7 @@
     .peer{border:calc(2px/var(--s)) solid var(--c)}
     .name{left:calc(-2px/var(--s));bottom:100%;padding:0 calc(5px/var(--s));background:var(--c);color:#fff;font:600 calc(11px/var(--s))/1.5 system-ui,sans-serif;white-space:nowrap}
     .step{left:calc(-2px/var(--s));top:calc(-2px/var(--s));min-width:calc(20px/var(--s));height:calc(20px/var(--s));padding:0 calc(5px/var(--s));display:grid;place-items:center;background:#1a8f6d;color:#fff;font:700 calc(12px/var(--s))/1 system-ui,sans-serif}
-    .pin{pointer-events:auto;cursor:pointer;left:100%;top:0;width:calc(24px/var(--s));height:calc(24px/var(--s));margin:calc(-12px/var(--s));display:grid;place-items:center;border:calc(2px/var(--s)) solid #fff;border-radius:50% 50% 50% 0;background:#b4532a;color:#fff;font:700 calc(12px/var(--s))/1 system-ui,sans-serif}
+    .pin{pointer-events:auto;cursor:pointer;left:calc(100% + 16px/var(--s));top:0;width:calc(24px/var(--s));height:calc(24px/var(--s));margin:calc(-12px/var(--s));display:grid;place-items:center;border:calc(2px/var(--s)) solid #fff;border-radius:50% 50% 50% 0;background:#b4532a;color:#fff;font:700 calc(12px/var(--s))/1 system-ui,sans-serif}
     .cursor{width:0;height:0;transition:left .09s linear,top .09s linear}
     .cursor svg{position:absolute;width:calc(18px/var(--s));height:calc(18px/var(--s));overflow:visible}
     .cursor .name{left:calc(13px/var(--s));top:calc(15px/var(--s));bottom:auto}
@@ -1283,6 +1283,11 @@
       prototype: isPrototype(el) ? { url: el.dataset.prototype, size: el.dataset.size ?? '1440x900' } : null,
     }
   }
+  /** Den farve, man ser bag tingene, også når den står på body. */
+  function paper(el) {
+    for (let p = el ?? document.body; p; p = p.parentElement) if (hex(css(p).backgroundColor)) return hex(css(p).backgroundColor)
+    return '#ffffff'
+  }
   function refresh() {
     selected = selected.filter((el) => el.isConnected)
     draw()
@@ -1294,6 +1299,7 @@
       palette: palette(),
       editing: !!editing,
       background: back && { color: hex(css(back).backgroundColor), image: css(back).backgroundImage !== 'none' },
+      paper: paper(back),
     })
   }
 

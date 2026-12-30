@@ -36,6 +36,7 @@ import { StartPage } from './StartPage'
 import { colorsIn } from './style/theme'
 import { StylePanel } from './style/StylePanel'
 import { SharedTextarea } from './SharedTextarea'
+import { SlideFrame } from './SlideFrame'
 import { SlideSettings } from './SlideSettings'
 import { useDeck } from './useDeck'
 import { UpdateDialog, useUpdate } from './useUpdate'
@@ -82,7 +83,7 @@ export function Editor() {
   const [fresh, setFresh] = useState(false)
   const [templateName, setTemplateName] = useState('')
   const [path, setPath] = useState<string | null>(null)
-  const [mode, setMode] = useState<'edit' | 'play' | 'html'>('edit')
+  const [chosenMode, setMode] = useState<'edit' | 'play' | 'html'>('edit')
   const [canvasState, setCanvasState] = useState<CanvasState | null>(null)
   const canvas = useRef<CanvasApi>(null)
   const collab = useCollab({
@@ -97,6 +98,8 @@ export function Editor() {
     },
     onMessage: setMessage,
   })
+  // Ser du kun med, findes der ikke andet end visningen.
+  const mode = collab.viewing ? 'play' : chosenMode
   const ai = useAi(store, () => slide?.id)
   // Værten henter skrifttyper for alle, så de ikke bliver hentet flere gange.
   useFonts(collab.status === 'guest' ? null : ready, rewrite, setMessage)
@@ -373,12 +376,12 @@ export function Editor() {
   const [following, setFollowing] = useState(true)
   const leader = collab.viewing && following ? collab.people.find((p) => p.id === 0)?.slide : undefined
   useEffect(() => { if (leader) setSelected(leader) }, [leader])
-  useEffect(() => { if (collab.viewing) { setMode('play'); setFollowing(true) } }, [collab.viewing])
+  useEffect(() => { if (collab.viewing) setFollowing(true) }, [collab.viewing])
 
   // ---------- Diagrammer ----------
 
   const slideWidth = slide?.width ?? 1920
-  const backdrop = canvasState?.background?.color || '#ffffff'
+  const backdrop = canvasState?.background?.color || canvasState?.paper || '#ffffff'
   /** Farverne på slidet. Mangler der en tydelig, bruges den, som resten af præsentationens CSS har. */
   const colors = () => {
     const css = slide && deck ? deck.sources[slide.source].head.replace(/url\([^)]*\)/g, '').match(/#[0-9a-f]{6}\b|#[0-9a-f]{3}\b/gi) ?? [] : []
@@ -751,7 +754,8 @@ export function Editor() {
               <CodeEditor key={slide.id} value={slide.html} shared={collab.active} onChange={(html) => edit({ html }, 'html')} />
             ) : (
               <div className="stage">
-                {shown && mode === 'play' && <PlayFrame key={shown.id} deck={ready} slide={shown} />}
+                {shown && collab.viewing && <SlideFrame key={shown.id} url={slideUrl(ready, shown)} title="Valgt slide" />}
+                {shown && mode === 'play' && !collab.viewing && <PlayFrame key={shown.id} deck={ready} slide={shown} />}
                 {shown && mode === 'edit' && (
                   <Canvas
                     key={`${editUrl(ready, shown)} ${collab.active}`}
@@ -797,7 +801,7 @@ export function Editor() {
                 comments={<Comments deck={deck} slide={slide} onElement={!!canvasState.info} name={collab.name} setName={collab.setName} chosen={thread} readOnly={false}
                   onChoose={(id) => { if (id !== thread) canvas.current?.send('findThread', { id }); setThread(id) }}
                   onAdd={addComment} onChange={(c) => editComments(slide.id, c)} onSlide={setSelected} />}
-                style={<StylePanel deck={deck} paper={canvasState.background?.color} onChange={store.changeOutside} />}
+                style={<StylePanel deck={deck} paper={canvasState.paper} onChange={store.changeOutside} />}
                 slide={<SlideSettings deck={deck} slide={slide} index={index} onSlide={(part) => edit(part, '')} onDeck={change} />}
                 data={<DataPanel data={data} deck={deck} onInsert={insertChart} onSlides={chartSlides} onImport={importData} onUpdate={updateData} onSpread={spreadData} />} />
             </div>

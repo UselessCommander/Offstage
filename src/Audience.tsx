@@ -25,7 +25,7 @@ export function Audience() {
 }
 
 /** Hvor længe det gamle slide bliver liggende under det nye. */
-const LEAVING: Record<string, number> = { fade: 520, push: 620, morph: 420 }
+const LEAVING: Record<string, number> = { fade: 520, push: 620, morph: 200 }
 
 /** Slidet og dets naboer. Det gamle bliver stående, til det nye er indlæst, så der aldrig blinker en tom side. */
 function Slides({ deck, view }: { deck: Deck; view: PresentView }) {
