@@ -940,26 +940,48 @@
     }, () => (started ? changed() : onClick?.()))
   }
 
-  /** Et rent klik på noget låst vælger det, så det kan låses op. */
+  /** Alt, der kan ses, og hvor det kan ses. Tekst fylder kun det, bogstaverne fylder, og ikke hele sin boks. */
+  function visibleSpots() {
+    const spots = []
+    const visit = (el) => {
+      if (isLocked(el) || (el instanceof SVGElement && el.tagName !== 'svg')) return
+      const r = el.getBoundingClientRect()
+      const plain = isInvisible(el) || (isText(el) && css(el).webkitBackgroundClip === 'text') || (isText(el) && hex(css(el).backgroundColor) === '' && css(el).backgroundImage === 'none' && !px(css(el).borderTopWidth))
+      if (el !== slideRoot() && !isBackdrop(el) && isText(el) && plain) {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        const lines = [...range.getClientRects()].filter((l) => l.width && l.height)
+        if (lines.length) spots.push([el, lines, r])
+      } else if (el !== slideRoot() && !isBackdrop(el) && !plain) {
+        if (r.width || r.height) spots.push([el, [r], r])
+      } else if (!isText(el) && !isUnit(el)) [...el.children].forEach(visit)
+    }
+    roots().forEach(visit)
+    return spots
+  }
+
+  /** Alt, som firkanten rører ved, bliver valgt. Et rent klik på noget låst vælger det, så det kan låses op. */
   function startMarquee(e, add, locked) {
     const before = add ? selected : []
-    let dragged = false
+    let spots = null
     const [x, y] = [e.clientX, e.clientY]
     begin(e, (dx, dy) => {
-      if (!dragged && Math.hypot(dx, dy) * scale < 4) return
-      dragged = true
+      if (!spots && Math.hypot(dx, dy) * scale < 4) return
+      spots ??= visibleSpots()
       marquee = { left: Math.min(x, x + dx), top: Math.min(y, y + dy), right: Math.max(x, x + dx), bottom: Math.max(y, y + dy) }
-      const found = []
-      const visit = (el) => {
-        if (isLocked(el) || el instanceof SVGElement && el.tagName !== 'svg') return
-        const r = el.getBoundingClientRect()
-        const within = r.width && r.height && r.left >= marquee.left && r.right <= marquee.right && r.top >= marquee.top && r.bottom <= marquee.bottom
-        if (within && el !== slideRoot() && !isBackdrop(el)) found.push(...whole(el))
-        else if (!isText(el) && !isUnit(el)) [...el.children].forEach(visit)
-      }
-      roots().forEach(visit)
+      const m = marquee
+      const touches = (r) => r.left <= m.right && r.right >= m.left && r.top <= m.bottom && r.bottom >= m.top
+      const contains = (r) => r.left >= m.left && r.right <= m.right && r.top >= m.top && r.bottom <= m.bottom
+      // Det, der dækker hele slidet, ville ellers altid komme med.
+      const found = spots.filter(([, parts, r]) => (r.width >= W * 0.95 && r.height >= H * 0.95 ? contains(r) : parts.some(touches))).flatMap(([el]) => whole(el))
       selected = [...new Set([...before, ...found])]
-    }, () => (!dragged && locked ? select([...before, ...together(locked)]) : refresh()))
+    }, () => (!spots && locked ? select([...before, ...together(locked)]) : refresh()))
+  }
+  /** Er der valgt flere ting, kan de trækkes fra hele rammen, også mellem dem. */
+  function inFrame(e) {
+    if (selected.length < 2 || movable().length !== selected.length) return false
+    const u = union(selected)
+    return e.clientX >= u.left && e.clientX <= u.right && e.clientY >= u.top && e.clientY <= u.bottom
   }
 
   function startResize(e, el, sx, sy) {
@@ -1059,6 +1081,14 @@
     }
     cell = next
     if (editing) stopEditing()
+    // Trækkes der, flytter det valgte sig. Er det kun et klik, gælder klikket det, der ligger under musen.
+    if (!e.shiftKey && !selected.some((s) => el && s.contains(el)) && inFrame(e)) {
+      return startMove(e, () => {
+        leave(el)
+        const locked = el ? null : lockedAt(e.target)
+        select(el ? whole(el) : locked && !isBackdrop(locked) ? together(locked) : [])
+      })
+    }
     leave(el)
     if (!el) {
       if (!e.shiftKey) select([])

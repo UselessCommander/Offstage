@@ -2,6 +2,13 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.10.1
+
+- **Markér ved at røre.** Træk en firkant, og alt, den rører ved, bliver valgt. Af en tekst tæller kun selve bogstaverne og ikke den tomme del af boksen.
+- **Flyt det valgte fra hele rammen.** Er der valgt flere ting eller en gruppe, kan du trække fra mellemrummene uden at miste det valgte.
+
+I Kollab skal alle have 1.9 eller nyere.
+
 ## 1.10.0
 
 - **Indsæt.** Alt, der kan sættes på et slide, ligger nu ét sted i menuen til venstre: tekst, billeder, former, ikoner, tabeller, diagrammer, prototyper og kode.
