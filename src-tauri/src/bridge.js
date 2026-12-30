@@ -57,7 +57,18 @@
     e.stopPropagation()
     parent.postMessage({ offstage: 'prototype', index }, '*')
   }, true)
-  addEventListener('load', () => prototypes().forEach((el) => { el.style.cursor = 'pointer' }))
+  addEventListener('load', () => [...prototypes(), ...document.querySelectorAll('[data-link]')].forEach((el) => { el.style.cursor = 'pointer' }))
+  // Et link må ikke åbne siden inde i slidet. Offstage viser den i et vindue eller går til slidet.
+  addEventListener('click', (e) => {
+    const el = e.target.closest?.('[data-link], a[href]')
+    if (!el || e.defaultPrevented) return
+    const to = el.getAttribute('data-link') ?? el.getAttribute('href')
+    const slide = to.match(/^#slide-([\w-]+)$/)?.[1]
+    if (slide || /^https?:\/\//i.test(to)) parent.postMessage({ offstage: 'link', ...(slide ? { slide } : { url: to }) }, '*')
+    else if (own || to.startsWith('#')) return
+    e.preventDefault()
+    e.stopPropagation()
+  })
   addEventListener('message', (e) => {
     if (e.source !== parent || e.data?.offstage !== 'prototype-where') return
     const r = prototypes()[e.data.index]?.getBoundingClientRect()
@@ -287,6 +298,7 @@
     setTimeout(() => parent.postMessage({ ...answer, boxes }, '*'), 90)
   })
   /** Til PowerPoint: teksten tages ud som felter og gøres usynlig på slidet, så resten kan blive et billede. */
+  const linkOf = (el) => el.closest('a')?.href ?? el.closest('[data-link]')?.getAttribute('data-link') ?? ''
   function splitText() {
     const boxes = []
     const solid = (value) => {
@@ -319,7 +331,7 @@
             const run = {
               size: num(c.fontSize), bold: Number(c.fontWeight) >= 600, italic: c.fontStyle !== 'normal', underline: c.textDecorationLine.includes('underline'),
               color, alpha: alpha * faint, font: /^(system-ui|sans-serif|ui-|-apple|BlinkMac)/.test(family) ? 'Arial' : family === 'serif' ? 'Georgia' : family === 'monospace' ? 'Courier New' : family,
-              spacing: num(c.letterSpacing), href: /^(https?|mailto):/.test(child.parentElement.closest('a')?.href ?? '') ? child.parentElement.closest('a').href : '',
+              spacing: num(c.letterSpacing), href: /^(https?|mailto):/.test(linkOf(child.parentElement)) ? linkOf(child.parentElement) : '',
             }
             text.split(keep ? '\n' : /$^/).forEach((part, i) => {
               if (i) runs.push({ break: true, text: '' })
@@ -409,9 +421,9 @@
         }
       }
     }
-    const links = [...document.querySelectorAll('a[href], [data-prototype]')].slice(0, 200).map((a) => {
+    const links = [...document.querySelectorAll('a[href], [data-prototype], [data-link]')].slice(0, 200).map((a) => {
       const r = a.getBoundingClientRect()
-      return { url: a.dataset.prototype ?? a.href, x: r.left, y: r.top, w: r.width, h: r.height }
+      return { url: a.dataset.prototype ?? a.dataset.link ?? (/^#slide-/.test(a.getAttribute('href')) ? a.getAttribute('href') : a.href), x: r.left, y: r.top, w: r.width, h: r.height }
     }).filter((l) => l.w && l.h)
     return { texts: texts.map(({ top, ...t }) => t), links }
   }

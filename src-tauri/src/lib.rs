@@ -277,7 +277,20 @@ pub fn run_mcp() {
     mcp::run()
 }
 
+/// macOS viser kun røde streger under stavefejl i en app, der har bedt om det. Brugeren kan stadig slå det fra i højrekliksmenuen.
+#[cfg(target_os = "macos")]
+fn allow_spelling() {
+    use objc2_foundation::{ns_string, NSUserDefaults};
+    let settings = NSUserDefaults::standardUserDefaults();
+    let name = ns_string!("WebContinuousSpellCheckingEnabled");
+    if settings.objectForKey(name).is_none() {
+        settings.setBool_forKey(true, name);
+    }
+}
+
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    allow_spelling();
     let builder = tauri::Builder::default();
     // Skal være det første plugin. På Mac sørger systemet selv for, at appen kun åbner én gang.
     #[cfg(not(target_os = "macos"))]

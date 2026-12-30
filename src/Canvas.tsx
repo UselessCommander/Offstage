@@ -44,6 +44,13 @@ export type Info = {
   /** Beskæring: er den i gang, og hvor meget er billedet forstørret i procent? */
   crop: { on: boolean; zoom: number } | null
   cropable: boolean
+  list: '' | 'ul' | 'ol'
+  listable: boolean
+  /** Hvor teksten står i højden. Tom, når der ikke er plads at flytte den i. */
+  vertical: '' | 'top' | 'middle' | 'bottom'
+  link: string
+  /** Linket gælder de markerede ord og ikke hele elementet. */
+  linkText: boolean
   /** En tom plads til et billede. */
   spot: boolean
   /** Link og skærm, når det er en prototype. */

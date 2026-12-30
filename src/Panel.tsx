@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import type { CanvasApi, CanvasState, CodeError, Info } from './Canvas'
 import { MotionPanel } from './MotionPanel'
 import { Icon, Tool } from './ui/Icon'
@@ -14,6 +14,8 @@ type Props = {
   codeError?: CodeError
   codeOn: boolean
   onAllowCode: () => void
+  /** Feltet til et link. */
+  link: ReactNode
   /** Fanen Kode for det valgte element. */
   elementCode: ReactNode
   /** Indstillinger for det valgte diagram. */
@@ -142,7 +144,7 @@ function Gradient({ stops, palette, style }: { stops: NonNullable<Info['stops']>
   )
 }
 
-function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype, chart, codeError, codeOn, onAllowCode, elementCode }: Pick<Props, 'codeError' | 'codeOn' | 'onAllowCode' | 'elementCode'> & {
+function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype, chart, codeError, codeOn, onAllowCode, elementCode, link }: Pick<Props, 'codeError' | 'codeOn' | 'onAllowCode' | 'elementCode' | 'link'> & {
   info: Info; palette: string[]; canvas: Props['canvas']; command: (name: string) => void; onReplaceImage: () => void; onPrototype: Props['onPrototype']; chart: ReactNode
 }) {
   const [view, setView] = useState(lastView)
@@ -150,6 +152,19 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
     lastView = next
     setView(next)
   }
+  // Ctrl+K åbner feltet til linket, uanset hvilken fane der er fremme.
+  useEffect(() => {
+    const open = () => {
+      show('look')
+      setTimeout(() => {
+        const field = document.getElementById('link-to')
+        field?.scrollIntoView({ block: 'center' })
+        field?.focus()
+      }, 30)
+    }
+    addEventListener('offstage-link', open)
+    return () => removeEventListener('offstage-link', open)
+  }, [])
   const style = (styles: Record<string, string>) => canvas()?.send('style', { styles, key: Object.keys(styles).join() })
   const geometry = (part: Record<string, number>) => canvas()?.send('geometry', part)
   const one = info.count === 1
@@ -200,8 +215,26 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
                     <Tool icon="textLeft" label="Venstrestil teksten" pressed={info.align === 'left'} onClick={() => style({ 'text-align': 'left' })} />
                     <Tool icon="textCenter" label="Centrér teksten" pressed={info.align === 'center'} onClick={() => style({ 'text-align': 'center' })} />
                     <Tool icon="textRight" label="Højrestil teksten" pressed={info.align === 'right'} onClick={() => style({ 'text-align': 'right' })} />
+                    <Tool icon="textJustify" label="Lige margener" pressed={info.align === 'justify'} onClick={() => style({ 'text-align': 'justify' })} />
                   </div>
                 </div>
+                {(info.listable || info.vertical) && (
+                  <div className="toolset">
+                    {info.listable ? (
+                      <div className="segment">
+                        <Tool icon="list" label="Punkter" pressed={info.list === 'ul'} onClick={() => command('bullets')} />
+                        <Tool icon="numbers" label="Numre" pressed={info.list === 'ol'} onClick={() => command('numbers')} />
+                      </div>
+                    ) : <span />}
+                    {info.vertical && (
+                      <div className="segment">
+                        <Tool icon="alignTop" label="Teksten øverst" pressed={info.vertical === 'top'} onClick={() => command('textTop')} />
+                        <Tool icon="alignMiddle" label="Teksten i midten" pressed={info.vertical === 'middle'} onClick={() => command('textMiddle')} />
+                        <Tool icon="alignBottom" label="Teksten nederst" pressed={info.vertical === 'bottom'} onClick={() => command('textBottom')} />
+                      </div>
+                    )}
+                  </div>
+                )}
                 {info.kind === 'text' && (
                   <div className="pair">
                     <NumberField label="Linje" value={info.line} step={0.05} min={0.5} max={4} onChange={(v) => style({ 'line-height': String(v) })} />
@@ -293,6 +326,8 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
                 )}
               </Section>
             )}
+
+            {one && info.kind !== 'code' && !info.prototype && !info.spot && <Section title="Link">{link}</Section>}
 
             <Section title="Kant og effekt">
               <div className="pair">

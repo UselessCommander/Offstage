@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useState } from 'react'
 import { countSteps, type Deck, type Slide, stepUrl } from './deck'
 import { Tool } from './ui/Icon'
@@ -10,6 +11,11 @@ export function PlayFrame({ deck, slide, onGo }: { deck: Deck; slide: Slide; onG
   useEffect(() => {
     // En knap i et importeret oplæg kan føre til et andet slide.
     const onMessage = (e: MessageEvent) => {
+      if (e.data?.offstage === 'link') {
+        const target = deck.slides.find((s) => s.id === e.data.slide)
+        if (target) onGo(target.id)
+        else if (/^https?:\/\//i.test(String(e.data.url ?? ''))) void invoke('prototype_try', { page: { url: e.data.url, width: 1440, height: 900 } }).catch(console.error)
+      }
       if (e.data?.offstage !== 'own-go') return
       const target = deck.slides.find((s) => s.source === slide.source && s.own?.at === e.data.at)
       if (target) onGo(target.id)

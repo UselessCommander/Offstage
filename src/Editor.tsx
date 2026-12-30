@@ -37,6 +37,7 @@ import { PhoneRemote } from './PhoneRemote'
 import { Panel } from './Panel'
 import { layoutHtml, type SlideLayout, SLIDE_LAYOUTS } from './layouts'
 import { LayoutCards } from './ui/LayoutCards'
+import { LinkField } from './LinkField'
 import { Safe } from './ui/Safe'
 import { isInsert, Rail, type Side, SIDES } from './Rail'
 import { InsertPanel, LayersPanel, MediaPanel, TextPanel } from './SidePanels'
@@ -132,6 +133,12 @@ export function Editor() {
   /** Zoom på slidet. 0 er, så det lige passer i vinduet. */
   const [zoom, setZoom] = useState(0)
   const [shownScale, setShownScale] = useState(0)
+  const [spelling, setSpellingNow] = useState(() => { try { return localStorage.getItem('spelling') !== 'off' } catch { return true } })
+  const setSpelling = (on: boolean) => {
+    setSpellingNow(on)
+    canvas.current?.send('spelling', { on })
+    try { localStorage.setItem('spelling', on ? 'on' : 'off') } catch { /* gælder så kun nu */ }
+  }
   const [thread, setThread] = useState('')
   const clip = useRef<Clip | null>(null)
   /** Udseendet fra Kopiér udseende. */
@@ -769,6 +776,7 @@ export function Editor() {
     else if (inCanvas && command && key === 'l') run(e.shiftKey ? 'lockAll' : 'lock')
     else if (inCanvas && (e.key === 'Delete' || e.key === 'Backspace')) run('delete')
     else if (inCanvas && !e.altKey && e.key.startsWith('Arrow')) run(e.key.slice(5).toLowerCase())
+    else if (command && key === 'k' && mode === 'edit' && canvasState?.info) dispatchEvent(new Event('offstage-link'))
     else if (command && mode === 'edit' && ['+', '='].includes(e.key)) canvas.current?.zoomBy(1.25)
     else if (command && mode === 'edit' && e.key === '-') canvas.current?.zoomBy(0.8)
     else if (command && mode === 'edit' && e.key === '0') setZoom(0)
@@ -833,6 +841,8 @@ export function Editor() {
     'line',
     { icon: 'html', label: 'Importér HTML', disabled: viewing, run: importFile },
     { icon: 'code', label: 'Indsæt kode', disabled: viewing, run: () => setModal({ kind: 'paste' }) },
+    'line',
+    { icon: spelling ? 'check' : 'spell', label: spelling ? 'Stavekontrol er slået til' : 'Slå stavekontrol til', run: () => setSpelling(!spelling) },
     'line',
     { icon: 'download', label: 'Eksportér', disabled: none, run: () => setModal({ kind: 'export' }) },
     { icon: 'template', label: 'Gem som skabelon', disabled: none, run: () => { setTemplateName(deck.title); setModal({ kind: 'template' }) } },
@@ -1112,7 +1122,7 @@ export function Editor() {
                       onPickImage={replaceImage}
                       onLoad={(first) => store.canvasLoad(slide.id, first)}
                       onLoaded={store.canvasLoaded}
-                      onReady={() => { collab.showPeers(); showThreads(); showMargin(); showCodes(true) }}
+                      onReady={() => { canvas.current?.send('spelling', { on: spelling }); collab.showPeers(); showThreads(); showMargin(); showCodes(true) }}
                       onCodeNew={(id, code) => store.setCode(slide.id, id, code, `canvas-copy${slide.id}`, false)}
                       onOpenCode={(id) => setModal({ kind: 'code', id })}
                       onCodeErrors={setCodeErrors}
@@ -1161,14 +1171,14 @@ export function Editor() {
                   <span>{index + 1} / {slides.length}</span>
                   <Tool icon="right" label="Næste slide" disabled={index === slides.length - 1} onClick={() => pickSlide(slides[index + 1].id)} />
                 </div>
-                <SharedTextarea key={slide.id} id="notes" readOnly={viewing} value={slide.notes} placeholder="Kun du ser dem, når du præsenterer" onChange={(notes) => edit({ notes }, 'notes')} />
+                <SharedTextarea key={slide.id} id="notes" spellCheck={spelling} readOnly={viewing} value={slide.notes} placeholder="Kun du ser dem, når du præsenterer" onChange={(notes) => edit({ notes }, 'notes')} />
               </div>
             </section>
 
             {mode === 'edit' && (
               <div className="panel-area" onPointerDown={() => { area.current = 'canvas' }}>
                 {canvasState && (
-                  <Safe name="panelet"><Panel elementCode={(
+                  <Safe name="panelet"><Panel link={info && <LinkField value={info.link} words={info.linkText} deck={deck} slide={slide.id} onChange={(to) => canvas.current?.send('link', { to })} />} elementCode={(
                     <ElementCode code={slide.codes?.[info?.code ?? ''] ?? null} error={playError?.id === info?.code ? playError : null} playing={!!playCode} run={codeOn}
                       onChange={setElementCode} onPlay={() => info?.code && playElement(info.code)} onRemove={() => setElementCode(null)} onAllow={allowCode}
                       onKeep={(name) => { const code = slide.codes?.[info?.code ?? '']; if (code) void snippets.keep([{ name, kind: 'effect', code: { ...code, html: '' }, width: 480, height: 200 }]) }} />

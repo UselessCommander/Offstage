@@ -11,6 +11,7 @@ const TEXTS: { id: keyof typeof insertable; name: string; icon: IconName; size: 
   { id: 'subheading', name: 'Mellemoverskrift', icon: 'h2', size: 19, weight: 600 },
   { id: 'body', name: 'Brødtekst', icon: 'paragraph', size: 15 },
   { id: 'list', name: 'Punktliste', icon: 'list', size: 15 },
+  { id: 'numbers', name: 'Nummereret liste', icon: 'numbers', size: 15 },
 ]
 export function TextPanel({ onInsert }: { onInsert: (id: keyof typeof insertable) => void }) {
   return (

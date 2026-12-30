@@ -2,6 +2,15 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.12.0
+
+- **Links.** Markér nogle ord, eller vælg et element, og tryk Ctrl+K. Et link kan gå til en hjemmeside, en mailadresse eller et andet slide. Hjemmesider åbner for publikum, og Esc går tilbage til slidet.
+- **Punkter og numre** kan slås til og fra på tekst, du allerede har skrevet. En liste er nu én tekst: Enter giver et nyt punkt, og Tab rykker ind.
+- **Stavekontrol**, mens du skriver på slides og i noter. Den slås til og fra i Fil-menuen.
+- **Teksten øverst, i midten eller nederst** i en boks, og lige margener.
+
+I Kollab skal alle have 1.12.
+
 ## 1.11.0
 
 - **Zoom på slidet.** Brug knapperne under slidet, Ctrl og musehjulet eller to fingre på pladen. Hold mellemrum nede for at flytte rundt.

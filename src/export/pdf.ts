@@ -1,6 +1,7 @@
 import type { Layout } from '../camera'
 
-export type PdfPage = { jpeg: Uint8Array; width: number; height: number; slideWidth: number; layout: Layout }
+/** `id` er slidets, så et link kan føre til dets side. */
+export type PdfPage = { id: string; jpeg: Uint8Array; width: number; height: number; slideWidth: number; layout: Layout }
 
 /** Tegn uden for Latin-1, som PDF'ens standardskrift kan. */
 const EXTRA: Record<string, number> = {
@@ -53,6 +54,10 @@ export function makePdf(title: string, pages: PdfPage[], measure: (text: string)
     const links = page.layout.links.flatMap(({ url, x, y, w, h }) => /^(https?|mailto):[\x21-\x7e]+$/.test(url)
       ? [`<</Type/Annot/Subtype/Link/Border[0 0 0]/Rect[${n(x * k)} ${n(H - (y + h) * k)} ${n((x + w) * k)} ${n(H - y * k)}]/A<</S/URI/URI(${url.replace(/[\\()]/g, '\\$&')})>>>>`]
       : [])
+    for (const { url, x, y, w, h } of page.layout.links) {
+      const to = url.startsWith('#slide-') ? pages.findIndex((p) => p.id === url.slice(7)) : -1
+      if (to >= 0) links.push(`<</Type/Annot/Subtype/Link/Border[0 0 0]/Rect[${n(x * k)} ${n(H - (y + h) * k)} ${n((x + w) * k)} ${n(H - y * k)}]/Dest[${first + to * 3} 0 R/Fit]>>`)
+    }
     object(id, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Contents ${id + 1} 0 R/Resources<</Font<</F 3 0 R>>/XObject<</I ${id + 2} 0 R>>>>${links.length ? `/Annots[${links.join('')}]` : ''}>>`)
     object(id + 1, '', `q ${W} 0 0 ${H} 0 0 cm /I Do Q\nBT 3 Tr\n${lines.join('\n')}\nET`)
     object(id + 2, `/Type/XObject/Subtype/Image/Width ${page.width}/Height ${page.height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode`, page.jpeg)

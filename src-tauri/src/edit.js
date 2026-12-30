@@ -46,7 +46,16 @@
   /** Det, der hører sammen indeni, vælges som én ting. */
   const isUnit = (el) => isMedia(el) || isTable(el)
   const hasText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim())
-  const isText = (el) => el instanceof HTMLElement && !isMedia(el) && (hasText(el) || (TEXT_TAGS.includes(el.tagName) && !el.children.length))
+  /** En almindelig liste er én tekst. Punkter med egen animation, gruppe eller baggrund er stadig hver for sig. */
+  const isPoint = (el) => el.tagName === 'LI' && !['step', 'enter', 'loop', 'group', 'locked', 'code', 'comments', 'link'].some((n) => el.hasAttribute(`data-${n}`)) && css(el).display === 'list-item'
+    && hex(css(el).backgroundColor) === '' && css(el).position === 'static' && [...el.children].every((c) => (/^(UL|OL)$/.test(c.tagName) ? isList(c) : css(c).display.startsWith('inline') || c.tagName === 'BR'))
+  const isList = (el) => /^(UL|OL)$/.test(el.tagName) && el.children.length > 0 && [...el.children].every(isPoint)
+  const listAround = (el) => {
+    let found = null
+    for (let at = el?.closest('ul, ol'); at && inside(at); at = at.parentElement?.closest('ul, ol')) if (isList(at)) found = at
+    return found
+  }
+  const isText = (el) => el instanceof HTMLElement && !isMedia(el) && (hasText(el) || isList(el) || (TEXT_TAGS.includes(el.tagName) && !el.children.length))
   /** Helt låst: kan hverken flyttes eller ændres. */
   const isLocked = (el) => !!el.closest('[data-locked]:not([data-locked="position"])')
   /** Står fast. Er det kun positionen, der er låst, kan indholdet stadig rettes. */
@@ -782,6 +791,7 @@
     if (!el || !inside(el)) return null
     el = el.closest('[data-prototype], [data-chart], [data-code-box], [data-crop]') ?? el.closest('table') ?? el.closest('svg')?.parentElement?.closest('svg') ?? el.closest('svg') ?? el.closest('picture') ?? el
     while (el.parentElement && !isMedia(el) && css(el).display.startsWith('inline') && isText(el.parentElement) && inside(el.parentElement)) el = el.parentElement
+    el = listAround(el) ?? el
     if (el === slideRoot() || isBackdrop(el) || isInvisible(el) || isLocked(el)) return null
     return el
   }
@@ -1389,11 +1399,12 @@
 
   // ---------- Skriv ----------
 
+  let spelling = true
   function startEditing(el, at) {
     if (isLocked(el)) return
     editing = el
     el.setAttribute('contenteditable', 'true')
-    el.setAttribute('spellcheck', 'false')
+    el.setAttribute('spellcheck', String(spelling))
     el.focus({ preventScroll: true })
     const selection = getSelection()
     if (at && document.caretRangeFromPoint) {
@@ -1443,13 +1454,201 @@
     composing = false
     loadPostponed()
   }, true)
-  addEventListener('input', () => editing && changed('text'), true)
+  addEventListener('input', () => {
+    if (!editing) return
+    // Er alt slettet, skal listen stadig have et punkt at skrive i.
+    if (/^(UL|OL)$/.test(editing.tagName) && !editing.querySelector('li')) {
+      editing.innerHTML = '<li><br></li>'
+      getSelection().collapse(editing.firstElementChild, 0)
+    }
+    changed('text')
+  }, true)
   document.addEventListener('selectionchange', () => {
     const selection = getSelection()
     if (!editing || !selection.rangeCount) return
     const next = selection.getRangeAt(0)
     if (editing.contains(next.commonAncestorContainer)) range = next.collapsed ? null : next.cloneRange()
   })
+
+  // ---------- Lister ----------
+
+  const pointAt = () => {
+    const at = getSelection().focusNode
+    const li = (at?.nodeType === 1 ? at : at?.parentElement)?.closest('li')
+    return li && editing?.contains(li) ? li : null
+  }
+  /** Tab gør punktet til et underpunkt, og Shift+Tab gør det modsatte. Markøren bliver, hvor den er. */
+  function indent(li, out) {
+    const { focusNode, focusOffset } = getSelection()
+    if (out) {
+      const outer = li.parentElement.closest('li')
+      if (!outer || !editing.contains(outer)) return
+      const later = [...li.parentElement.children].slice([...li.parentElement.children].indexOf(li) + 1)
+      const list = li.parentElement
+      if (later.length) {
+        const rest = list.cloneNode(false)
+        rest.append(...later)
+        li.append(rest)
+      }
+      outer.after(li)
+      if (!list.children.length) list.remove()
+    } else {
+      const before = li.previousElementSibling
+      if (!before) return
+      let list = [...before.children].find((c) => /^(UL|OL)$/.test(c.tagName))
+      if (!list) {
+        list = document.createElement(li.parentElement.tagName)
+        list.style.cssText = 'margin:0;padding-left:1.15em'
+        before.append(list)
+      }
+      list.append(li)
+    }
+    if (focusNode?.isConnected) getSelection().collapse(focusNode, focusOffset)
+    changed('text')
+  }
+  /** Skifter elementets tag, men beholder udseendet og pladsen. */
+  function retag(el, tag) {
+    const next = document.createElement(tag)
+    const names = ['font-size', 'font-weight', 'font-style', 'font-family', 'line-height', 'letter-spacing', 'color', 'text-align', 'text-transform', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left']
+    const before = Object.fromEntries(names.map((n) => [n, css(el).getPropertyValue(n)]))
+    const line = px(before['line-height']) / px(before['font-size'])
+    for (const { name, value } of [...el.attributes]) next.setAttribute(name, value)
+    next.append(...el.childNodes)
+    el.replaceWith(next)
+    for (const name of names) {
+      if (css(next).getPropertyValue(name) === before[name]) continue
+      next.style.setProperty(name, name === 'line-height' && line ? String(Math.round(line * 1000) / 1000) : before[name])
+    }
+    selected = selected.map((s) => (s === el ? next : s))
+    return next
+  }
+  /** Linjerne i en tekst: ved linjeskift og ved afsnit inde i den. */
+  function linesOf(el) {
+    const lines = [document.createDocumentFragment()]
+    const fresh = () => { if (lines.at(-1).textContent.trim()) lines.push(document.createDocumentFragment()) }
+    for (const node of [...el.childNodes]) {
+      if (node.nodeName === 'BR') lines.push(document.createDocumentFragment())
+      else if (node.nodeType === 1 && /^(DIV|P)$/.test(node.tagName)) {
+        fresh()
+        for (const part of linesOf(node)) lines.push(part)
+        lines.push(document.createDocumentFragment())
+      } else if (node.nodeType === 3 && css(el).whiteSpace.startsWith('pre')) {
+        node.data.split('\n').forEach((text, i) => {
+          if (i) lines.push(document.createDocumentFragment())
+          lines.at(-1).append(text)
+        })
+      } else lines.at(-1).append(node)
+    }
+    return lines.filter((l) => l.textContent.trim())
+  }
+  function toggleList(tag) {
+    const typing = !!editing
+    if (editing) stopEditing()
+    const done = selected.filter((el) => isText(el) && !isLocked(el) && !isCell(el)).map((el) => {
+      if (el.tagName === tag) {
+        const p = retag(el, 'p')
+        const points = [...p.querySelectorAll('li')]
+        points.forEach((li) => li.querySelectorAll(':scope > ul, :scope > ol').forEach((l) => l.remove()))
+        p.replaceChildren(...points.flatMap((li, i) => [...(i ? [document.createElement('br')] : []), ...li.childNodes]))
+        for (const name of ['list-style-type', 'padding-left']) p.style.removeProperty(name)
+        return p
+      }
+      if (/^(UL|OL)$/.test(el.tagName)) {
+        const list = retag(el, tag)
+        setStyle(list, 'list-style-type', tag === 'OL' ? 'decimal' : 'disc')
+        return list
+      }
+      const lines = linesOf(el)
+      const list = retag(el, tag)
+      list.replaceChildren(...(lines.length ? lines : [document.createDocumentFragment()]).map((line) => {
+        const li = document.createElement('li')
+        li.style.fontSize = 'inherit'
+        li.append(line)
+        if (!li.childNodes.length) li.append(document.createElement('br'))
+        return li
+      }))
+      list.style.paddingLeft = tag === 'OL' ? '1.35em' : '1.15em'
+      setStyle(list, 'list-style-type', tag === 'OL' ? 'decimal' : 'disc')
+      if (list.style.whiteSpace.startsWith('pre')) list.style.removeProperty('white-space')
+      return list
+    })
+    if (!done.length) return
+    select(done)
+    changed()
+    if (typing && done.length === 1) {
+      startEditing(done[0])
+      getSelection().collapseToEnd()
+    }
+  }
+
+  // ---------- Links ----------
+
+  const linkAt = () => {
+    const at = range?.startContainer ?? getSelection().focusNode
+    const a = (at?.nodeType === 1 ? (at.childNodes[range?.startOffset ?? 0]?.nodeType === 1 ? at.childNodes[range?.startOffset ?? 0] : at) : at?.parentElement)?.closest?.('a[href]')
+    return a && editing?.contains(a) ? a : null
+  }
+  /** Er der markeret ord, gælder linket dem. Ellers gælder det hele elementet. */
+  function setLink(to) {
+    if (!/^(https?:\/\/|mailto:|#slide-)[^\s"<>]+$/i.test(to) && to) return
+    const a = editing ? linkAt() : null
+    if (a) {
+      if (to) a.setAttribute('href', to)
+      else a.replaceWith(...a.childNodes)
+      return changed()
+    }
+    if (editing && range) {
+      if (!to) return
+      const next = document.createElement('a')
+      next.setAttribute('href', to)
+      next.style.cssText = 'color:inherit;text-decoration:underline'
+      next.append(range.extractContents())
+      next.querySelectorAll('a').forEach((old) => old.replaceWith(...old.childNodes))
+      range.insertNode(next)
+      const all = document.createRange()
+      all.selectNodeContents(next)
+      getSelection().removeAllRanges()
+      getSelection().addRange(all)
+      range = all.cloneRange()
+      return changed()
+    }
+    for (const el of selected.filter((s) => !isLocked(s))) {
+      if (el.tagName === 'A' && to) el.setAttribute('href', to)
+      else to ? el.setAttribute('data-link', to) : el.removeAttribute('data-link')
+      if (el.tagName === 'A' && !to) el.removeAttribute('href')
+    }
+    changed()
+  }
+
+  // ---------- Lodret placering ----------
+
+  /** Er der plads over eller under teksten? */
+  function roomy(el) {
+    if (isTable(el)) return true
+    if (isMedia(el) || !el.textContent.trim()) return false
+    if (!isText(el)) return kind(el) === 'box' && !isInvisible(el)
+    const text = document.createRange()
+    text.selectNodeContents(el)
+    return el.clientHeight - px(css(el).paddingTop) - px(css(el).paddingBottom) - text.getBoundingClientRect().height > Math.max(6, px(css(el).lineHeight) * 0.6)
+  }
+  const layoutOf = (el) => (css(el).display.includes('flex') ? (css(el).flexDirection.startsWith('column') ? 'justify-content' : 'align-items') : 'align-content')
+  function vertical(el) {
+    const value = isTable(el) ? css(el.querySelector('td, th') ?? el).verticalAlign : css(el).getPropertyValue(layoutOf(el))
+    return /center|middle/.test(value) ? 'middle' : /end|bottom/.test(value) ? 'bottom' : 'top'
+  }
+  function setVertical(where) {
+    for (const el of selected.filter((s) => !isLocked(s) && roomy(s))) {
+      if (isTable(el)) {
+        el.querySelectorAll('td, th').forEach((c) => setStyle(c, 'vertical-align', where))
+        continue
+      }
+      // En boks med afsnit i bliver til en søjle. Ren tekst skal blive ved med at være én tekst.
+      if (!/flex|grid/.test(css(el).display) && !isText(el)) Object.assign(el.style, { display: 'flex', flexDirection: 'column' })
+      const name = layoutOf(el)
+      setStyle(el, name, { top: 'start', middle: 'center', bottom: 'end' }[where].replace(/^(start|end)$/, name === 'align-content' ? '$1' : 'flex-$1'))
+    }
+    changed()
+  }
 
   // ---------- Udseende ----------
 
@@ -1490,9 +1689,10 @@
     for (const el of selected.filter((s) => !isLocked(s))) {
       for (const [name, value] of entries) {
         setStyle(el, name, value)
+        if (name === 'font-size' && isList(el)) for (const li of el.querySelectorAll('li')) if (css(li).fontSize !== css(el).fontSize) li.style.setProperty('font-size', 'inherit', 'important')
         if (TEXT_STYLES.includes(name) && !isMedia(el)) {
           for (const child of el.querySelectorAll('*')) {
-            if (isText(el) ? child.style.getPropertyValue(name) : hasText(child) && !child.closest('svg')) setStyle(child, name, value)
+            if (isList(el) ? css(child).getPropertyValue(name) !== css(el).getPropertyValue(name) && (child.tagName === 'LI' || child.style.getPropertyValue(name)) : isText(el) ? child.style.getPropertyValue(name) : hasText(child) && !child.closest('svg')) setStyle(child, name, value)
           }
         }
       }
@@ -1939,6 +2139,11 @@
       else if (el && selected.length === 1) startCrop(el)
     },
     cropReset: () => resetCrop(),
+    bullets: () => toggleList('UL'),
+    numbers: () => toggleList('OL'),
+    textTop: () => setVertical('top'),
+    textMiddle: () => setVertical('middle'),
+    textBottom: () => setVertical('bottom'),
     text() {
       if (tableOf()) startEditing((cell?.isConnected && tableOf().contains(cell) ? cell : null) ?? tableOf().querySelector('td, th'))
       else if (selected.length === 1 && isCode(selected[0])) send('openCode', { id: selected[0].getAttribute('data-code') })
@@ -2053,6 +2258,11 @@
       crop: selected.length === 1 && isCrop(el) ? { on: cropping === el, zoom: Math.round((cropRect(el).w / least(cropRect(el), ...inner(el))) * 100) } : null,
       cropable: selected.length === 1 && el.tagName === 'IMG' && !!el.naturalWidth,
       spot: selected.length === 1 && isSpot(el),
+      list: isList(el) ? el.tagName.toLowerCase() : '',
+      listable: selected.every((e) => isText(e) && !isCell(e)),
+      vertical: selected.every(roomy) ? vertical(el) : '',
+      link: (editing ? linkAt()?.getAttribute('href') : null) ?? (editing && range ? '' : el.getAttribute('data-link') ?? (el.tagName === 'A' ? el.getAttribute('href') : null) ?? ''),
+      linkText: !!editing && (!!range || !!linkAt()),
       step: selected.every((e) => stepOf(e) === stepOf(el)) ? stepOf(el) : -1,
       steps: usedSteps().length,
       motion: sfMotion(el),
@@ -2098,7 +2308,7 @@
       e.preventDefault()
       send('key', { key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey })
     }
-    if ((command && ['s', 'o', 'z', 'y', 'f', 'enter'].includes(key)) || e.key === 'F5') return forward()
+    if ((command && ['s', 'o', 'z', 'y', 'f', 'k', 'enter'].includes(key)) || e.key === 'F5') return forward()
     if (command && ['+', '=', '-', '0', '1'].includes(e.key)) return forward()
     if (cropping && (e.key === 'Escape' || e.key === 'Enter')) {
       e.preventDefault()
@@ -2116,6 +2326,18 @@
         const to = [...holder.querySelectorAll('td, th')][Math.max(0, at)]
         cell = to
         return startEditing(to)
+      }
+      if (/^(UL|OL)$/.test(editing.tagName)) {
+        const li = pointAt()
+        if (li && e.key === 'Tab') {
+          e.preventDefault()
+          return indent(li, e.shiftKey)
+        }
+        // Enter på et tomt punkt går et trin ud. På yderste trin sker der ikke noget.
+        if (li && e.key === 'Enter' && !e.shiftKey && !li.textContent.trim()) {
+          e.preventDefault()
+          return indent(li, true)
+        }
       }
       if (e.key === 'Escape') {
         e.preventDefault()
@@ -2265,7 +2487,11 @@
         select([el])
       }
     }
-    else if (m.type === 'cropZoom') zoomCrop(m.zoom)
+    else if (m.type === 'link') setLink(String(m.to ?? ''))
+    else if (m.type === 'spelling') {
+      spelling = !!m.on
+      editing?.setAttribute('spellcheck', String(spelling))
+    } else if (m.type === 'cropZoom') zoomCrop(m.zoom)
     else if (m.type === 'insertClip') pasteClip(m.html)
     else if (m.type === 'replaceImage' && selected[0]) {
       const el = selected[0]

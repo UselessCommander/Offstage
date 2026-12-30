@@ -119,6 +119,16 @@ export function usePresentation() {
       void closePrototype()
     })
   }, [])
+  /** Et link viser siden for publikum på samme måde som en prototype. Esc går tilbage til slidet. */
+  const openPage = useCallback((url: string) => {
+    if (!shown.current || isOpen.current) return
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    // Pladsen findes ikke på slidet, så vinduet kommer bare frem uden at vokse fra et billede.
+    void invoke('prototype_open', { page: { url, width: 1440, height: 810 }, slide: shown.current.id, index: 9999 }).catch((e) => {
+      console.error(e)
+      void closePrototype()
+    })
+  }, [])
   // Ét af vinduerne indlæser prototypen på forhånd, så den er klar, når der bliver klikket.
   const leading = !!view && getCurrentWindow().label === (view.dual ? 'presenter' : 'audience') && (!view.dual || view.connected)
   const currentId = current ? current.id : ''
@@ -179,6 +189,11 @@ export function usePresentation() {
       }
       if (ours && e.data?.offstage === 'code-input' && shown.current && Number.isFinite(e.data.x) && Number.isFinite(e.data.y)) {
         void emit('code-input', { from: own, slide: shown.current.id, id: String(e.data.id ?? ''), x: e.data.x, y: e.data.y })
+      }
+      if (ours && e.data?.offstage === 'link') {
+        const index = place.current.slides.findIndex((s) => s.id === e.data.slide)
+        if (index >= 0) void act(`goto:${index}`)
+        else if (/^https?:\/\//i.test(String(e.data.url ?? ''))) openPage(String(e.data.url))
       }
       if (ours && e.data?.offstage === 'own-go') {
         // En knap i oplægget selv førte til et andet af dets slides.

@@ -618,3 +618,6 @@ dialog.importer { width: min(1180px, 94vw); max-height: 94vh; }
 .zooming { display: flex; align-items: center; margin-right: 14px; color: var(--muted); }
 .zooming .menu > button { min-width: 58px; padding: 0 6px; background: none; color: inherit; font-weight: 400; font-variant-numeric: tabular-nums; }
 .zooming .menu > [role=menu] { top: auto; bottom: calc(100% + 6px); min-width: 200px; }
+.link-field { position: relative; }
+.link-field input { width: 100%; min-height: 34px; padding: 0 36px 0 10px; border: 0; border-radius: 6px; background: var(--field); }
+.link-field .tool { position: absolute; right: 0; top: 0; }

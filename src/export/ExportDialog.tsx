@@ -72,7 +72,7 @@ export function ExportDialog({ deck, index, sync, onClose, onDone }: Props) {
           const { picture, layout, boxes } = await shoot(slideUrl(deck, slide), format === 'pptx')
           if (format === 'pdf') {
             const { bytes, width, height } = await convert(picture, 'image/jpeg')
-            pages.push({ jpeg: bytes, width, height, slideWidth: slide.width ?? 1920, layout })
+            pages.push({ id: slide.id, jpeg: bytes, width, height, slideWidth: slide.width ?? 1920, layout })
           } else if (format === 'pptx') {
             const { bytes } = await convert(picture, 'image/jpeg')
             pptx.push({ jpeg: bytes, width: slide.width ?? 1920, boxes, notes: slide.notes, hidden: !!slide.hidden, transition: slide.transition })
