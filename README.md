@@ -136,6 +136,14 @@ I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 | Pile, Skift+pile | Flyt 1 eller 10 pixels |
 | Esc | Vælg boksen udenom |
 
+## Kode
+
+- **Kodeelementer:** Kode i menuen til venstre. HTML, CSS og JavaScript kører i en isoleret iframe (`srcdoc`, `sandbox="allow-scripts"`), starter forfra, når slidet vises, og stopper, når det forlades.
+- **Kode på et element:** fanen Kode i højre side. Koden får en kopi af elementet i variablen `element` og kører kun, mens der præsenteres. Fejler den, bliver elementet vist, som det er.
+- Præsentationens stil kan bruges: `--bg`, `--text`, `--accent`, `--accent-2`, `--accent-3`, `--font-heading`, `--font-body`.
+- **Snippets** ligger i appens egen mappe og kan deles som en `.snippets`-fil.
+- Kode, der ikke er skrevet eller godkendt på computeren, kører først, når du har sagt ja.
+
 ## Stil, ikoner og tabeller
 
 - **Elementer** har former, ikoner, opstillinger og tabeller. Ikonerne er fra [Lucide](https://lucide.dev) (ISC-licens) og ligger i appen.

@@ -390,6 +390,23 @@ progress { width: 100%; accent-color: var(--accent); }
 .hits button { display: grid; grid-template-columns: 62px minmax(0, 1fr); justify-content: start; gap: 8px; width: 100%; text-align: left; }
 .hits button span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .hits mark { background: color-mix(in srgb, var(--light) 55%, transparent); color: inherit; }
+.snippets { display: grid; gap: 12px; align-content: start; }
+.snippets h3 { margin: 6px 0 -4px; }
+.snippet-find { display: flex; gap: 6px; }
+.snippet-find input, .keep input { flex: 1; min-width: 0; height: 36px; padding: 0 11px; border: 0; border-radius: 6px; background: var(--field); }
+.snippets ul { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.snippets li { position: relative; min-width: 0; }
+.snippets .snip { flex-direction: column; align-items: stretch; gap: 6px; width: 100%; min-height: 0; padding: 0 0 8px; overflow: hidden; }
+.snippets .snip > span:last-child { padding: 0 8px; font-size: 12.5px; line-height: 1.25; text-align: left; white-space: normal; }
+.tiny { position: relative; display: block; height: 78px; overflow: hidden; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+.tiny iframe { position: absolute; left: 50%; top: 50%; border: 0; pointer-events: none; background: transparent; color-scheme: light; }
+.snippets li > .menu { position: absolute; right: 3px; top: 3px; }
+.snippets li > .menu > .tool { min-height: 26px; width: 26px; background: var(--panel); }
+.snippets .sure { position: absolute; inset: 0 0 auto; display: flex; align-items: center; gap: 5px; height: 78px; justify-content: center; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+.snippets .sure button { min-height: 28px; padding: 0 9px; }
+.keep { display: flex; gap: 6px; min-width: 0; }
+.incoming { display: grid; gap: 6px; max-height: 40vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.incoming li { display: flex; align-items: center; gap: 9px; }
 .playing { position: absolute; inset: 0; z-index: 3; background: var(--bg); }
 .element-code .code { width: 100%; height: 128px; margin: 0; background: var(--field); font-size: 12.5px; resize: vertical; }
 .element-code code { font: 12px ui-monospace, Consolas, monospace; color: var(--text); }

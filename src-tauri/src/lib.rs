@@ -15,6 +15,7 @@ mod present;
 mod protocol;
 mod prototype;
 mod snapshot;
+mod snippets;
 mod update;
 
 use deck::{Assets, Deck};
@@ -324,6 +325,11 @@ pub fn run() {
             add_media_file,
             add_media,
             share_assets,
+            snippets::snippet_list,
+            snippets::snippet_save,
+            snippets::snippet_delete,
+            snippets::snippet_export,
+            snippets::snippet_read,
             clipboard::clipboard_read,
             clipboard::clipboard_write,
             localize_fonts,

@@ -28,6 +28,26 @@ export const EXAMPLES: ({ name: string; text: string } & Code & CodeSize)[] = [
   },
 ]
 
+/** Effekter lægges på det, der allerede er på slidet. */
+export const EFFECTS_READY: { name: string; code: Code }[] = [
+  {
+    name: 'Bogstaver ét ad gangen',
+    code: {
+      html: '',
+      css: '.bogstav {\n  display: inline-block;\n  white-space: pre;\n  animation: ind .5s cubic-bezier(.2, .8, .2, 1) backwards;\n}\n@keyframes ind {\n  from { opacity: 0; transform: translateY(.6em); }\n}',
+      js: "// Fed og farvet tekst beholder sit udseende, og hvert ord holdes samlet.\nconst tekster = []\nconst find = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)\nwhile (find.nextNode()) tekster.push(find.currentNode)\nlet nr = 0\nfor (const tekst of tekster) {\n  const dele = tekst.data.split(/(\\s+)/).map((del) => {\n    if (!del.trim()) return del\n    const ord = document.createElement('span')\n    ord.style.display = 'inline-block'\n    for (const b of del) {\n      const s = document.createElement('span')\n      s.className = 'bogstav'\n      s.textContent = b\n      s.style.animationDelay = `${nr++ * 0.045}s`\n      ord.append(s)\n    }\n    return ord\n  })\n  tekst.replaceWith(...dele)\n}",
+    },
+  },
+  { name: 'Langsom zoom', code: { html: '', css: 'element {\n  animation: zoom 12s ease-out both;\n}\n@keyframes zoom {\n  to { transform: scale(1.12); }\n}', js: '' } },
+  { name: 'Løft, når musen er over', code: { html: '', css: 'element {\n  animation: op .25s ease-out both;\n}\n@keyframes op {\n  to { transform: translateY(-14px) scale(1.03); box-shadow: 0 24px 50px rgb(0 0 0 / .25); }\n}', js: '', start: 'hover' } },
+]
+/** Så en effekt kan vises i biblioteket: den bliver lagt på et lille eksempel. */
+export const effectPreview = ({ css, js }: Code): Code => ({
+  html: '<div class="sf-element">Offstage</div>',
+  css: `body{display:grid;place-content:center}.sf-element{padding:24px 40px;border-radius:10px;background:var(--accent);color:var(--bg);font:700 64px var(--font-heading)}\n${css.includes('{') ? css.replace(/(^|[\s,>+~(}])(element|:scope)(?=[\s,>+~:.#[{)])/g, '$1.sf-element') : `.sf-element{${css}}`}`,
+  js: js.trim() ? `(async (element) => {\n${js}\n})(document.querySelector('.sf-element'))` : '',
+})
+
 export const codeHtml = (id: string, { width, height }: CodeSize) =>
   `<div data-code-box="" data-code="${id}" style="position:absolute;margin:0;width:${width}px;height:${height}px"></div>`
 

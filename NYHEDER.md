@@ -2,6 +2,16 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.9.0
+
+- **Snippets.** Gem et kodeelement eller en effekt med Gem som snippet, og brug det i alle dine præsentationer. Biblioteket ligger under Kode i menuen til venstre med søgning og små visninger.
+- Elementer bliver sat ind på slidet. Effekter lægges på det, du har valgt.
+- Tre færdige effekter følger med: bogstaver ét ad gangen, langsom zoom og løft, når musen er over.
+- Eksportér dine snippets til en fil, og importér dem på en anden computer.
+- Farver og skrifttyper i koden rammer præsentationens egen stil bedre.
+
+I Kollab skal alle have 1.9.
+
 ## 1.8.0
 
 - **Kode på alt.** Vælg en tekst, et billede eller en form, og åbn fanen Kode i højre side. Der er plads til CSS og JavaScript.

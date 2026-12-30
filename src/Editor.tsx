@@ -16,6 +16,7 @@ import { useData } from './data/useData'
 import { CodeDialog } from './code/CodeDialog'
 import { CodePanel } from './code/CodePanel'
 import { codeHtml, type CodeSize } from './code/examples'
+import { useSnippets } from './code/useSnippets'
 import { ElementCode } from './code/ElementCode'
 import { varsOf } from './code/look'
 import { approve, codesIn, unknownIn } from './code/trust'
@@ -118,6 +119,7 @@ export function Editor() {
   useFonts(collab.status === 'guest' ? null : ready, rewrite, setMessage)
   const data = useData(setMessage)
   const updates = useUpdate()
+  const snippets = useSnippets(setMessage)
   const [side, setSide] = useState<Side | null>('slides')
   /** Alt andet end slides, kommentarer og AI arbejder på lærredet. */
   const openSide = (next: Side | null) => {
@@ -419,7 +421,7 @@ export function Editor() {
   const asked = useRef(false)
   forget.current = () => { trusted.current = false; asked.current = false }
   const codeOn = !unknown.length || trusted.current
-  const codeVars = useMemo(() => (deck && hasCodes(deck) ? varsOf(deck) : ''), [deck])
+  const codeVars = useMemo(() => (deck && (side === 'code' || hasCodes(deck)) ? varsOf(deck) : ''), [deck, side])
   useEffect(() => { if (unknown.length && trusted.current) approve(unknown) }, [unknown])
   // Lige åbnet: Rust har præsentationen, men ikke dens farver og svaret på, om koden må køre.
   const bare = !!deck && ready === deck && hasCodes(deck) && !sentLooks.has(deck)
@@ -439,6 +441,8 @@ export function Editor() {
   const codes = slide?.codes
   const showCodes = (first = false) => canvas.current?.send('codes', { codes: codes ?? {}, vars: codeVars, run: codeOn, first })
   useEffect(() => showCodes(), [codes, codeVars, codeOn, codeAllowed])
+  /** Den isolerede side, som kode i editoren kører i. */
+  const codeHost = ready && slide ? `${editUrl(ready, slide).replace('&edit', '')}&code` : ''
   const newCode = (code: Code & CodeSize, openIt: boolean) => attempt(async () => {
     if (!slide) return
     const id = (await invoke<string>('create_id')).slice(0, 12)
@@ -836,7 +840,7 @@ export function Editor() {
     if (side === 'elements') return <Elements colors={elementColors()} onInsert={(html, many) => insertHtml(html, {}, many ? 'insertMany' : 'insert')} />
     if (side === 'media') return <MediaPanel slides={slides} source={slide.source} onPick={insertMedia} onPrototype={() => setModal({ kind: 'prototype', current: null })} onInsert={addMedia} />
     if (side === 'data') return <DataPanel data={data} deck={deck} onInsert={insertChart} onSlides={chartSlides} onImport={importData} onUpdate={updateData} onSpread={spreadData} />
-    if (side === 'code') return <CodePanel onInsert={newCode} />
+    if (side === 'code') return <CodePanel snippets={snippets} host={codeHost} vars={codeVars} canApply={mode === 'edit' && info?.count === 1 && info.kind !== 'code' && !info.locked} onInsert={newCode} onApply={(code) => { setElementCode(code); canvas.current?.focus() }} />
     if (side === 'style') return <StylePanel deck={deck} paper={canvasState?.paper} onChange={store.changeOutside} />
     if (side === 'layers') return <LayersPanel layers={canvasState?.layers ?? []} onSelect={(path, add) => canvas.current?.send('select', { path, add })} onMenu={(x, y) => setMenu({ x, y, on: 'canvas' })} />
     if (side === 'ai') return <AiPanel ai={ai} />
@@ -1068,7 +1072,8 @@ export function Editor() {
                 {canvasState && (
                   <Panel elementCode={(
                     <ElementCode code={slide.codes?.[info?.code ?? ''] ?? null} error={playError?.id === info?.code ? playError : null} playing={!!playCode} run={codeOn}
-                      onChange={setElementCode} onPlay={() => info?.code && playElement(info.code)} onRemove={() => setElementCode(null)} onAllow={allowCode} />
+                      onChange={setElementCode} onPlay={() => info?.code && playElement(info.code)} onRemove={() => setElementCode(null)} onAllow={allowCode}
+                      onKeep={(name) => { const code = slide.codes?.[info?.code ?? '']; if (code) void snippets.keep([{ name, kind: 'effect', code: { ...code, html: '' }, width: 480, height: 200 }]) }} />
                   )} codeError={codeErrors[info?.code ?? '']} codeOn={codeOn} onAllowCode={allowCode} state={canvasState} canvas={() => canvas.current} onReplaceImage={replaceImage} onPrototype={onPrototype} chart={chartSection}
                     slide={<SlideSettings deck={deck} slide={slide} index={index} state={canvasState} onSlide={(part) => edit(part, '')} onDeck={change} onCanvas={(type, data) => canvas.current?.send(type, data)} />} />
                 )}
@@ -1114,14 +1119,26 @@ export function Editor() {
       {modal?.kind === 'code' && slide?.codes?.[modal.id] && ready && (
         <CodeDialog
           code={slide.codes[modal.id]}
-          host={`${editUrl(ready, slide).replace('&edit', '')}&code`}
+          host={codeHost}
           vars={codeVars}
           run={codeOn}
           size={{ w: Math.max(40, info?.code === modal.id ? info.w : 800), h: Math.max(40, info?.code === modal.id ? info.h : 450) }}
           onChange={(code) => store.setCode(slide.id, modal.id, code, `code${modal.id}`)}
           onAllow={allowCode}
+          onKeep={(name) => {
+            const scale = Number(slide.html.match(new RegExp(`data-code="${modal.id}"[^>]*data-code-scale="([\\d.]+)"|data-code-scale="([\\d.]+)"[^>]*data-code="${modal.id}"`))?.slice(1).find(Boolean)) || 1
+            const full = 1920 / (slide.width ?? 1920) / scale
+            void snippets.keep([{ name, kind: 'element', code: slide.codes![modal.id], width: Math.round((info?.w ?? 800) * full), height: Math.round((info?.h ?? 450) * full) }])
+          }}
           onClose={close}
         />
+      )}
+      {snippets.incoming && (
+        <Dialog title={snippets.incoming.length === 1 ? 'Importér snippet' : `Importér ${snippets.incoming.length} snippets`} onClose={snippets.refuse}>
+          <ul className="incoming">{snippets.incoming.map((s, i) => <li key={i}><Icon name={s.kind === 'effect' ? 'wand' : 'code'} />{s.name}<span className="muted">{s.kind === 'effect' ? 'Effekt' : 'Element'}</span></li>)}</ul>
+          <p>Der er kode i dem. Importér dem kun, hvis du stoler på den, du har fået filen fra.</p>
+          <div className="row"><button className="primary" onClick={snippets.accept}><Icon name="check" />Importér</button><button onClick={snippets.refuse}>Annullér</button></div>
+        </Dialog>
       )}
       {modal?.kind === 'code-ask' && (
         <Dialog title="Skal koden i præsentationen køre?" onClose={close}>

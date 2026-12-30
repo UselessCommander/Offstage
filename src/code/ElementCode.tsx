@@ -2,13 +2,13 @@ import type { CodeError } from '../Canvas'
 import type { Code } from '../deck'
 import { SharedTextarea } from '../SharedTextarea'
 import { Icon } from '../ui/Icon'
-import { indent } from './CodeDialog'
+import { indent, KeepSnippet } from './CodeDialog'
 
 export const EMPTY: Code = { html: '', css: '', js: '' }
 const STARTS = [['show', 'Når slidet vises'], ['next', 'Ved næste klik i præsentationen'], ['click', 'Ved klik på elementet'], ['hover', 'Når musen er over elementet']] as const
 
 /** Fanen Kode på almindelige elementer: CSS og JavaScript, der kører, når der præsenteres. */
-export function ElementCode({ code, error, playing, run, onChange, onPlay, onRemove, onAllow }: {
+export function ElementCode({ code, error, playing, run, onChange, onPlay, onRemove, onAllow, onKeep }: {
   code: Code | null
   error: CodeError | null
   playing: boolean
@@ -18,6 +18,7 @@ export function ElementCode({ code, error, playing, run, onChange, onPlay, onRem
   onPlay: () => void
   onRemove: () => void
   onAllow: () => void
+  onKeep: (name: string) => void
 }) {
   const now = code ?? EMPTY
   const has = !!(now.css.trim() || now.js.trim())
@@ -43,6 +44,7 @@ export function ElementCode({ code, error, playing, run, onChange, onPlay, onRem
         {!run && has ? <button onClick={onAllow}><Icon name="check" />Godkend koden</button> : (
           <button className={playing ? '' : 'strong'} disabled={!has} onClick={onPlay}><Icon name={playing ? 'stop' : 'play'} />{playing ? 'Stop og nulstil' : 'Afspil'}</button>
         )}
+        {has && <KeepSnippet onKeep={onKeep} />}
         {code && <button onClick={onRemove}><Icon name="trash" />Fjern koden</button>}
         {error && <p className="alert" role="alert"><strong>{error.line > 0 ? `Fejl på linje ${error.line}: ` : 'Fejl: '}</strong>{error.message}</p>}
         <p className="muted">Koden ændrer aldrig det, der er gemt. Du kan stadig rette teksten eller skifte billedet.</p>

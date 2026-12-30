@@ -11,7 +11,7 @@ const PARTS = [['html', 'HTML'], ['css', 'CSS'], ['js', 'JavaScript']] as const
 type Part = (typeof PARTS)[number][0]
 
 /** Skriv HTML, CSS og JavaScript, og se det med det samme. Alt bliver gemt, mens du skriver. */
-export function CodeDialog({ code, host, vars, run, size, onChange, onAllow, onClose }: {
+export function CodeDialog({ code, host, vars, run, size, onChange, onAllow, onKeep, onClose }: {
   code: Code
   /** Adressen på den isolerede side, koden kører i. */
   host: string
@@ -20,6 +20,7 @@ export function CodeDialog({ code, host, vars, run, size, onChange, onAllow, onC
   size: { w: number; h: number }
   onChange: (code: Code) => void
   onAllow: () => void
+  onKeep: (name: string) => void
   onClose: () => void
 }) {
   const [part, setPart] = useState<Part>('html')
@@ -44,8 +45,61 @@ export function CodeDialog({ code, host, vars, run, size, onChange, onAllow, onC
         <Preview code={code} host={host} vars={vars} run={run} size={size} onAllow={onAllow} />
       </div>
       <p className="muted">{said || <>Præsentationens stil: <code>{VARS.map((v) => `var(${v})`).join('  ')}</code></>}</p>
-      <div className="row"><button className="primary" onClick={onClose}><Icon name="check" />Færdig</button></div>
+      <div className="row"><button className="primary" onClick={onClose}><Icon name="check" />Færdig</button><KeepSnippet onKeep={onKeep} /></div>
     </Dialog>
+  )
+}
+
+/** Gem som snippet: knappen bliver til et felt til navnet. */
+export function KeepSnippet({ disabled, onKeep }: { disabled?: boolean; onKeep: (name: string) => void }) {
+  const [name, setName] = useState<string | null>(null)
+  const [kept, setKept] = useState(false)
+  useEffect(() => {
+    if (!kept) return
+    const timer = setTimeout(() => setKept(false), 2500)
+    return () => clearTimeout(timer)
+  }, [kept])
+  if (name === null) return <button disabled={disabled} onClick={() => setName('')}><Icon name={kept ? 'check' : 'save'} />{kept ? 'Gemt under Kode' : 'Gem som snippet'}</button>
+  const done = () => {
+    if (!name.trim()) return
+    onKeep(name.trim())
+    setName(null)
+    setKept(true)
+  }
+  return (
+    <form className="keep" onSubmit={(e) => { e.preventDefault(); done() }} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setName(null) } }}>
+      <input autoFocus aria-label="Navn på snippet" placeholder="Navn" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+      <button disabled={!name.trim()}>Gem</button>
+    </form>
+  )
+}
+
+/** Lille visning i biblioteket. Koden kører kun, mens musen er over den. */
+export function Tiny({ code, host, vars, size }: { code: Code; host: string; vars: string; size: { w: number; h: number } }) {
+  const frame = useRef<HTMLIFrameElement>(null)
+  const box = useRef<HTMLSpanElement>(null)
+  const [ready, setReady] = useState(false)
+  const [near, setNear] = useState(false)
+  const [run, setRun] = useState(false)
+  const [scale, setScale] = useState(0)
+  useEffect(() => {
+    const el = box.current!
+    setScale(Math.min(el.clientWidth / size.w, el.clientHeight / size.h) * 0.92)
+    const observer = new IntersectionObserver(([entry]) => { setNear(entry.isIntersecting); if (!entry.isIntersecting) setReady(false) }, { rootMargin: '200px' })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [size.w, size.h])
+  useEffect(() => {
+    const receive = (e: MessageEvent) => { if (e.source === frame.current?.contentWindow && e.data?.offstage === 'code' && e.data.type === 'host') setReady(true) }
+    addEventListener('message', receive)
+    return () => removeEventListener('message', receive)
+  }, [])
+  const text = JSON.stringify([code.html, code.css, code.js])
+  useEffect(() => { if (ready) frame.current?.contentWindow?.postMessage({ offstage: 'code-run', code, vars, run }, '*') }, [ready, text, vars, run])
+  return (
+    <span className="tiny" ref={box} onPointerEnter={() => setRun(true)} onPointerLeave={() => setRun(false)}>
+      {near && <iframe ref={frame} src={host} title="" tabIndex={-1} aria-hidden sandbox="allow-scripts" style={{ width: size.w, height: size.h, transform: `translate(-50%, -50%) scale(${scale})` }} />}
+    </span>
   )
 }
 
