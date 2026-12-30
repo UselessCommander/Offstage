@@ -13,7 +13,11 @@ jobs:
         with: { node-version: 22 }
       - shell: pwsh
         run: |
-          gh release download v1.12.0 -p '*.exe' -D Installation
+          npm ci
+          npm run build
+          cargo test --manifest-path src-tauri/Cargo.toml spelling
+          if ($LASTEXITCODE) { throw 'Testen fejlede' }
+          npm run installer
           $f = (Get-ChildItem Installation/*.exe)[0].FullName
           Start-Process -Wait $f -ArgumentList '/S'
           ./proev/koer.ps1
