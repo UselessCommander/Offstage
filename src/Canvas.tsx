@@ -1,13 +1,13 @@
 import { type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 
-import { heightFor, widthOf } from './deck'
+import { type Code, heightFor, widthOf } from './deck'
 import type { CanvasChange } from './useDeck'
 
 export type Info = {
   count: number
   /** Hele ting, der kan flyttes. En gruppe tæller som én. */
   units: number
-  kind: 'text' | 'image' | 'video' | 'svg' | 'box' | 'prototype' | 'chart' | 'table' | 'mixed'
+  kind: 'text' | 'image' | 'video' | 'svg' | 'box' | 'prototype' | 'chart' | 'table' | 'code' | 'mixed'
   hasText: boolean
   /** Kan slet ikke ændres. */
   locked: boolean
@@ -45,6 +45,8 @@ export type Info = {
   prototype: { url: string; size: string } | null
   /** Diagrammets tal og udseende som JSON. */
   chart: string | null
+  /** Koden, elementet peger på. */
+  code: string
   /** Klikkets nummer. 0 er altid synlig, og -1 er forskellige numre. */
   step: number
   steps: number
@@ -76,6 +78,7 @@ export type CanvasApi = {
   send: (type: string, data?: Record<string, unknown>) => void
   focus: () => void
 }
+export type CodeError = { message: string; line: number }
 export type Clip = { html: string; system: boolean }
 
 type Props = {
@@ -102,6 +105,10 @@ type Props = {
   onMenu: (x: number, y: number) => void
   onTable: (rows: string[][]) => void
   onThread: (id: string) => void
+  /** Koden til en kopi af et kodeelement. */
+  onCodeNew: (id: string, code: Code) => void
+  onOpenCode: (id: string) => void
+  onCodeErrors: (errors: Record<string, CodeError>) => void
   onFailed: (message: string) => void
 }
 
@@ -154,6 +161,9 @@ export function Canvas({ ref, url, html, source, revision, clip, ...on }: Props)
         on.onMenu(r.left + m.x * s, r.top + m.y * s)
       }
       else if (m.type === 'thread') on.onThread(m.id)
+      else if (m.type === 'codeNew') on.onCodeNew(m.id, m.code)
+      else if (m.type === 'openCode') on.onOpenCode(m.id)
+      else if (m.type === 'codeErrors') on.onCodeErrors(m.errors)
       else if (m.type === 'table') on.onTable(m.rows)
       else if (m.type === 'failed') on.onFailed(m.message)
     }

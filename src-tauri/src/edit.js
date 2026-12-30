@@ -37,7 +37,8 @@
   const inside = (el) => roots().some((r) => r.contains(el))
   const isChart = (el) => el.hasAttribute('data-chart')
   const isPrototype = (el) => el.hasAttribute('data-prototype')
-  const isMedia = (el) => /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName) || isPrototype(el) || isChart(el)
+  const isCode = (el) => el.hasAttribute('data-code-box')
+  const isMedia = (el) => /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName) || isPrototype(el) || isChart(el) || isCode(el)
   /** Skaleres som tekst: hjørnerne ændrer størrelsen, og siderne ændrer bredden. */
   const isFlowing = (el) => isText(el) || isChart(el) || isTable(el)
   const isTable = (el) => el.tagName === 'TABLE'
@@ -49,7 +50,7 @@
   const isLocked = (el) => !!el.closest('[data-locked]:not([data-locked="position"])')
   /** Står fast. Er det kun positionen, der er låst, kan indholdet stadig rettes. */
   const isFixed = (el) => !!el.closest('[data-locked]')
-  const kind = (el) => (isPrototype(el) ? 'prototype' : isChart(el) ? 'chart' : isTable(el) ? 'table' : el.tagName === 'svg' ? 'svg' : /^(IMG|PICTURE)$/.test(el.tagName) ? 'image' : el.tagName === 'VIDEO' ? 'video' : isText(el) ? 'text' : 'box')
+  const kind = (el) => (isCode(el) ? 'code' : isPrototype(el) ? 'prototype' : isChart(el) ? 'chart' : isTable(el) ? 'table' : el.tagName === 'svg' ? 'svg' : /^(IMG|PICTURE)$/.test(el.tagName) ? 'image' : el.tagName === 'VIDEO' ? 'video' : isText(el) ? 'text' : 'box')
 
   function html() {
     const box = document.createElement('div')
@@ -253,11 +254,13 @@
     const flow = style.position === 'relative'
     const margins = [px(style.marginRight), px(style.marginBottom)]
     const text = isFlowing(el)
+    const zoom = isCode(el) ? Number(el.getAttribute('data-code-scale')) || 1 : 0
     const fonts = isChart(el) || el instanceof SVGElement ? [[el, px(css(el).fontSize), px(css(el).lineHeight)]] : [el, ...el.querySelectorAll('*')].map((e) => [e, px(css(e).fontSize), px(css(e).lineHeight)])
     if (flow) el.style.flexShrink = '0'
     /** sx/sy: hvilken side der trækkes i. Modsatte side bliver stående. */
     return (w, h, sx, sy, fontScale = 1) => {
-      if (fontScale !== 1) {
+      if (zoom && fontScale !== 1) el.setAttribute('data-code-scale', String(Math.round(zoom * fontScale * 1000) / 1000))
+      else if (fontScale !== 1) {
         for (const [e, size, line] of fonts) {
           if (e === el || size !== px(css(e.parentElement).fontSize) / fontScale) e.style.fontSize = `${round(size * fontScale)}px`
           if (e === el && line) e.style.lineHeight = String(Math.round((line / size) * 1000) / 1000)
@@ -297,6 +300,7 @@
     .margin{border:calc(1.5px/var(--s)) dashed #d6457e99}
     .margin.hit{border:calc(2.5px/var(--s)) solid #d6457e}
     .step.auto{background:#b4762a}
+    .step.broken{transform:none;left:auto;right:0;top:0;background:#c0392b;white-space:nowrap}
     .handle{pointer-events:auto;touch-action:none;width:calc(11px/var(--s));height:calc(11px/var(--s));margin:calc(-5.5px/var(--s));background:#fff;border:calc(1.5px/var(--s)) solid #1a8f6d;border-radius:calc(2px/var(--s))}
     .handle::after{content:'';position:absolute;inset:calc(-6px/var(--s))}
     .rotate{border-radius:50%;cursor:grab}
@@ -333,6 +337,7 @@
     drawSteps()
     drawAuto()
     drawPins()
+    drawBroken()
     for (const at of opened) {
       const list = typeof at === 'string' ? members(at) : [at]
       if (!list.length) continue
@@ -559,6 +564,78 @@
     if (m.effect || m.from || m.time !== undefined || m.loop) preview(false)
   }
 
+  // ---------- Kode ----------
+
+  /** Koden til slidet, som appen sender. Den ligger ikke i HTML'en. */
+  let codes = {}
+  let codeLook = { vars: '', run: false }
+  const hosts = new WeakMap()
+  const broken = new Map()
+  let codeTimer = 0
+  /** Hvert kodeelement har sin egen isolerede side. Den tager ikke imod klik, så elementet kan trækkes. */
+  function runCodes() {
+    for (const el of document.querySelectorAll('[data-code-box]')) {
+      const id = el.getAttribute('data-code')
+      const code = codes[id]
+      if (!inside(el) || !code) continue
+      const root = sfCodeRoot(el)
+      let host = hosts.get(el)
+      if (!host?.frame.isConnected) {
+        const frame = sfCodeFrame(el, 'allow-scripts')
+        frame.inert = true
+        frame.tabIndex = -1
+        frame.style.pointerEvents = 'none'
+        frame.src = `${location.pathname}?v=1&code`
+        host = { frame, sent: '', ready: false, id }
+        hosts.set(el, host)
+        root.append(frame)
+      }
+      host.id = id
+      sfCodeSize(el, host.frame)
+      const next = JSON.stringify([code, codeLook])
+      if (host.ready && host.sent !== next) {
+        host.sent = next
+        if (broken.delete(id)) sendErrors()
+        host.frame.contentWindow.postMessage({ offstage: 'code-run', code, ...codeLook }, '*')
+      }
+    }
+  }
+  const sendErrors = () => send('codeErrors', { errors: Object.fromEntries(broken) })
+  const hostOf = (source) => [...document.querySelectorAll('[data-code-box]')].map((el) => hosts.get(el)).find((h) => h?.frame.contentWindow === source)
+  addEventListener('message', (e) => {
+    if (e.data?.offstage !== 'code') return
+    const host = hostOf(e.source)
+    if (!host) return
+    if (e.data.type === 'host') {
+      host.ready = true
+      host.sent = ''
+      runCodes()
+    } else if (e.data.type === 'error' && !broken.has(host.id)) {
+      broken.set(host.id, { message: String(e.data.message), line: Number(e.data.line) || 0 })
+      sendErrors()
+      draw()
+    }
+  })
+  /** Mens der bliver skrevet, ventes der på en pause, før koden starter forfra. */
+  function setCodes(m) {
+    codes = m.codes
+    codeLook = { vars: m.vars, run: m.run }
+    clearTimeout(codeTimer)
+    codeTimer = setTimeout(runCodes, m.first ? 0 : 450)
+    draw()
+  }
+  /** Fejl kan kun ses her i editoren. */
+  function drawBroken() {
+    for (const el of broken.size ? document.querySelectorAll('[data-code]') : []) {
+      if (!inside(el) || !broken.has(el.getAttribute('data-code'))) continue
+      const b = box(el)
+      const tag = document.createElement('div')
+      tag.className = 'step broken'
+      tag.textContent = 'Fejl i koden'
+      shape('', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle).append(tag)
+    }
+  }
+
   // ---------- Kommentarer ----------
 
   let threads = []
@@ -650,7 +727,7 @@
   function pick(target) {
     let el = target instanceof Element ? target : target?.parentElement
     if (!el || !inside(el)) return null
-    el = el.closest('[data-prototype], [data-chart]') ?? el.closest('table') ?? el.closest('svg')?.parentElement?.closest('svg') ?? el.closest('svg') ?? el.closest('picture') ?? el
+    el = el.closest('[data-prototype], [data-chart], [data-code-box]') ?? el.closest('table') ?? el.closest('svg')?.parentElement?.closest('svg') ?? el.closest('svg') ?? el.closest('picture') ?? el
     while (el.parentElement && !isMedia(el) && css(el).display.startsWith('inline') && isText(el.parentElement) && inside(el.parentElement)) el = el.parentElement
     if (el === slideRoot() || isBackdrop(el) || isInvisible(el) || isLocked(el)) return null
     return el
@@ -894,7 +971,7 @@
         h = Math.min(h, Math.max(4, mostH))
       }
       if (text) resize(w, null, sx, sy, corner ? w / from.w : 1)
-      else resize(sx || keepRatio ? w : null, sy || keepRatio ? h : null, sx, sy)
+      else resize(sx || keepRatio ? w : null, sy || keepRatio ? h : null, sx, sy, isCode(el) && keepRatio ? w / from.w : 1)
     }, () => changed())
   }
 
@@ -906,7 +983,7 @@
       const [mostW, mostH] = ev.metaKey || ev.ctrlKey ? [Infinity, Infinity] : roomFor(from, sx, sy)
       const s = Math.max(0.05, Math.min(Math.max((from.width + sx * dx) / from.width, (from.height + sy * dy) / from.height), mostW / from.width, mostH / from.height))
       for (const [el, resize, b] of items) {
-        resize(b.w * s, isFlowing(el) ? null : b.h * s, 0, 0, isFlowing(el) || el.textContent.trim() ? s : 1)
+        resize(b.w * s, isFlowing(el) ? null : b.h * s, 0, 0, isFlowing(el) || isCode(el) || el.textContent.trim() ? s : 1)
         centerAt(el, anchor.x + (b.cx - anchor.x) * s, anchor.y + (b.cy - anchor.y) * s)
       }
     }, () => changed())
@@ -976,6 +1053,7 @@
     enter(el)
     select([el])
     if (isText(el)) startEditing(el, e)
+    else if (isCode(el)) send('openCode', { id: el.getAttribute('data-code') })
     else if (isTable(el)) {
       cell = cellAt(document.elementFromPoint(e.clientX, e.clientY)) ?? el.querySelector('td, th')
       if (cell) startEditing(cell, e)
@@ -1149,6 +1227,25 @@
       setGroups(e, groupsOf(e).map((g) => (ids[g] ??= newId())))
       e.removeAttribute('data-locked')
     }
+    // Kopien får sin egen kode, så den ene kan rettes uden den anden.
+    for (const e of [el, ...el.querySelectorAll('[data-code]')]) {
+      const old = e.getAttribute('data-code')
+      const code = pastedCode(e) ?? codes[old]
+      if (!old || !code) continue
+      const id = newId()
+      e.setAttribute('data-code', id)
+      codes = { ...codes, [id]: code }
+      send('codeNew', { id, code })
+    }
+  }
+  /** Koden følger med på udklipsholderen, så den også kommer med til en anden præsentation. */
+  function pastedCode(el) {
+    const text = el.getAttribute('data-code-copy')
+    el.removeAttribute('data-code-copy')
+    try {
+      const c = JSON.parse(text)
+      return c && Object.fromEntries(['html', 'css', 'js', 'start'].map((k) => [k, typeof c[k] === 'string' ? c[k] : '']))
+    } catch { return null }
   }
   function duplicate(offset = 30, save = true) {
     const groups = {}
@@ -1164,7 +1261,7 @@
       return copy
     })
     select(copies)
-    if (save) changed()
+    if (save) changed('copy')
   }
   const newId = () => Math.random().toString(36).slice(2, 9)
 
@@ -1191,6 +1288,8 @@
       }
       TEMPORARY.forEach((a) => target.removeAttribute(a))
       target.removeAttribute('data-comments')
+      const code = codes[original.getAttribute('data-code')]
+      if (code) target.setAttribute('data-code-copy', JSON.stringify(code))
       target.removeAttribute('class')
       target.removeAttribute('id')
     })
@@ -1221,7 +1320,7 @@
       return el
     })
     select(added)
-    changed()
+    changed('copy')
   }
 
   /** Et langt spørgsmål skal kunne være på slidet med det samme. */
@@ -1243,6 +1342,7 @@
       if (px(css(el).fontSize) < least) el.style.fontSize = `${least}px`
     }
     if (isChart(el) || isTable(el)) fit(el)
+    if (isCode(el)) runCodes()
     const settle = () => {
       const natural = el.naturalWidth || el.videoWidth
       if (natural) {
@@ -1254,7 +1354,7 @@
       if (margin && isFlowing(el) && el.offsetWidth > W - 2 * margin.x) setWidth(el, W - 2 * margin.x)
       centerAt(el, W / 2, H / 2)
       select([el])
-      changed()
+      changed(isCode(el) ? 'copy' : '')
       if (edit) startEditing(el)
     }
     if (el.tagName === 'IMG' || el.tagName === 'VIDEO') {
@@ -1516,6 +1616,7 @@
     },
     text() {
       if (tableOf()) startEditing((cell?.isConnected && tableOf().contains(cell) ? cell : null) ?? tableOf().querySelector('td, th'))
+      else if (selected.length === 1 && isCode(selected[0])) send('openCode', { id: selected[0].getAttribute('data-code') })
       else if (selected.length === 1 && isText(selected[0])) startEditing(selected[0])
     },
     front: () => order('front'),
@@ -1547,6 +1648,7 @@
     const type = kind(el)
     if (type === 'text') return el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40) || 'Tom tekst'
     if (type === 'prototype') return 'Prototype'
+    if (type === 'code') return 'Kode'
     if (type === 'chart') return `Diagram: ${(el.getAttribute('aria-label') ?? '').split('. ')[0].slice(0, 32)}`
     if (type === 'box') {
       const words = (el.innerText ?? el.textContent).trim().replace(/\s+/g, ' ').slice(0, 28)
@@ -1627,6 +1729,7 @@
       motion: sfMotion(el),
       parts: selected.length === 1 && sfParts(el).length > 1 ? (el.hasAttribute('data-parts') ? 'on' : 'off') : '',
       chart: isChart(el) ? el.getAttribute('data-chart') : null,
+      code: el.getAttribute('data-code') ?? '',
       prototype: isPrototype(el) ? { url: el.dataset.prototype, size: el.dataset.size ?? '1440x900' } : null,
     }
   }
@@ -1639,6 +1742,7 @@
     selected = selected.filter((el) => el.isConnected)
     for (const at of opened) if (typeof at === 'string' ? !members(at).length : !at.isConnected) opened.delete(at)
     draw()
+    runCodes()
     const back = backgroundTarget()
     send('state', {
       selection: live ? selected.map(pathOf) : [],
@@ -1787,6 +1891,12 @@
     else if (m.type === 'insert') insert(m.html, m.edit)
     else if (m.type === 'put') put(m.html, m.plain, false)
     else if (m.type === 'clip') clip = m.clip
+    else if (m.type === 'codes') setCodes(m)
+    else if (m.type === 'codeRestart') {
+      const host = selected[0] && hosts.get(selected[0])
+      if (host) host.sent = ''
+      runCodes()
+    }
     else if (m.type === 'insertMany') insertMany(m.html)
     else if (m.type === 'step') setStep(m)
     else if (m.type === 'preview') preview(m.all)

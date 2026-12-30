@@ -160,6 +160,91 @@
     }
   },
   {
+    "name": "set_code",
+    "title": "Create or change a code element",
+    "description": "Put a live element made of HTML, CSS and JavaScript on a slide, for example a counter, an animated heading or an interactive figure. It runs isolated in its own transparent page, starts over when the slide is shown and stops when it is left. Leave out `code` to create one; give it to change one, and parts you leave out are kept. get_slide shows the code of existing elements.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Slide id from get_presentation."
+        },
+        "code": {
+          "type": "string",
+          "description": "Id of an existing code element. Leave out to create a new one."
+        },
+        "html": {
+          "type": "string",
+          "description": "What goes inside <body>."
+        },
+        "css": {
+          "type": "string",
+          "description": "CSS without <style>. The body fills the element. Use var(--bg), var(--text), var(--accent), var(--accent-2), var(--accent-3), var(--font-heading) and var(--font-body) to match the presentation."
+        },
+        "js": {
+          "type": "string",
+          "description": "JavaScript without <script>. Runs after the HTML is in place. It cannot reach the rest of the slide, and slides must work offline, so do not load libraries or fetch data."
+        },
+        "x": {
+          "type": "number",
+          "description": "Left edge in slide pixels, for a new element."
+        },
+        "y": {
+          "type": "number",
+          "description": "Top edge in slide pixels, for a new element."
+        },
+        "width": {
+          "type": "number",
+          "description": "Width in slide pixels, for a new element. Default 800."
+        },
+        "height": {
+          "type": "number",
+          "description": "Height in slide pixels, for a new element. Default 450."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "remove_code",
+    "title": "Remove a code element",
+    "description": "Remove a code element from a slide.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Slide id from get_presentation."
+        },
+        "code": {
+          "type": "string",
+          "description": "Id of the code element, from get_slide."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "code"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "edit_style",
     "title": "Change shared CSS",
     "description": "Change the CSS that a slide shares with the slides it came with, so it affects all of them. Give old_text and new_text to replace one exact piece, or only new_text to add CSS rules at the end.",

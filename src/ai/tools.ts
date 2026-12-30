@@ -1,6 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import { withCamera } from '../camera'
-import { type Deck, heightFor, type Slide, slideUrl } from '../deck'
+import { codeHtml } from '../code/examples'
+import { VARS } from '../code/look'
+import { approve } from '../code/trust'
+import { type Code, type Deck, heightFor, type Slide, slideUrl } from '../deck'
 import type { useDeck } from '../useDeck'
 
 type Store = ReturnType<typeof useDeck>
@@ -80,6 +83,7 @@ export function makeTools(store: () => Store, selected: () => string | undefined
         `--- HTML ---\n${shorten(slide.html)}`,
         `--- NOTES ---\n${slide.notes || '(none)'}`,
         slide.comments?.length && `--- COMMENTS (from people, about this slide) ---\n${open(slide).map((c) => `[${c.id}] ${c.author}: ${c.text}${(slide.comments ?? []).filter((r) => r.to === c.id).map((r) => `\n  reply from ${r.author}: ${r.text}`).join('')}`).join('\n') || '(all are resolved)'}`,
+        slide.codes && `--- CODE ELEMENTS (elements with data-code="id") ---\n${Object.entries(slide.codes).filter(([id]) => slide.html.includes(`data-code="${id}"`)).map(([id, c]) => `[${id}]${c.start ? ` starts: ${c.start}` : ''}\n${(['html', 'css', 'js'] as const).filter((p) => c[p]).map((p) => `${p.toUpperCase()}:\n${c[p]}`).join('\n')}`).join('\n\n')}`,
         slide.before && `--- WRAPPED IN ---\n${slide.before}`,
         `--- SHARED BY SLIDES ${sharing.join(', ')} ---\n${shorten(source.head).slice(0, 60000)}`,
       ].filter(Boolean).join('\n\n'))
@@ -131,6 +135,47 @@ export function makeTools(store: () => Store, selected: () => string | undefined
       }
       patch(slide.id, { ...(html !== undefined && { html: html.trim() }), ...(notes !== undefined && { notes }) })
       return text(html !== undefined ? 'Changed. Check it with view_slide.' : 'Notes changed.')
+    },
+
+    set_code: async (args) => {
+      const { slide } = find(string(args, 'id'))
+      const number = (name: string, normal: number, least: number) => {
+        const value = args[name]
+        if (value === undefined) return normal
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < least) fail(`${name} must be a number of at least ${least}.`)
+        return Math.round(value as number)
+      }
+      let id = string(args, 'code', true)
+      const old = id ? slide.codes?.[id] : undefined
+      if (id && (!old || !slide.html.includes(`data-code="${id}"`))) fail(`There is no code element ${id} on that slide.`)
+      const code: Code = { ...old, html: string(args, 'html', true) ?? old?.html ?? '', css: string(args, 'css', true) ?? old?.css ?? '', js: string(args, 'js', true) ?? old?.js ?? '' }
+      if (!code.html.trim() && !code.js.trim()) fail('Give html, js or both.')
+      let html = slide.html
+      if (!id) {
+        id = (await invoke<string>('create_id')).slice(0, 12)
+        const box = document.createElement('div')
+        box.innerHTML = codeHtml(id, { width: number('width', 800, 20), height: number('height', 450, 20) })
+        const el = box.firstElementChild as HTMLElement
+        el.style.left = `${number('x', 200, -9999)}px`
+        el.style.top = `${number('y', 200, -9999)}px`
+        // Inde i slidets yderste element, så det følger slidet.
+        const at = html.lastIndexOf('</')
+        html = at > 0 ? html.slice(0, at) + el.outerHTML + html.slice(at) : html + el.outerHTML
+      }
+      approve([code])
+      patch(slide.id, { html, codes: { ...slide.codes, [id]: code } })
+      return json({ code: id, next: `Check it with view_slide. CSS variables from the presentation: ${VARS.join(', ')}.` })
+    },
+
+    remove_code: (args) => {
+      const { slide } = find(string(args, 'id'))
+      const id = string(args, 'code')
+      if (!slide.codes?.[id]) fail(`There is no code element ${id} on that slide.`)
+      const page = new DOMParser().parseFromString(`<body>${slide.html}</body>`, 'text/html')
+      page.querySelectorAll(`[data-code="${CSS.escape(id)}"]`).forEach((el) => el.remove())
+      const { [id]: _, ...codes } = slide.codes!
+      patch(slide.id, { html: page.body.innerHTML, codes: Object.keys(codes).length ? codes : undefined })
+      return text('The code element is removed.')
     },
 
     edit_style: (args) => {

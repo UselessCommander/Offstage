@@ -144,6 +144,10 @@ export function usePresentation() {
     const scrolling = listen<{ from: string; slide: string; at: number }>('slide-scroll', ({ payload }) => {
       if (payload.from !== own && payload.slide === scrolls.current) tellSlide(scrolls.current, { offstage: 'scroll-to', at: payload.at })
     })
+    // Et klik på kode sker begge steder, så publikum ser det samme som dig.
+    const clicking = listen<{ from: string; slide: string; id: string; x: number; y: number }>('code-input', ({ payload }) => {
+      if (payload.from !== own && payload.slide === shown.current?.id) tellSlide(payload.slide, { offstage: 'code-do', id: payload.id, x: payload.x, y: payload.y })
+    })
     const status = listen<PrototypeStatus>('prototype', ({ payload }) => setPrototype(payload.state === 'closed' ? null : payload))
     const onKey = (e: KeyboardEvent) => {
       // En åben dialog klarer selv sine taster.
@@ -173,6 +177,9 @@ export function usePresentation() {
         else if (e.data.key.toLowerCase() === 'p') openPrototype()
         else if (!local.current(e.data.key)) press(e.data.key)
       }
+      if (ours && e.data?.offstage === 'code-input' && shown.current && Number.isFinite(e.data.x) && Number.isFinite(e.data.y)) {
+        void emit('code-input', { from: own, slide: shown.current.id, id: String(e.data.id ?? ''), x: e.data.x, y: e.data.y })
+      }
       if (ours && e.data?.offstage === 'own-go') {
         // En knap i oplægget selv førte til et andet af dets slides.
         const { slides, source } = place.current
@@ -188,6 +195,7 @@ export function usePresentation() {
     return () => {
       void listening.then((off) => off())
       void scrolling.then((off) => off())
+      void clicking.then((off) => off())
       void status.then((off) => off())
       removeEventListener('keydown', onKey)
       removeEventListener('message', onMessage)

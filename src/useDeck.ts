@@ -1,7 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CANVAS, CanvasLink, type SharedDeck } from './collab/shared'
-import type { Deck } from './deck'
+import { approve } from './code/trust'
+import { varsOf } from './code/look'
+import { type Code, type Deck, hasCodes, sentLooks } from './deck'
 
 export type CanvasChange = { html: string; key: string; rev: number; seq: number; gesture: string }
 
@@ -29,13 +31,17 @@ export function useDeck(onError: (message: string) => void) {
   const link = useRef<CanvasLink | null>(null)
   const [undoable, setUndoable] = useState<{ undo: boolean; redo: boolean } | null>(null)
 
+  /** Må koden i præsentationen køre? */
+  const codeOn = useRef(false)
+  const [, setLooked] = useState('')
+
   const show = useCallback((next: Deck) => {
     current.current = next
     setDeck(next)
   }, [])
 
   /** Tager en ny præsentation i brug, som Rust allerede kender. */
-  const replace = useCallback((next: Deck, isSaved: boolean) => {
+  const replace = useCallback(({ look: _, ...next }: Deck, isSaved: boolean) => {
     show(next)
     setReady(next)
     setSaved(isSaved ? next : null)
@@ -143,8 +149,11 @@ export function useDeck(onError: (message: string) => void) {
     const work = async () => {
       const next = current.current
       if (!next) return
-      await invoke('set_deck', { deck: next })
+      const look = hasCodes(next) ? { vars: varsOf(next), run: codeOn.current } : undefined
+      await invoke('set_deck', { deck: look ? { ...next, look } : next })
+      if (look) sentLooks.set(next, look)
       setReady(next)
+      setLooked(JSON.stringify(look) ?? '')
     }
     const run = sending.current.then(work)
     sending.current = run.catch(() => {})
@@ -175,6 +184,22 @@ export function useDeck(onError: (message: string) => void) {
     setSaved(written)
   }, [sync])
 
+  /** Skifter det, koden kan se og må, og viser slides igen. */
+  const allowCode = useCallback((on: boolean) => {
+    codeOn.current = on
+    if (current.current && hasCodes(current.current)) void sync().catch((e) => onError(String(e)))
+  }, [sync, onError])
+  /** Ny eller rettet kode til et element. Det, du selv skriver, er godkendt. */
+  const setCode = useCallback((slide: string, id: string, code: Code | null, key = '', mine = true) => {
+    if (code && mine) approve([code])
+    change((d) => ({ ...d, slides: d.slides.map((s) => {
+      if (s.id !== slide) return s
+      const { [id]: _, ...rest } = s.codes ?? {}
+      const codes = code ? { ...rest, [id]: code } : rest
+      return { ...s, codes: Object.keys(codes).length ? codes : undefined }
+    }) }), key)
+  }, [change])
+
   /** Sørger for, at der bliver gemt, selv om slides er de samme. */
   const touch = useCallback(() => setSaved(null), [])
 
@@ -182,6 +207,6 @@ export function useDeck(onError: (message: string) => void) {
     deck, ready, revision, dirty: deck !== saved, replace, change, changeOutside, now, rewrite, undo, redo,
     canUndo: undoable ? undoable.undo : past.length > 0,
     canRedo: undoable ? undoable.redo : future.length > 0,
-    sync, save, touch, isLocked, attach, canvasLoad, canvasLoaded, canvasChange,
+    sync, save, touch, isLocked, attach, canvasLoad, canvasLoaded, canvasChange, allowCode, setCode,
   }
 }

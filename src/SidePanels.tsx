@@ -24,7 +24,7 @@ export function TextPanel({ onInsert }: { onInsert: (id: keyof typeof insertable
   )
 }
 
-const LAYER: Record<Layer['kind'], IconName> = { text: 'type', image: 'image', video: 'video', svg: 'shapes', box: 'slide', prototype: 'prototype', chart: 'chart', table: 'table', mixed: 'layers' }
+const LAYER: Record<Layer['kind'], IconName> = { text: 'type', image: 'image', video: 'video', svg: 'shapes', box: 'slide', prototype: 'prototype', chart: 'chart', table: 'table', code: 'code', mixed: 'layers' }
 export function LayersPanel({ layers, onSelect, onMenu }: { layers: Layer[]; onSelect: (path: string, add: boolean) => void; onMenu: (x: number, y: number) => void }) {
   useEffect(() => document.querySelector('.layers [aria-pressed=true]')?.scrollIntoView({ block: 'nearest' }), [layers])
   if (!layers.length) return <p className="pad muted">Der er ikke noget på slidet endnu.</p>

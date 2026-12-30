@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import type { Margin, Own, Comment, Deck, Slide, Source } from '../deck'
+import type { Code, Margin, Own, Comment, Deck, Slide, Source } from '../deck'
 import { parse, patch, patchText, render } from './html'
 
 /** Hvor en ændring kommer fra. Kun dine egne kan fortrydes. */
@@ -24,6 +24,35 @@ function commentsOf(slide: Y.Map<unknown>): { comments?: Comment[] } {
     } catch { /* Ødelagte kommentarer vises ikke. */ }
   })
   return found.length ? { comments: found.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)) } : {}
+}
+
+/** Koden er tekst, så to personer kan skrive i den samtidig. */
+function codesOf(slide: Y.Map<unknown>): { codes?: Record<string, Code> } {
+  const found: Record<string, Code> = {}
+  const shared = slide.get('codes') as Y.Map<Y.Map<unknown>> | undefined
+  for (const id of [...(shared?.keys() ?? [])].sort()) {
+    const c = shared!.get(id)!
+    const start = c.get('start')
+    if (validId(id)) found[id] = { html: String(c.get('html') ?? ''), css: String(c.get('css') ?? ''), js: String(c.get('js') ?? ''), ...(typeof start === 'string' && start && { start }) }
+  }
+  return Object.keys(found).length ? { codes: found } : {}
+}
+function writeCodes(slide: Y.Map<unknown>, next: Record<string, Code>) {
+  if (!slide.has('codes')) {
+    if (!Object.keys(next).length) return
+    slide.set('codes', new Y.Map())
+  }
+  const shared = slide.get('codes') as Y.Map<Y.Map<unknown>>
+  for (const id of [...shared.keys()]) if (!next[id]) shared.delete(id)
+  for (const [id, code] of Object.entries(next)) {
+    if (!shared.has(id)) shared.set(id, new Y.Map<unknown>([['html', new Y.Text(code.html)], ['css', new Y.Text(code.css)], ['js', new Y.Text(code.js)]]))
+    const c = shared.get(id)!
+    for (const part of ['html', 'css', 'js'] as const) {
+      const text = c.get(part) as Y.Text
+      if (text.toString() !== code[part]) patchText(text, code[part])
+    }
+    if ((c.get('start') ?? '') !== (code.start ?? '')) c.set('start', code.start ?? '')
+  }
 }
 
 /** Præsentationen som et fælles dokument, hvor samtidige ændringer flettes. */
@@ -92,6 +121,7 @@ export class SharedDeck {
         ...(typeof s.get('transition') === 'string' && { transition: String(s.get('transition')) }),
         ...(typeof s.get('own') === 'string' && { own: JSON.parse(String(s.get('own'))) as Own }),
         ...commentsOf(s),
+        ...codesOf(s),
       })
     }
     const minutes = Number(this.doc.getMap('meta').get('minutes'))
@@ -140,6 +170,7 @@ export class SharedDeck {
           for (const id of [...comments.keys()]) if (!wanted.has(id)) comments.delete(id)
           for (const [id, value] of wanted) if (comments.get(id) !== value) comments.set(id, value)
         }
+        writeCodes(shared, slide.codes ?? {})
         const notes = shared.get('notes') as Y.Text
         if (notes.toString() !== slide.notes) patchText(notes, slide.notes)
         if (this.html(slide.id) !== slide.html) patch(shared.get('html') as Y.XmlFragment, parse(slide.html))

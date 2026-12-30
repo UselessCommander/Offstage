@@ -76,7 +76,7 @@ pub fn preview(app: &tauri::AppHandle, request: &Request<Vec<u8>>) -> Response<V
         library::Preview::Slide(found) => {
             let (deck, id) = *found;
             let slide = deck.slides.iter().find(|s| s.id == id)?;
-            Some((key, html::document(deck.sources.get(&slide.source)?, slide, html::Mode::Still, &nonce()).into_bytes()))
+            Some((key, html::render(deck.sources.get(&slide.source)?, slide, html::Mode::Still, &nonce(), deck.look.as_ref()).into_bytes()))
         }
     });
     match body {
@@ -128,20 +128,21 @@ pub fn respond(state: &AppState, request: &Request<Vec<u8>>, wait: bool) -> Resp
         let decks = [Some(&open.deck), open.showing.as_ref(), draft.as_ref().map(|d| &d.deck)];
         let found = decks.into_iter().flatten().find_map(|d| {
             let slide = d.slides.iter().find(|s| s.id == id)?;
-            Some((slide, d.sources.get(&slide.source)?))
+            Some((slide, d.sources.get(&slide.source)?, d.look.as_ref()))
         });
-        let Some((slide, source)) = found else { return not_found() };
+        let Some((slide, source, look)) = found else { return not_found() };
         let query = request.uri().query().unwrap_or_default();
         let mode = match query {
             q if q.contains("&probe") => html::Mode::Probe,
             q if q.contains("&capture") => html::Mode::Capture,
             q if q.contains("&inspect") => html::Mode::Inspect,
+            q if q.contains("&code") => html::Mode::Code,
             q if q.contains("&edit") => html::Mode::Edit,
             q if q.contains("&still") => html::Mode::Still,
             q if q.contains("&steps") => html::Mode::Steps,
             _ => html::Mode::Live,
         };
-        let body = html::document(source, slide, mode, &nonce()).into_bytes();
+        let body = html::render(source, slide, mode, &nonce(), look).into_bytes();
         return base().header(header::CONTENT_TYPE, mime(file)).body(body).unwrap();
     }
 

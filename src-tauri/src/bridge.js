@@ -4,6 +4,7 @@
   const SCROLL = false
   const STEPS = false
   const OWN = null
+  const CODES = null
   const own = OWN && sfOwn(OWN)
 
   // Slides er isolerede, så navigationstaster sendes op til appen herfra.
@@ -68,18 +69,21 @@
   const page = document.documentElement
   let playing = []
   let visible = false
+  const boxes = CODES && sfCodeBoxes(CODES, root)
   // Næste slide indlæses på forhånd. Dets animationer står stille i begyndelsen, til det vises.
   function show() {
     visible = true
     page.setAttribute('data-sf-shown', '')
     playing.forEach((a) => a.cancel())
     playing = sfAuto(root()).flatMap((el) => sfPlayAll(el, sfMotion(el)))
+    boxes?.start()
   }
   function hide() {
     visible = false
     page.removeAttribute('data-sf-shown')
     playing.forEach((a) => a.cancel())
     playing = []
+    boxes?.stop()
     const still = document.createElement('style')
     still.textContent = '*,*::before,*::after{animation:none!important}'
     document.head.append(still)
@@ -97,6 +101,7 @@
   let begun = false
   async function begin() {
     if (own) await own.arrive()
+    boxes?.rest()
     if (own && STEPS) {
       const shown = visible
       hide()
@@ -130,12 +135,14 @@
       if (i >= count) {
         loops.get(el)?.forEach((a) => a.cancel())
         loops.delete(el)
-        return el.setAttribute('data-sf-off', '')
+        el.setAttribute('data-sf-off', '')
+        return boxes?.stop(el)
       }
       if (!el.hasAttribute('data-sf-off')) return
       el.removeAttribute('data-sf-off')
       const motion = sfMotion(of, effect)
       loops.set(el, sfPlay(el, animate ? motion : { ...motion, effect: 'none', wait: 0 }))
+      if (visible) boxes?.start(el)
     }))
   }
 
@@ -166,7 +173,7 @@
       const s = getComputedStyle(el)
       const r = el.getBoundingClientRect()
       if (s.display === 'none') return
-      const media = /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName) || el.hasAttribute('data-chart') || el.hasAttribute('data-prototype')
+      const media = /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName) || el.hasAttribute('data-chart') || el.hasAttribute('data-prototype') || el.hasAttribute('data-code-box')
       const text = !media && hasOwn(el)
       const colored = s.backgroundImage !== 'none' || !/^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor) || num(s.borderTopWidth)
       const backdrop = r.width >= innerWidth * 0.95 && r.height >= innerHeight * 0.95
@@ -182,7 +189,7 @@
         found.push({
           el, path, tag: el.tagName, kind: media ? 'media' : text ? 'text' : 'box', ...c, bx: box.x, by: box.y,
           w: el.offsetWidth || r.width, h: el.offsetHeight || r.height, angle: angleOf(el), size: num(s.fontSize),
-          text: text ? el.textContent.trim().replace(/\s+/g, ' ') : '', source: el.getAttribute('src') ?? el.getAttribute('data-prototype') ?? '', chart: chartKey(el),
+          text: text ? el.textContent.trim().replace(/\s+/g, ' ') : '', source: el.getAttribute('src') ?? el.getAttribute('data-prototype') ?? el.getAttribute('data-code') ?? '', chart: chartKey(el),
           plain: !el.textContent.trim() && !el.children.length, color: s.color, background: s.backgroundColor, radius: s.borderRadius,
         })
       }

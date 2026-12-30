@@ -1,6 +1,6 @@
 //! Deler HTML op i slides og samler et slide til et helt dokument igen.
 
-use crate::deck::{Assets, Deck, Own, Slide, Source};
+use crate::deck::{Assets, Deck, Look, Own, Slide, Source};
 use percent_encoding::percent_decode_str;
 use regex::Regex;
 use scraper::{ElementRef, Html, Node, Selector};
@@ -183,6 +183,7 @@ pub fn import(html: &str, title: &str, split: Split, mut new_id: impl FnMut() ->
             transition: None,
             own: None,
             comments: Vec::new(),
+            codes: Default::default(),
         })
     };
 
@@ -510,6 +511,7 @@ const CAPTURE: &str = include_str!("capture.js");
 const INSPECT: &str = include_str!("inspect.js");
 const REVEAL: &str = include_str!("reveal.js");
 const EDIT: &str = include_str!("edit.js");
+static CODE: LazyLock<String> = LazyLock::new(|| include_str!("code.js").replace("export function", "function").replace("</script", "<\\/script"));
 /// Skrevet som modul, fordi frontend også bruger den.
 static ALIGN: LazyLock<String> = LazyLock::new(|| include_str!("align.js").replace("export function", "function"));
 
@@ -538,13 +540,52 @@ pub enum Mode {
     Still,
     /// Lærredet i editoren.
     Edit,
+    /// En tom side uden CSP, som et kodeelement i editoren kører i.
+    Code,
     /// Import: siden med sine egne scripts, så det, de laver, kan gemmes.
     Capture,
     /// Import: siden uden scripts, så blokkene kan måles og deles op.
     Inspect,
 }
 
+/// Skrifttyperne fra oplægget. Kodeelementer får dem med, men ikke resten af slidets CSS.
+fn faces(head: &str) -> String {
+    static FACES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)@font-face\s*\{[^}]*\}"#).unwrap());
+    static LINKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)<link\b[^>]*fonts\.googleapis\.com[^>]*>"#).unwrap());
+    let rules: String = FACES.find_iter(head).map(|m| m.as_str()).collect();
+    let links: String = LINKS.find_iter(head).map(|m| m.as_str()).collect();
+    if rules.is_empty() { links } else { format!("{links}<style>{rules}</style>") }
+}
+
+/// En værdi, der kan stå i et script uden at slutte det.
+fn literal(value: &serde_json::Value) -> String {
+    value.to_string().replace('<', "\\u003c").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029")
+}
+
+/// Slidets kode til afspilning. Tom, når der ikke er nogen, så almindelige slides er som før.
+fn setup(source: &Source, slide: &Slide, look: Option<&Look>) -> String {
+    if slide.codes.is_empty() {
+        return "null".into();
+    }
+    literal(&serde_json::json!({
+        "codes": slide.codes,
+        "vars": look.map(|l| l.vars.as_str()).unwrap_or_default(),
+        "run": look.is_some_and(|l| l.run),
+        "faces": faces(&source.head),
+    }))
+}
+
+#[cfg(test)]
 pub fn document(source: &Source, slide: &Slide, mode: Mode, nonce: &str) -> String {
+    render(source, slide, mode, nonce, None)
+}
+
+pub fn render(source: &Source, slide: &Slide, mode: Mode, nonce: &str, look: Option<&Look>) -> String {
+    if mode == Mode::Code {
+        let faces = literal(&serde_json::Value::String(faces(&source.head)));
+        return format!("<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{{margin:0;background:transparent;overflow:hidden}}</style></head><body><script>{}\nsfCodeHost({faces})</script></body></html>", *CODE);
+    }
+    let codes = setup(source, slide, look);
     let width = slide.width.unwrap_or(WIDTH).clamp(320, 16000);
     let height = (width * 9 + 8) / 16;
     let reset = if slide.scroll || matches!(mode, Mode::Capture | Mode::Inspect) { PAGE_RESET.to_string() } else { reset(width, height) };
@@ -555,8 +596,10 @@ pub fn document(source: &Source, slide: &Slide, mode: Mode, nonce: &str) -> Stri
     let live = |own: &str| {
         let bridge = sized(BRIDGE).replacen("const SCROLL = false", &format!("const SCROLL = {}", slide.scroll), 1)
             .replacen("const STEPS = false", &format!("const STEPS = {}", mode == Mode::Steps), 1)
-            .replacen("const OWN = null", &format!("const OWN = {own}"), 1);
-        format!("{}{MOVED}<script data-sf-own>{}\n{OWN}\n{bridge}</script>", if mode == Mode::Steps { WAITING } else { "" }, *STEP)
+            .replacen("const OWN = null", &format!("const OWN = {own}"), 1)
+            .replacen("const CODES = null", &format!("const CODES = {codes}"), 1);
+        let code = if slide.codes.is_empty() { "" } else { CODE.as_str() };
+        format!("{}{MOVED}<script data-sf-own>{}\n{OWN}\n{code}\n{bridge}</script>", if mode == Mode::Steps { WAITING } else { "" }, *STEP)
     };
     if let Some(own) = own.filter(|o| !o.off) {
         let Source { html_attrs, body_attrs, head, page, .. } = source;
@@ -583,9 +626,10 @@ pub fn document(source: &Source, slide: &Slide, mode: Mode, nonce: &str) -> Stri
         // Kun appens eget script må køre. Ellers ville slidens scripts ændre den HTML, der gemmes.
         let policy = format!("<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'nonce-{nonce}'\">");
         let run = match mode {
-            Mode::Edit => format!("{}\n{}\n{}", *ALIGN, *STEP, sized(EDIT)),
+            Mode::Edit => format!("{}\n{}\n{}\n{}", *ALIGN, *STEP, *CODE, sized(EDIT)),
             Mode::Inspect => INSPECT.to_string(),
-            _ => "addEventListener('load',()=>sfReveal(sfNodes().filter(n=>n.nodeType===1)))".to_string(),
+            _ if slide.codes.is_empty() => "addEventListener('load',()=>sfReveal(sfNodes().filter(n=>n.nodeType===1)))".to_string(),
+            _ => format!("{}\naddEventListener('load',()=>{{sfReveal(sfNodes().filter(n=>n.nodeType===1));sfCodeBoxes({codes},()=>document.body).still()}})", *CODE),
         };
         (policy, format!("{}{STILL}{REVEALED}<script nonce=\"{nonce}\">{REVEAL}\n{run}</script>", stills(&slide.html)), "")
     };

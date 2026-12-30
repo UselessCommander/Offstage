@@ -7,8 +7,12 @@ export type Own = { at: number; key: string; presses: number; steps: number; cla
 export type Margin = { x: number; y: number; on: boolean }
 export type Comment = { id: string; to?: string; author: string; text: string; at: number; done?: boolean }
 export type Transition = 'fade' | 'push' | 'morph'
-export type Slide = { id: string; source: string; notes: string; before: string; after: string; html: string; width?: number; scroll?: boolean; hidden?: boolean; transition?: string; own?: Own; comments?: Comment[] }
-export type Deck = { version: number; title: string; sources: Record<string, Source>; slides: Slide[]; minutes?: number; margin?: Margin }
+/** Kode til et element. `start` bruges kun på almindelige elementer. */
+export type Code = { html: string; css: string; js: string; start?: string }
+/** Farver og skrifttyper til koden, og om den må køre. Regnes ud i editoren og sendes kun med til Rust. */
+export type Look = { vars: string; run: boolean }
+export type Slide = { id: string; source: string; notes: string; before: string; after: string; html: string; width?: number; scroll?: boolean; hidden?: boolean; transition?: string; own?: Own; comments?: Comment[]; codes?: Record<string, Code> }
+export type Deck = { version: number; title: string; sources: Record<string, Source>; slides: Slide[]; minutes?: number; margin?: Margin; look?: Look }
 
 const origin = convertFileSrc('', 'slide')
 
@@ -18,6 +22,11 @@ function hash(text: string) {
   return h.toString(36)
 }
 
+/** Det udseende, Rust har fået sammen med præsentationen. */
+export const sentLooks = new WeakMap<Deck, Look>()
+export const hasCode = (slide: Slide) => !!slide.codes && Object.keys(slide.codes).length > 0
+export const hasCodes = (deck: Deck) => deck.slides.some(hasCode)
+
 /** Slidets bredde i CSS-pixels. Højden følger af 16:9. */
 export const widthOf = (url: string) => Number(url.match(/[?&]w=(\d+)/)?.[1]) || 1920
 export const heightFor = (width: number) => Math.floor((width * 9 + 8) / 16)
@@ -26,8 +35,9 @@ const shape = (slide: Slide) => `${slide.width ? `&w=${slide.width}` : ''}${slid
 /** Adressen ændrer sig kun, når indholdet gør, så uændrede slides ikke genindlæses. */
 export function slideUrl(deck: Deck, slide: Slide, still = false) {
   const source = deck.sources[slide.source]
-  const version = hash(slide.html + slide.before + source.head + source.scripts + (slide.own ? JSON.stringify(slide.own) + (source.page?.length ?? 0) : ''))
-  return `${origin}s/${slide.source}/r/r/r/r/__slide-${slide.id}.html?v=${version}${shape(slide)}${still ? '&still' : ''}`
+  const look = hasCode(slide) ? JSON.stringify([slide.codes, deck.look ?? sentLooks.get(deck)]) : ''
+  const version = hash(slide.html + slide.before + source.head + source.scripts + look + (slide.own ? JSON.stringify(slide.own) + (source.page?.length ?? 0) : ''))
+  return `${origin}s/${slide.source}/r/r/r/r/__slide-${slide.id}.html?v=${version}${shape(slide)}${still ? '&still' : hasCode(slide) ? '&run' : ''}`
 }
 /** Som publikum ser det: det, der venter på et klik, er skjult, til slidet får besked. */
 export const stepUrl = (deck: Deck, slide: Slide) => `${slideUrl(deck, slide)}&steps`

@@ -2,8 +2,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open, save as saveDialog } from '@tauri-apps/plugin-dialog'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Canvas, type CanvasApi, type CanvasKey, type CanvasState, type Clip } from './Canvas'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Canvas, type CodeError, type CanvasApi, type CanvasKey, type CanvasState, type Clip } from './Canvas'
 import { AiPanel } from './ai/AiPanel'
 import { useAi } from './ai/useAi'
 import { Avatars, CollabDialog } from './collab/CollabDialog'
@@ -13,7 +13,12 @@ import { ChartSection } from './data/ChartSection'
 import { DataPanel } from './data/DataPanel'
 import type { Dataset, Question } from './data/survey'
 import { useData } from './data/useData'
-import { type Comment, countSteps, type Deck, editUrl, type Slide, slideUrl } from './deck'
+import { CodeDialog } from './code/CodeDialog'
+import { CodePanel } from './code/CodePanel'
+import { codeHtml, type CodeSize } from './code/examples'
+import { varsOf } from './code/look'
+import { approve, codesIn, unknownIn } from './code/trust'
+import { type Code, type Comment, countSteps, type Deck, editUrl, hasCodes, sentLooks, type Slide, slideUrl } from './deck'
 import { Dialog } from './Dialog'
 import { Displays } from './Displays'
 import { ExportDialog } from './export/ExportDialog'
@@ -60,6 +65,8 @@ type Modal =
   | { kind: 'template' }
   | { kind: 'recovery' }
   | { kind: 'mirror' }
+  | { kind: 'code'; id: string }
+  | { kind: 'code-ask' }
   | { kind: 'failed'; message: string }
   | { kind: 'unsaved'; proceed: () => void }
 
@@ -88,10 +95,13 @@ export function Editor() {
   const [chosenMode, setMode] = useState<'edit' | 'play' | 'html'>('edit')
   const [canvasState, setCanvasState] = useState<CanvasState | null>(null)
   const canvas = useRef<CanvasApi>(null)
+  /** En ny præsentation: der er ikke sagt ja til dens kode endnu. */
+  const forget = useRef(() => {})
   const collab = useCollab({
     store,
     canvas,
     onJoined: (first) => {
+      forget.current()
       setPath(null)
       setSelected(first)
       setMode('edit')
@@ -257,6 +267,8 @@ export function Editor() {
     setMode('edit')
     setFresh(isFresh)
     replace(opened.deck, true)
+    trusted.current = false
+    asked.current = false
     setPath(opened.path)
     setSelected(opened.deck.slides[0]?.id ?? '')
     setMessage('')
@@ -318,7 +330,7 @@ export function Editor() {
       // Et nyt slide arver stilen fra det valgte.
       const like = slide
       const added: Slide = like
-        ? { ...like, id, notes: '', html: blank.html, scroll: undefined, hidden: undefined, comments: undefined }
+        ? { ...like, id, notes: '', html: blank.html, scroll: undefined, hidden: undefined, comments: undefined, codes: undefined }
         : { id, source: sourceId, notes: '', before: '', after: '', html: blank.html }
       change((d) => ({
         ...d,
@@ -395,6 +407,45 @@ export function Editor() {
     if (media.length) for (const path of media.slice(0, 20)) addMedia(await invoke<string>('add_media_file', { source: slide.source, path }))
     else if (found.image) await dropFile('billede.png', Uint8Array.from(atob(found.image), (c) => c.charCodeAt(0)).buffer)
     else canvas.current?.send('put', { html: found.html, plain: found.text })
+  })
+  // ---------- Kode ----------
+
+  const [codeErrors, setCodeErrors] = useState<Record<string, CodeError>>({})
+  /** Kode, som ikke er skrevet eller godkendt på den her computer. */
+  const unknown = useMemo(() => unknownIn(deck), [deck])
+  /** Der er sagt ja til præsentationen. Det gælder også det, andre retter i den under samarbejdet. */
+  const trusted = useRef(false)
+  const asked = useRef(false)
+  forget.current = () => { trusted.current = false; asked.current = false }
+  const codeOn = !unknown.length || trusted.current
+  const codeVars = useMemo(() => (deck && hasCodes(deck) ? varsOf(deck) : ''), [deck])
+  useEffect(() => { if (unknown.length && trusted.current) approve(unknown) }, [unknown])
+  // Lige åbnet: Rust har præsentationen, men ikke dens farver og svaret på, om koden må køre.
+  const bare = !!deck && ready === deck && hasCodes(deck) && !sentLooks.has(deck)
+  useEffect(() => store.allowCode(codeOn), [codeOn, bare, store.allowCode])
+  useEffect(() => {
+    if (!unknown.length || trusted.current || asked.current || view !== 'editor' || modal) return
+    asked.current = true
+    setModal({ kind: 'code-ask' })
+  }, [unknown, view, modal])
+  const allowCode = () => {
+    trusted.current = true
+    approve(codesIn(deck))
+    store.allowCode(true)
+    setCodeAllowed((n) => n + 1)
+  }
+  const [codeAllowed, setCodeAllowed] = useState(0)
+  const codes = slide?.codes
+  const showCodes = (first = false) => canvas.current?.send('codes', { codes: codes ?? {}, vars: codeVars, run: codeOn, first })
+  useEffect(() => showCodes(), [codes, codeVars, codeOn, codeAllowed])
+  const newCode = (code: Code & CodeSize, openIt: boolean) => attempt(async () => {
+    if (!slide) return
+    const id = (await invoke<string>('create_id')).slice(0, 12)
+    const { html, css, js } = code
+    store.setCode(slide.id, id, { html, css, js }, `canvas-copy${slide.id}`)
+    canvas.current?.send('codes', { codes: { ...codes, [id]: { html, css, js } }, vars: codeVars || varsOf(deck!), run: codeOn, first: true })
+    insertHtml(codeHtml(id, code))
+    if (openIt) setModal({ kind: 'code', id })
   })
   // ---------- Kommentarer ----------
 
@@ -478,7 +529,7 @@ export function Editor() {
       while (size > 15 * scale && el.getBoundingClientRect().height > room) el.style.fontSize = `${Math.floor(size *= 0.95)}px`
       holder.remove()
       box.append(title, el)
-      return { ...slide, id: await invoke<string>('create_id'), notes: '', scroll: undefined, hidden: undefined, comments: undefined, html: box.outerHTML }
+      return { ...slide, id: await invoke<string>('create_id'), notes: '', scroll: undefined, hidden: undefined, comments: undefined, codes: undefined, html: box.outerHTML }
     }))
     change((d) => ({ ...d, slides: [...d.slides.slice(0, index + 1), ...made, ...d.slides.slice(index + 1)] }))
     setSelected(made[0].id)
@@ -721,6 +772,7 @@ export function Editor() {
       ]),
       ...(info.kind === 'table' ? [{ label: 'Tilføj', tools: [act('rowAdd', 'Række under', 'rowAdd'), act('columnAdd', 'Kolonne til højre', 'columnAdd')] }] : []),
       'line',
+      ...(info.kind === 'code' ? [act('edit', 'Redigér kode', 'text')] : []),
       ...(info.kind === 'image' ? [{ icon: 'replace' as const, label: 'Skift billede', run: replaceImage }] : []),
       { icon: 'comment', label: 'Kommentér', run: () => openSide('comments') },
       act('trash', 'Slet', 'delete'),
@@ -743,6 +795,7 @@ export function Editor() {
     if (side === 'elements') return <Elements colors={elementColors()} onInsert={(html, many) => insertHtml(html, {}, many ? 'insertMany' : 'insert')} />
     if (side === 'media') return <MediaPanel slides={slides} source={slide.source} onPick={insertMedia} onPrototype={() => setModal({ kind: 'prototype', current: null })} onInsert={addMedia} />
     if (side === 'data') return <DataPanel data={data} deck={deck} onInsert={insertChart} onSlides={chartSlides} onImport={importData} onUpdate={updateData} onSpread={spreadData} />
+    if (side === 'code') return <CodePanel onInsert={newCode} />
     if (side === 'style') return <StylePanel deck={deck} paper={canvasState?.paper} onChange={store.changeOutside} />
     if (side === 'layers') return <LayersPanel layers={canvasState?.layers ?? []} onSelect={(path, add) => canvas.current?.send('select', { path, add })} onMenu={(x, y) => setMenu({ x, y, on: 'canvas' })} />
     if (side === 'ai') return <AiPanel ai={ai} />
@@ -927,7 +980,10 @@ export function Editor() {
                       clip={clip}
                       onLoad={(first) => store.canvasLoad(slide.id, first)}
                       onLoaded={store.canvasLoaded}
-                      onReady={() => { collab.showPeers(); showThreads(); showMargin() }}
+                      onReady={() => { collab.showPeers(); showThreads(); showMargin(); showCodes(true) }}
+                      onCodeNew={(id, code) => store.setCode(slide.id, id, code, `canvas-copy${slide.id}`, false)}
+                      onOpenCode={(id) => setModal({ kind: 'code', id })}
+                      onCodeErrors={setCodeErrors}
                       onThread={(id) => { setThread(id); setSide('comments') }}
                       onCursor={collab.look}
                       onChange={(change) => store.canvasChange(slide.id, change)}
@@ -963,7 +1019,7 @@ export function Editor() {
             {mode === 'edit' && (
               <div className="panel-area" onPointerDown={() => { area.current = 'canvas' }}>
                 {canvasState && (
-                  <Panel state={canvasState} canvas={() => canvas.current} onReplaceImage={replaceImage} onPrototype={onPrototype} chart={chartSection}
+                  <Panel codeError={codeErrors[info?.code ?? '']} codeOn={codeOn} onAllowCode={allowCode} state={canvasState} canvas={() => canvas.current} onReplaceImage={replaceImage} onPrototype={onPrototype} chart={chartSection}
                     slide={<SlideSettings deck={deck} slide={slide} index={index} state={canvasState} onSlide={(part) => edit(part, '')} onDeck={change} onCanvas={(type, data) => canvas.current?.send(type, data)} />} />
                 )}
               </div>
@@ -1004,6 +1060,28 @@ export function Editor() {
           if (slides.length && !fresh || dirty) await save(path)
           return { path, slide: slide?.id ?? '', editing: view === 'editor' && slides.length > 0 }
         }} />
+      )}
+      {modal?.kind === 'code' && slide?.codes?.[modal.id] && ready && (
+        <CodeDialog
+          code={slide.codes[modal.id]}
+          host={`${editUrl(ready, slide).replace('&edit', '')}&code`}
+          vars={codeVars}
+          run={codeOn}
+          size={{ w: Math.max(40, info?.code === modal.id ? info.w : 800), h: Math.max(40, info?.code === modal.id ? info.h : 450) }}
+          onChange={(code) => store.setCode(slide.id, modal.id, code, `code${modal.id}`)}
+          onAllow={allowCode}
+          onClose={close}
+        />
+      )}
+      {modal?.kind === 'code-ask' && (
+        <Dialog title="Skal koden i præsentationen køre?" onClose={close}>
+          <p>Der er {unknown.length === 1 ? 'et element' : `${unknown.length} elementer`} med JavaScript, som ikke er skrevet på den her computer. Sig kun ja, hvis du stoler på den, du har fået præsentationen fra.</p>
+          <p className="muted">Koden kører isoleret og kan ikke læse dine filer. Siger du nej, bliver elementerne vist uden JavaScript.</p>
+          <div className="row">
+            <button className="primary" onClick={() => { allowCode(); close() }}><Icon name="check" />Kør koden</button>
+            <button onClick={close}>Vis uden</button>
+          </div>
+        </Dialog>
       )}
       {modal?.kind === 'find' && (
         <FindDialog deck={deck} onGo={setSelected} onReplace={store.changeOutside} onClose={close} />

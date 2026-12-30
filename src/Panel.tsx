@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from 'react'
-import type { CanvasApi, CanvasState, Info } from './Canvas'
+import type { CanvasApi, CanvasState, CodeError, Info } from './Canvas'
 import { MotionPanel } from './MotionPanel'
 import { Icon, Tool } from './ui/Icon'
 
@@ -11,6 +11,9 @@ type Props = {
   canvas: () => CanvasApi | null
   onReplaceImage: () => void
   onPrototype: (what: 'edit' | 'picture' | 'try') => void
+  codeError?: CodeError
+  codeOn: boolean
+  onAllowCode: () => void
   /** Indstillinger for det valgte diagram. */
   chart: ReactNode
   /** Indstillinger for selve slidet, når intet er valgt. */
@@ -94,7 +97,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-export function Panel({ state, canvas, onReplaceImage, onPrototype, chart, slide }: Props) {
+export function Panel({ state, canvas, onReplaceImage, onPrototype, chart, slide, ...code }: Props) {
   const { info, palette, background } = state
   const command = (name: string) => {
     canvas()?.send('command', { name })
@@ -103,7 +106,7 @@ export function Panel({ state, canvas, onReplaceImage, onPrototype, chart, slide
   return (
     <aside className="panel" aria-label="Egenskaber">
       {info ? (
-        <Selected info={info} palette={palette} canvas={canvas} command={command} onReplaceImage={onReplaceImage} onPrototype={onPrototype} chart={chart} />
+        <Selected info={info} palette={palette} canvas={canvas} command={command} onReplaceImage={onReplaceImage} onPrototype={onPrototype} chart={chart} {...code} />
       ) : (
         <div className="design">
           {slide}
@@ -137,7 +140,7 @@ function Gradient({ stops, palette, style }: { stops: NonNullable<Info['stops']>
   )
 }
 
-function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype, chart }: {
+function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype, chart, codeError, codeOn, onAllowCode }: Pick<Props, 'codeError' | 'codeOn' | 'onAllowCode'> & {
   info: Info; palette: string[]; canvas: Props['canvas']; command: (name: string) => void; onReplaceImage: () => void; onPrototype: Props['onPrototype']; chart: ReactNode
 }) {
   const [view, setView] = useState(lastView)
@@ -240,6 +243,16 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
               </Section>
             )}
 
+            {info.kind === 'code' && one && (
+              <Section title="Kode">
+                {codeError && <p className="alert" role="alert"><strong>{codeError.line > 0 ? `Fejl på linje ${codeError.line}: ` : 'Fejl: '}</strong>{codeError.message}</p>}
+                {!codeOn && <button onClick={onAllowCode}><Icon name="check" />Godkend koden</button>}
+                <button className="strong" onClick={() => command('text')}><Icon name="code" />Redigér kode</button>
+                <button onClick={() => canvas()?.send('codeRestart')}><Icon name="reset" />Start forfra</button>
+                <p className="muted">Hjørnerne gør indholdet større. Siderne giver koden mere plads.</p>
+              </Section>
+            )}
+
             {media && one && !info.prototype && (
               <Section title={info.kind === 'image' ? 'Billede' : 'Video'}>
                 <button onClick={onReplaceImage}><Icon name="replace" />Udskift</button>
@@ -250,7 +263,7 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
               </Section>
             )}
 
-            {!media && !info.tint && (
+            {!media && info.kind !== 'code' && !info.tint && (
               <Section title="Udfyldning">
                 {info.stops ? <Gradient stops={info.stops} palette={palette} style={style} /> : (
                   <ColorField label="" value={info.gradient ? '' : info.fill} palette={palette} onChange={(background) => style({ background })} onClear={() => style({ background: 'none' })} />

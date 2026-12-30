@@ -8,6 +8,7 @@ Slides
 - Slides run isolated, each on its own. Do not add navigation, slide counters that need other slides, or scripts that hide or show slides.
 - To show things one click at a time, add data-step="1", data-step="2" and so on to elements. The same number appears together. Add data-parts to a list, table or chart to show its items one by one. data-enter can be up, slide, zoom or none; the default is a fade. Never hide such elements yourself.
 - Motion on any element: `data-enter="fade|fly|slide|zoom|shrink|bounce|spin|flip|wipe|blur"`, with `data-from="left|right|top|bottom"` for fly, slide and wipe, and `data-time` / `data-wait` in seconds. Without `data-step` it plays when the slide appears. `data-loop="pulse|float|shake|spin|blink"` repeats forever. Use it sparingly.
+- For something that needs JavaScript, use set_code. It makes an isolated code element with its own HTML, CSS and JS. Never put <script> in the slide's HTML. An element with data-code points to such code; keep that attribute when you rewrite a slide.
 - For a morph transition, repeat the element on the next slide with the same text or in the same place in the HTML, and change its position or size. Set it with slide_settings.
 
 Working

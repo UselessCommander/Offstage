@@ -36,7 +36,7 @@ export function withCamera<T>(large: boolean, work: (shoot: (url: string, split?
     try {
       await reply('snapshot-open', () => invoke('snapshot_open', { large }), 15)
       return await work(async (url, split = false) => {
-        const { problems, layout, boxes } = await reply<Omit<Shot, 'picture'>>('snapshot-ready', () => emitTo('snapshot', 'snapshot-show', { url, split }), 20)
+        const { problems, layout, boxes } = await reply<Omit<Shot, 'picture'>>('snapshot-ready', () => emitTo('snapshot', 'snapshot-show', { url, split, code: url.includes('&run') }), 20)
         return { problems, layout, boxes, picture: await invoke<string>('snapshot_take', { large }).catch((e) => String(e)) }
       })
     } finally {

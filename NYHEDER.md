@@ -2,6 +2,16 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.7.0
+
+- **Kodeelementer.** Sæt HTML, CSS og JavaScript ind som et element på slidet, og se det med det samme, mens du skriver. Åbn Kode i menuen til venstre. Der er tre eksempler at begynde med.
+- Sæt en hel blok ind fra en AI, så bliver den selv delt op. Præsentationens farver og skrifttyper kan bruges i koden.
+- Koden starter forfra, hver gang slidet bliver vist, og stopper, når det forlades. Klikker du på din egen skærm, ser publikum det samme.
+- Koden kører isoleret. Er præsentationen fra andre, spørger Offstage én gang, før den kører.
+- Claude og andre AI'er kan lave, læse og rette kodeelementer.
+
+I Kollab skal alle have 1.7.
+
 ## 1.6.1
 
 - **Opdateringen kan ikke længere sidde fast.** Hvert trin har en tidsgrænse, du kan se, hvor langt den er, og trækker det ud, kan du skifte til installationsguiden.

@@ -4,13 +4,15 @@ import { SlideFrame } from './SlideFrame'
 
 /** Så lang tid får animationer og scripts til at blive færdige. */
 const SETTLE = 1300
+/** Kode får lidt mere, så en tæller kan nå op. */
+const CODE = 2200
 
 /** Vinduet uden for skærmen, som billeder tages af. */
 export function Snapshot() {
-  const [{ url, split }, setShown] = useState({ url: '', split: false })
+  const [{ url, split, code }, setShown] = useState({ url: '', split: false, code: false })
 
   useEffect(() => {
-    const listening = listen<{ url: string; split: boolean }>('snapshot-show', (e) => setShown(e.payload))
+    const listening = listen<{ url: string; split: boolean; code: boolean }>('snapshot-show', (e) => setShown(e.payload))
     void listening.then(() => emitTo('main', 'snapshot-open'))
     return () => void listening.then((off) => off())
   }, [])
@@ -27,7 +29,7 @@ export function Snapshot() {
     const frame = document.querySelector('iframe')!
     let timer = 0
     const loaded = () => {
-      timer = window.setTimeout(() => frame.contentWindow?.postMessage({ offstage: 'measure', split }, '*'), SETTLE)
+      timer = window.setTimeout(() => frame.contentWindow?.postMessage({ offstage: 'measure', split }, '*'), code ? CODE : SETTLE)
     }
     frame.addEventListener('load', loaded)
     return () => {
@@ -35,7 +37,7 @@ export function Snapshot() {
       frame.removeEventListener('load', loaded)
       clearTimeout(timer)
     }
-  }, [url, split])
+  }, [url, split, code])
 
   return url ? <SlideFrame key={url} url={url} title="Forhåndsvisning" /> : null
 }

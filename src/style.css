@@ -391,6 +391,16 @@ progress { width: 100%; accent-color: var(--accent); }
 .hits button { display: grid; grid-template-columns: 62px minmax(0, 1fr); justify-content: start; gap: 8px; width: 100%; text-align: left; }
 .hits button span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .hits mark { background: color-mix(in srgb, var(--light) 55%, transparent); color: inherit; }
+dialog.coder { width: min(1240px, 95vw); }
+.coder-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; height: min(560px, 62vh); }
+.coder-write { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.coder-write .code { flex: 1; height: auto; min-height: 0; resize: none; }
+.coder-see { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; }
+.coder-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 6px; background: repeating-conic-gradient(var(--field) 0 25%, var(--panel) 0 50%) 0 0 / 22px 22px; }
+.coder-stage iframe { position: absolute; left: 50%; top: 50%; border: 0; background: transparent; color-scheme: light; }
+.coder-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.coder-foot .alert { flex: 1; min-width: 0; max-height: 84px; overflow-y: auto; overflow-wrap: anywhere; }
+.coder code { font: 12px/1.6 ui-monospace, Consolas, monospace; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
 dialog.history { width: min(980px, 94vw); }
 .history-body { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 18px; height: min(520px, 60vh); }
 .history-body ul { list-style: none; overflow-y: auto; }

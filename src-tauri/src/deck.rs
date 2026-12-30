@@ -74,6 +74,28 @@ pub struct Comment {
     pub done: bool,
 }
 
+/// HTML, CSS og JavaScript til et element. Elementet peger på den med data-code.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Code {
+    #[serde(default)]
+    pub html: String,
+    #[serde(default)]
+    pub css: String,
+    #[serde(default)]
+    pub js: String,
+    /// Hvornår koden på et almindeligt element begynder: "show", "next", "click" eller "hover".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub start: String,
+}
+
+/// Præsentationens farver og skrifttyper til koden, og om den må køre. Regnes ud i editoren og gemmes aldrig i filen.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Look {
+    pub vars: String,
+    /// Falsk, til brugeren har godkendt kode fra andre.
+    pub run: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Slide {
     pub id: String,
@@ -101,6 +123,8 @@ pub struct Slide {
     pub own: Option<Own>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<Comment>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub codes: BTreeMap<String, Code>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -114,11 +138,13 @@ pub struct Deck {
     pub minutes: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub margin: Option<Margin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<Look>,
 }
 
 impl Default for Deck {
     fn default() -> Self {
-        Self { version: VERSION, title: "Uden titel".into(), sources: BTreeMap::new(), slides: Vec::new(), minutes: None, margin: None }
+        Self { version: VERSION, title: "Uden titel".into(), sources: BTreeMap::new(), slides: Vec::new(), minutes: None, margin: None, look: None }
     }
 }
 
@@ -177,11 +203,14 @@ fn write_zip(path: &Path, deck: &Deck, assets: &Assets, shared: &[u8]) -> Result
 
     let mut manifest = deck.clone();
     manifest.version = VERSION;
+    manifest.look = None;
     // Kilder, der ikke længere bruges af noget slide, ryger ud ved gem.
     manifest.sources.retain(|id, _| deck.slides.iter().any(|s| &s.source == id));
     for slide in &mut manifest.slides {
         add(format!("slides/{}.html", slide.id), slide.html.as_bytes())?;
-        slide.html.clear();
+        // Kode til elementer, der er slettet igen.
+        let html = std::mem::take(&mut slide.html);
+        slide.codes.retain(|id, _| html.contains(&format!("data-code=\"{id}\"")));
     }
     add("manifest.json".into(), &serde_json::to_vec_pretty(&manifest).map_err(|e| text(&e))?)?;
     if !shared.is_empty() {
@@ -236,6 +265,8 @@ pub fn open(path: &Path) -> Result<(Deck, Assets, Vec<u8>), String> {
     }
 
     let mut deck = manifest.ok_or("Det er ikke en .deck-fil.")?;
+    // En fil må ikke selv kunne sige, at dens kode er godkendt.
+    deck.look = None;
     if deck.version > VERSION {
         return Err("Filen er lavet med en nyere version af Offstage.".into());
     }
@@ -284,13 +315,14 @@ mod tests {
             notes: "Husk\nat smile".into(),
             before: "<main>".into(),
             after: "</main>".into(),
-            html: "<section>Hej</section>".into(),
+            html: "<section data-code=\"k1\">Hej</section>".into(),
             width: Some(1280),
             scroll: true,
             hidden: true,
             transition: Some("morph".into()),
             own: Some(Own { at: 3, key: "ArrowRight".into(), presses: 4, ..Own::default() }),
             comments: vec![Comment { id: "c1".into(), author: "Åse".into(), text: "Hej".into(), at: 5, ..Comment::default() }],
+            codes: BTreeMap::from([("k1".into(), Code { html: "<b>Hej</b>".into(), js: "go()".into(), ..Code::default() })]),
         });
         let assets = Assets::from([("a1/r/billede.png".into(), Arc::new(vec![1, 2, 3]))]);
         (deck, assets)

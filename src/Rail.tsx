@@ -1,13 +1,14 @@
 import logo from './logo.svg'
 import { Icon, type IconName } from './ui/Icon'
 
-export type Side = 'slides' | 'text' | 'elements' | 'media' | 'data' | 'style' | 'layers' | 'comments' | 'ai'
+export type Side = 'slides' | 'text' | 'elements' | 'media' | 'data' | 'code' | 'style' | 'layers' | 'comments' | 'ai'
 export const SIDES: Record<Side, { name: string; icon: IconName }> = {
   slides: { name: 'Slides', icon: 'slides' },
   text: { name: 'Tekst', icon: 'type' },
   elements: { name: 'Elementer', icon: 'shapes' },
   media: { name: 'Medier', icon: 'image' },
   data: { name: 'Data', icon: 'chart' },
+  code: { name: 'Kode', icon: 'code' },
   style: { name: 'Stil', icon: 'palette' },
   layers: { name: 'Lag', icon: 'layers' },
   comments: { name: 'Kommentarer', icon: 'comment' },
