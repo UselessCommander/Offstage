@@ -213,7 +213,8 @@ input[type=checkbox], input[type=radio] { width: 17px; height: 17px; margin: 0; 
   .strip { padding: 0 8px; gap: 4px; }
   .strip .segment button { padding: 0 7px; gap: 5px; }
   .strip .tools .tool { width: 31px; }
-  .panel > .tabs button { padding: 0 10px; }
+  .panel > .tabs button { padding: 0 3px; font-size: 12px; }
+  .design { padding: 0 12px 20px; }
 }
 
 /* Slides */
@@ -249,7 +250,12 @@ input[type=checkbox], input[type=radio] { width: 17px; height: 17px; margin: 0; 
 .code { flex: 1; min-height: 0; margin: 0 14px 14px; width: auto; background: var(--panel); font: 13px/1.5 ui-monospace, Consolas, monospace; tab-size: 2; }
 .notes { flex: none; display: flex; flex-wrap: wrap; align-items: center; padding: 4px 8px 12px 16px; background: var(--panel); border-top: 1px solid var(--line); }
 .notes label { display: flex; align-items: center; gap: 7px; font-weight: 600; }
-.notes textarea { flex: 1 0 100%; height: 68px; margin-right: 8px; font-size: 15px; }
+.notes .spelled { flex: 1 0 100%; margin-right: 8px; }
+.notes textarea { height: 68px; font-size: 15px; }
+/* Stregerne under stavefejl ligger i en usynlig kopi af teksten oven på feltet. */
+.spelled { position: relative; min-width: 0; font-size: 15px; }
+.spelled > [aria-hidden] { position: absolute; top: 0; bottom: 0; left: 0; padding: 6px 10px; overflow: hidden; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; -webkit-user-select: none; user-select: none; }
+.spelled u { text-decoration: underline wavy #e5322d 1px; text-underline-offset: 3px; text-decoration-skip-ink: none; }
 .pager { display: flex; align-items: center; color: var(--muted); }
 .play { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 4px; border-radius: 8px; background: var(--panel); box-shadow: var(--lift); }
 
@@ -621,3 +627,7 @@ dialog.importer { width: min(1180px, 94vw); max-height: 94vh; }
 .link-field { position: relative; }
 .link-field input { width: 100%; min-height: 34px; padding: 0 36px 0 10px; border: 0; border-radius: 6px; background: var(--field); }
 .link-field .tool { position: absolute; right: 0; top: 0; }
+.toolset { gap: 6px; }
+.toolset .segment { min-width: 0; }
+.toolset .segment .tool { flex: 0 1 auto; min-width: 0; }
+@media (max-width: 1260px) { .panel > .tabs { padding: 6px 4px 0; gap: 0; } .panel > .tabs button { padding: 0 2px; font-size: 12px; } .toolset .segment .tool { width: 29px; padding: 0; } }

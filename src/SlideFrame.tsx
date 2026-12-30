@@ -53,7 +53,7 @@ export function SlideFrame({ url, title, still, hidden, current = !hidden, step,
       <iframe
         ref={frame}
         src={url}
-        title={title}
+        aria-label={title}
         data-ready={ready > 0}
         onLoad={() => { setReady((n) => n + 1); onReady?.() }}
         // Aldrig allow-same-origin: så kunne et slide nå appen.

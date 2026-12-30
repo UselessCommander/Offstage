@@ -2,6 +2,13 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.13.1
+
+- **Stavekontrollen virker nu.** Offstage har fået sin egen med dansk og engelsk ordbog, så den ikke længere afhænger af computerens sprog. Fejl får en rød streg på slidet og i noterne.
+- **Forslag ved højreklik** på et ord med rød streg. Navne og fagord kan lægges i din egen ordbog.
+
+I Kollab skal alle have 1.13.1.
+
 ## 1.13.0
 
 - **Slidenumre og bund.** Vis nummer, dato og en fast tekst på alle slides. Farven passer sig selv til baggrunden, og bunden kan skjules på de slides, hvor den ikke skal være.

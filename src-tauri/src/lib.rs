@@ -17,6 +17,7 @@ mod prototype;
 mod snapshot;
 mod slides;
 mod snippets;
+mod spelling;
 mod update;
 
 use deck::{Assets, Deck};
@@ -277,20 +278,7 @@ pub fn run_mcp() {
     mcp::run()
 }
 
-/// macOS viser kun røde streger under stavefejl i en app, der har bedt om det. Brugeren kan stadig slå det fra i højrekliksmenuen.
-#[cfg(target_os = "macos")]
-fn allow_spelling() {
-    use objc2_foundation::{ns_string, NSUserDefaults};
-    let settings = NSUserDefaults::standardUserDefaults();
-    let name = ns_string!("WebContinuousSpellCheckingEnabled");
-    if settings.objectForKey(name).is_none() {
-        settings.setBool_forKey(true, name);
-    }
-}
-
 pub fn run() {
-    #[cfg(target_os = "macos")]
-    allow_spelling();
     let builder = tauri::Builder::default();
     // Skal være det første plugin. På Mac sørger systemet selv for, at appen kun åbner én gang.
     #[cfg(not(target_os = "macos"))]
@@ -346,6 +334,9 @@ pub fn run() {
             snippets::snippet_delete,
             snippets::snippet_export,
             snippets::snippet_read,
+            spelling::spell_check,
+            spelling::spell_suggest,
+            spelling::spell_learn,
             clipboard::clipboard_read,
             clipboard::clipboard_write,
             localize_fonts,

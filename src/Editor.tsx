@@ -50,6 +50,7 @@ import { StartPage } from './StartPage'
 import { colorsIn } from './style/theme'
 import { StylePanel } from './style/StylePanel'
 import { SharedTextarea } from './SharedTextarea'
+import { checkWords, onLearned, useSpellItems } from './spelling'
 import { SlideFrame } from './SlideFrame'
 import { MARGIN, SlideSettings } from './SlideSettings'
 import { useDeck } from './useDeck'
@@ -143,9 +144,11 @@ export function Editor() {
   const clip = useRef<Clip | null>(null)
   /** Udseendet fra Kopiér udseende. */
   const [look, setLook] = useState<Record<string, string> | null>(null)
-  const [menu, setMenu] = useState<{ x: number; y: number; on: 'canvas' | 'slide' } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; on: 'canvas' | 'slide'; word?: string; only?: boolean } | null>(null)
   /** Hvor der sidst blev klikket. Afgør, om Slet gælder slidet eller elementet. */
   const area = useRef<'list' | 'canvas'>('list')
+  const spellItems = useSpellItems(menu?.word ?? '', (to) => { canvas.current?.send('fixWord', { to }); canvas.current?.focus() }, (e) => setMessage(e))
+  useEffect(() => onLearned((words) => { void checkWords(words).then((wrong) => canvas.current?.send('spelled', { words, wrong })) }), [])
   const [modal, setModal] = useState<Modal | null>(null)
   const [pasted, setPasted] = useState('')
   const [starting, setStarting] = useState(false)
@@ -912,6 +915,10 @@ export function Editor() {
       act('trash', 'Slet', 'delete'),
     ]
   }
+  /** Svarer slidet, hvilke af ordene der er stavet forkert. */
+  const spell = async (words: string[]) => {
+    try { canvas.current?.send('spelled', { words, wrong: await checkWords(words) }) } catch { /* så er der bare ingen streger */ }
+  }
   const slideMenu = (): Item[] => [
     { icon: 'slide', label: 'Nyt slide efter', run: () => addSlide(SLIDE_LAYOUTS[0]) },
     'line',
@@ -1144,7 +1151,8 @@ export function Editor() {
                       onPaste={paste}
                       onCopied={copied}
                       onLook={setLook}
-                      onMenu={(x, y) => { area.current = 'canvas'; setMenu({ x, y, on: 'canvas' }) }}
+                      onMenu={(x, y, word, only) => { area.current = 'canvas'; setMenu({ x, y, on: 'canvas', word, only }) }}
+                      onSpell={(words) => void spell(words)}
                       onTable={(rows) => insertHtml(tableHtml(rows, true, elementColors()))}
                       onFailed={setMessage}
                     />
@@ -1197,7 +1205,7 @@ export function Editor() {
       </div>
       )}
 
-      {menu && slide && <ContextMenu x={menu.x} y={menu.y} items={menu.on === 'slide' ? slideMenu() : canvasMenu()} onClose={() => setMenu(null)} />}
+      {menu && slide && <ContextMenu x={menu.x} y={menu.y} items={menu.on === 'slide' ? slideMenu() : menu.only ? spellItems : spellItems.length ? [...spellItems, 'line', ...canvasMenu()] : canvasMenu()} onClose={() => setMenu(null)} />}
 
       {modal?.kind === 'template' && (
         <Dialog title="Gem som skabelon" onClose={close}>
