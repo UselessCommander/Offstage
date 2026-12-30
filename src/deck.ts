@@ -5,14 +5,16 @@ export type Source = { htmlAttrs: string; bodyAttrs: string; head: string; scrip
 /** Slidet hører til et importeret oplæg, hvis egen kode kører under præsentationen. */
 export type Own = { at: number; key: string; presses: number; steps: number; class: string; mark: string; off?: boolean }
 export type Margin = { x: number; y: number; on: boolean }
+/** Bunden på alle slides. */
+export type Footer = { text: string; number: boolean; date: boolean; skip: boolean }
 export type Comment = { id: string; to?: string; author: string; text: string; at: number; done?: boolean }
 export type Transition = 'fade' | 'push' | 'morph'
 /** Kode til et element. `start` bruges kun på almindelige elementer. */
 export type Code = { html: string; css: string; js: string; start?: string }
 /** Farver og skrifttyper til koden, og om den må køre. Regnes ud i editoren og sendes kun med til Rust. */
 export type Look = { vars: string; run: boolean }
-export type Slide = { id: string; source: string; notes: string; before: string; after: string; html: string; width?: number; scroll?: boolean; hidden?: boolean; transition?: string; own?: Own; comments?: Comment[]; codes?: Record<string, Code> }
-export type Deck = { version: number; title: string; sources: Record<string, Source>; slides: Slide[]; minutes?: number; margin?: Margin; look?: Look }
+export type Slide = { id: string; source: string; notes: string; before: string; after: string; html: string; width?: number; scroll?: boolean; hidden?: boolean; bare?: boolean; transition?: string; own?: Own; comments?: Comment[]; codes?: Record<string, Code> }
+export type Deck = { version: number; title: string; sources: Record<string, Source>; slides: Slide[]; minutes?: number; margin?: Margin; footer?: Footer; look?: Look }
 
 const origin = convertFileSrc('', 'slide')
 
@@ -30,13 +32,20 @@ export const hasCodes = (deck: Deck) => deck.slides.some(hasCode)
 /** Slidets bredde i CSS-pixels. Højden følger af 16:9. */
 export const widthOf = (url: string) => Number(url.match(/[?&]w=(\d+)/)?.[1]) || 1920
 export const heightFor = (width: number) => Math.floor((width * 9 + 8) / 16)
+/** Det, der står i bunden af et slide, eller null. Regnes ud på samme måde i Rust. */
+export function footOf(deck: Deck, slide: Slide) {
+  const at = deck.slides.findIndex((s) => s.id === slide.id)
+  if (!deck.footer || slide.bare || (deck.footer.skip && at === 0)) return null
+  const { text, date, number } = deck.footer
+  return { text, date, number: number ? at + 1 : null }
+}
 const shape = (slide: Slide) => `${slide.width ? `&w=${slide.width}` : ''}${slide.scroll ? '&scroll' : ''}`
 
 /** Adressen ændrer sig kun, når indholdet gør, så uændrede slides ikke genindlæses. */
 export function slideUrl(deck: Deck, slide: Slide, still = false) {
   const source = deck.sources[slide.source]
   const look = hasCode(slide) ? JSON.stringify([slide.codes, deck.look ?? sentLooks.get(deck)]) : ''
-  const version = hash(slide.html + slide.before + source.head + source.scripts + look + (slide.own ? JSON.stringify(slide.own) + (source.page?.length ?? 0) : ''))
+  const version = hash(slide.html + slide.before + source.head + source.scripts + look + (deck.footer ? JSON.stringify(footOf(deck, slide)) : '') + (slide.own ? JSON.stringify(slide.own) + (source.page?.length ?? 0) : ''))
   return `${origin}s/${slide.source}/r/r/r/r/__slide-${slide.id}.html?v=${version}${shape(slide)}${still ? '&still' : hasCode(slide) ? '&run' : ''}`
 }
 /** Som publikum ser det: det, der venter på et klik, er skjult, til slidet får besked. */

@@ -6,19 +6,19 @@ import { type Deck, slideUrl } from '../deck'
 import { Icon, type IconName } from '../ui/Icon'
 import { Dialog } from '../Dialog'
 import { makePptx, type PptxSlide } from './pptx'
-import { makePdf, type PdfPage } from './pdf'
+import { makeNotesPdf, makePdf, type NotesPage, type PdfPage } from './pdf'
 
 type Props = { deck: Deck; index: number; sync: () => Promise<unknown>; onClose: () => void; onDone: (message: string) => void }
 
 const safe = (name: string) => name.replace(/[\\/:*?"<>|]/g, '-').trim() || 'Præsentation'
 
 /** Tegner billedet i den opløsning, det er taget i, dog højst 4K. */
-async function convert(picture: string, type: 'image/png' | 'image/jpeg') {
+async function convert(picture: string, type: 'image/png' | 'image/jpeg', most = 3840) {
   if (!picture.startsWith('data:')) throw `Der kunne ikke tages et billede af slidet: ${picture}`
   const image = new Image()
   image.src = picture
   await image.decode()
-  const width = Math.min(3840, image.naturalWidth)
+  const width = Math.min(most, image.naturalWidth)
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = Math.round((width * 9) / 16)
@@ -38,7 +38,7 @@ const measurer = () => {
 }
 
 export function ExportDialog({ deck, index, sync, onClose, onDone }: Props) {
-  const [format, setFormat] = useState<'pdf' | 'pptx' | 'png'>('pdf')
+  const [format, setFormat] = useState<'pdf' | 'notes' | 'pptx' | 'png'>('pdf')
   const [range, setRange] = useState<'all' | 'one'>('all')
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState('')
@@ -54,15 +54,17 @@ export function ExportDialog({ deck, index, sync, onClose, onDone }: Props) {
 
   async function run() {
     setError('')
+    const type = format === 'notes' ? 'pdf' : format
     const many = format === 'png' && slides.length > 1
     const chosen = many
       ? await open({ directory: true, title: 'Vælg, hvor mappen med billeder skal ligge' })
-      : await save({ defaultPath: `${name}${range === 'one' ? ` slide ${index + 1}` : ''}.${format}`, filters: [{ name: format === 'pptx' ? 'PowerPoint' : format.toUpperCase(), extensions: [format] }] })
+      : await save({ defaultPath: `${name}${range === 'one' ? ` slide ${index + 1}` : ''}${format === 'notes' ? ' med noter' : ''}.${type}`, filters: [{ name: format === 'pptx' ? 'PowerPoint' : type.toUpperCase(), extensions: [type] }] })
     if (!chosen) return
     setProgress(0)
     try {
       await sync()
       const pages: PdfPage[] = []
+      const sheets: NotesPage[] = []
       const files: Uint8Array[] = []
       const pptx: PptxSlide[] = []
       await withCamera(true, async (shoot) => {
@@ -73,6 +75,9 @@ export function ExportDialog({ deck, index, sync, onClose, onDone }: Props) {
           if (format === 'pdf') {
             const { bytes, width, height } = await convert(picture, 'image/jpeg')
             pages.push({ id: slide.id, jpeg: bytes, width, height, slideWidth: slide.width ?? 1920, layout })
+          } else if (format === 'notes') {
+            const { bytes, width, height } = await convert(picture, 'image/jpeg', 1600)
+            sheets.push({ jpeg: bytes, width, height, notes: slide.notes, number: deck.slides.indexOf(slide) + 1 })
           } else if (format === 'pptx') {
             const { bytes } = await convert(picture, 'image/jpeg')
             pptx.push({ jpeg: bytes, width: slide.width ?? 1920, boxes, notes: slide.notes, hidden: !!slide.hidden, transition: slide.transition })
@@ -83,6 +88,9 @@ export function ExportDialog({ deck, index, sync, onClose, onDone }: Props) {
       if (format === 'pdf') {
         await write(chosen, new Uint8Array(await makePdf(deck.title, pages, measurer()).arrayBuffer()))
         onDone('PDF\'en er gemt.')
+      } else if (format === 'notes') {
+        await write(chosen, new Uint8Array(await makeNotesPdf(deck.title, sheets, measurer()).arrayBuffer()))
+        onDone('PDF\'en med noter er gemt.')
       } else if (format === 'pptx') {
         await write(chosen, makePptx(deck.title, pptx))
         onDone('PowerPoint-filen er gemt.')
@@ -122,6 +130,7 @@ export function ExportDialog({ deck, index, sync, onClose, onDone }: Props) {
     <Dialog title="Eksportér" onClose={onClose}>
       <div className="choices">
         {pick('format', 'pdf', format, setFormat, 'PDF', 'Én side pr. slide. Man kan søge i teksten og klikke på links.', 'pdf')}
+        {pick('format', 'notes', format, setFormat, 'PDF med noter', 'A4-ark til print med slidet øverst og dine noter under.', 'notes')}
         {pick('format', 'pptx', format, setFormat, 'PowerPoint', 'Teksten og noterne kan rettes. Former, billeder og diagrammer bliver til ét billede bagved.', 'pptx')}
         {pick('format', 'png', format, setFormat, 'PNG-billeder', 'Ét billede pr. slide.', 'picture')}
       </div>

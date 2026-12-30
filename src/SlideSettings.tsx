@@ -14,7 +14,7 @@ export function SlideSettings({ deck, slide, index, state, onSlide, onDeck, onCa
   index: number
   state: CanvasState
   onSlide: (part: Partial<Slide>) => void
-  onDeck: (edit: (deck: Deck) => Deck) => void
+  onDeck: (edit: (deck: Deck) => Deck, key?: string) => void
   onCanvas: (type: string, data?: Record<string, unknown>) => void
 }) {
   const margin = deck.margin ?? { ...MARGIN, on: false }
@@ -69,6 +69,30 @@ export function SlideSettings({ deck, slide, index, state, onSlide, onDeck, onCa
             <button onClick={() => onCanvas('preview', { all: true })}><Icon name="play" />Vis dem alle</button>
           </>
         ) : <p className="muted">Vælg noget på slidet, og åbn fanen Animation for at få det til at flyve ind.</p>}
+      </section>
+      <section id="footer-settings">
+        <h2>Bund</h2>
+        <label className="check">
+          <input type="checkbox" checked={!!deck.footer} onChange={(e) => onDeck((d) => ({ ...d, footer: e.target.checked ? { text: '', number: true, date: false, skip: true } : undefined }))} />
+          Samme bund på alle slides
+        </label>
+        {deck.footer && (
+          <>
+            <input className="name" aria-label="Tekst i bunden" placeholder="Navn, fag eller firma" maxLength={90} value={deck.footer.text} onChange={(e) => { const text = e.target.value; onDeck((d) => ({ ...d, footer: { ...d.footer!, text } }), 'footer') }} />
+            {([['number', 'Slidets nummer'], ['date', 'Dagens dato'], ['skip', 'Ikke på det første slide']] as const).map(([name, label]) => (
+              <label key={name} className="check">
+                <input type="checkbox" checked={deck.footer![name]} onChange={(e) => { const on = e.target.checked; onDeck((d) => ({ ...d, footer: { ...d.footer!, [name]: on } })) }} />
+                {label}
+              </label>
+            ))}
+            {!(deck.footer.skip && index === 0) && (
+              <label className="check">
+                <input type="checkbox" checked={!!slide.bare} onChange={(e) => onSlide({ bare: e.target.checked || undefined })} />
+                Skjul den på det her slide
+              </label>
+            )}
+          </>
+        )}
       </section>
       <section>
         <h2>Margen</h2>

@@ -11,11 +11,13 @@ type Props = {
   current?: boolean
   /** Hvor mange klik der er vist. Kun med en adresse fra stepUrl. */
   step?: number
+  /** "off" er din egen skærm, så lyden kun høres ét sted. "none" afspiller slet ikke. */
+  sound?: 'on' | 'off' | 'none'
   onReady?: () => void
 }
 
 /** Viser et slide i 16:9, skaleret til den plads, der er. */
-export function SlideFrame({ url, title, still, hidden, current = !hidden, step, onReady }: Props) {
+export function SlideFrame({ url, title, still, hidden, current = !hidden, step, sound = 'on', onReady }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const [space, setSpace] = useState(0)
@@ -43,8 +45,8 @@ export function SlideFrame({ url, title, still, hidden, current = !hidden, step,
 
   // Efter klikkene, så det, der lige er kommet frem, ikke begynder forfra.
   useEffect(() => {
-    if (ready && !still) frame.current?.contentWindow?.postMessage({ offstage: current ? 'show' : 'hide' }, '*')
-  }, [ready, current, still])
+    if (ready && !still) frame.current?.contentWindow?.postMessage({ offstage: current ? 'show' : 'hide', sound }, '*')
+  }, [ready, current, still, sound])
 
   return (
     <div className="frame" ref={box} style={{ visibility: hidden ? 'hidden' : undefined }}>
@@ -57,6 +59,7 @@ export function SlideFrame({ url, title, still, hidden, current = !hidden, step,
         // Aldrig allow-same-origin: så kunne et slide nå appen.
         // I miniaturer kører kun appens eget lille script, styret af en CSP.
         sandbox="allow-scripts"
+        allow="autoplay"
         tabIndex={still ? -1 : undefined}
         style={{
           width,

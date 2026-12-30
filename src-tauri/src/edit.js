@@ -39,7 +39,7 @@
   const isPrototype = (el) => el.hasAttribute('data-prototype')
   const isCode = (el) => el.hasAttribute('data-code-box')
   const isCrop = (el) => el.hasAttribute('data-crop')
-  const isMedia = (el) => isCrop(el) || /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName) || isPrototype(el) || isChart(el) || isCode(el)
+  const isMedia = (el) => isCrop(el) || /^(IMG|PICTURE|VIDEO|AUDIO|CANVAS|IFRAME|svg)$/.test(el.tagName) || isPrototype(el) || isChart(el) || isCode(el)
   /** Skaleres som tekst: hjørnerne ændrer størrelsen, og siderne ændrer bredden. */
   const isFlowing = (el) => isText(el) || isChart(el) || isTable(el)
   const isTable = (el) => el.tagName === 'TABLE'
@@ -60,7 +60,7 @@
   const isLocked = (el) => !!el.closest('[data-locked]:not([data-locked="position"])')
   /** Står fast. Er det kun positionen, der er låst, kan indholdet stadig rettes. */
   const isFixed = (el) => !!el.closest('[data-locked]')
-  const kind = (el) => (isCode(el) ? 'code' : isPrototype(el) ? 'prototype' : isChart(el) ? 'chart' : isTable(el) ? 'table' : el.tagName === 'svg' ? 'svg' : isCrop(el) || /^(IMG|PICTURE)$/.test(el.tagName) ? 'image' : el.tagName === 'VIDEO' ? 'video' : isText(el) ? 'text' : 'box')
+  const kind = (el) => (isCode(el) ? 'code' : isPrototype(el) ? 'prototype' : isChart(el) ? 'chart' : isTable(el) ? 'table' : el.tagName === 'svg' ? 'svg' : isCrop(el) || /^(IMG|PICTURE)$/.test(el.tagName) ? 'image' : el.tagName === 'VIDEO' ? 'video' : el.tagName === 'AUDIO' ? 'audio' : isText(el) ? 'text' : 'box')
 
   function html() {
     const box = document.createElement('div')
@@ -2173,7 +2173,7 @@
 
   // ---------- Status til panelet ----------
 
-  const NAMES = { image: 'Billede', video: 'Video', svg: 'Grafik', table: 'Tabel', box: 'Boks' }
+  const NAMES = { image: 'Billede', video: 'Video', audio: 'Lyd', svg: 'Grafik', table: 'Tabel', box: 'Boks' }
   function describe(el) {
     const type = kind(el)
     if (type === 'text') return el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40) || 'Tom tekst'
@@ -2258,6 +2258,7 @@
       crop: selected.length === 1 && isCrop(el) ? { on: cropping === el, zoom: Math.round((cropRect(el).w / least(cropRect(el), ...inner(el))) * 100) } : null,
       cropable: selected.length === 1 && el.tagName === 'IMG' && !!el.naturalWidth,
       spot: selected.length === 1 && isSpot(el),
+      media: /^(VIDEO|AUDIO)$/.test(el.tagName) ? { auto: el.hasAttribute('data-autoplay') || el.hasAttribute('autoplay'), loop: el.hasAttribute('loop'), muted: el.hasAttribute('muted'), controls: el.tagName === 'AUDIO' ? !el.hasAttribute('data-quiet') : el.hasAttribute('controls') } : null,
       list: isList(el) ? el.tagName.toLowerCase() : '',
       listable: selected.every((e) => isText(e) && !isCell(e)),
       vertical: selected.every(roomy) ? vertical(el) : '',
@@ -2487,6 +2488,15 @@
         select([el])
       }
     }
+    else if (m.type === 'media') {
+      for (const el of selected.filter((s) => /^(VIDEO|AUDIO)$/.test(s.tagName) && !isLocked(s))) {
+        const set = (name, on) => (on ? el.setAttribute(name, '') : el.removeAttribute(name))
+        if (m.name === 'auto') { set('autoplay', false); set('data-autoplay', m.on) }
+        else if (m.name === 'controls' && el.tagName === 'AUDIO') set('data-quiet', !m.on)
+        else if (['loop', 'muted', 'controls'].includes(m.name)) set(m.name, m.on)
+      }
+      changed()
+    }
     else if (m.type === 'link') setLink(String(m.to ?? ''))
     else if (m.type === 'spelling') {
       spelling = !!m.on
@@ -2527,6 +2537,7 @@
       if (m.html) el.innerHTML = m.html
       changed()
     } else if (m.type === 'select') {
+      if (!m.path) return select([])
       const el = byPath(m.path)
       if (el && !m.add) enter(el)
       if (el) select(m.add ? (selected.includes(el) ? selected.filter((s) => s !== el) : [...selected, el]) : [el])

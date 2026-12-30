@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import type { Code, Margin, Own, Comment, Deck, Slide, Source } from '../deck'
+import type { Code, Footer, Margin, Own, Comment, Deck, Slide, Source } from '../deck'
 import { parse, patch, patchText, render } from './html'
 
 /** Hvor en ændring kommer fra. Kun dine egne kan fortrydes. */
@@ -118,6 +118,7 @@ export class SharedDeck {
         ...(Number(s.get('width')) > 0 && { width: Number(s.get('width')) }),
         ...(s.get('scroll') === true && { scroll: true }),
         ...(s.get('hidden') === true && { hidden: true }),
+        ...(s.get('bare') === true && { bare: true }),
         ...(typeof s.get('transition') === 'string' && { transition: String(s.get('transition')) }),
         ...(typeof s.get('own') === 'string' && { own: JSON.parse(String(s.get('own'))) as Own }),
         ...commentsOf(s),
@@ -126,7 +127,8 @@ export class SharedDeck {
     }
     const minutes = Number(this.doc.getMap('meta').get('minutes'))
     const margin = this.doc.getMap('meta').get('margin')
-    return { version, title: String(this.doc.getMap('meta').get('title') ?? ''), sources, slides, ...(minutes > 0 && { minutes }), ...(typeof margin === 'string' && margin && { margin: JSON.parse(margin) as Margin }) }
+    const footer = this.doc.getMap('meta').get('footer')
+    return { version, title: String(this.doc.getMap('meta').get('title') ?? ''), sources, slides, ...(minutes > 0 && { minutes }), ...(typeof margin === 'string' && margin && { margin: JSON.parse(margin) as Margin }), ...(typeof footer === 'string' && footer && { footer: JSON.parse(footer) as Footer }) }
   }
 
   private position = (id: string) => Number(slidesOf(this.doc).get(id)?.get('order')) || 0
@@ -144,6 +146,8 @@ export class SharedDeck {
       if ((meta.get('minutes') ?? 0) !== (next.minutes ?? 0)) meta.set('minutes', next.minutes ?? 0)
       const margin = next.margin ? JSON.stringify(next.margin) : ''
       if ((meta.get('margin') ?? '') !== margin) meta.set('margin', margin)
+      const footer = next.footer ? JSON.stringify(next.footer) : ''
+      if ((meta.get('footer') ?? '') !== footer) meta.set('footer', footer)
 
       const sources = this.doc.getMap('sources') as Y.Map<Y.Map<string>>
       for (const [id, source] of Object.entries(next.sources)) {
@@ -160,7 +164,7 @@ export class SharedDeck {
           slides.set(slide.id, new Y.Map<unknown>([['html', new Y.XmlFragment()], ['notes', new Y.Text()]]))
         }
         const shared = slides.get(slide.id)!
-        for (const key of ['source', 'before', 'after', 'width', 'scroll', 'hidden', 'transition'] as const) if (shared.get(key) !== slide[key]) shared.set(key, slide[key])
+        for (const key of ['source', 'before', 'after', 'width', 'scroll', 'hidden', 'bare', 'transition'] as const) if (shared.get(key) !== slide[key]) shared.set(key, slide[key])
         const own = slide.own && JSON.stringify(slide.own)
         if (shared.get('own') !== own) shared.set('own', own)
         if (slide.comments?.length || shared.has('comments')) {

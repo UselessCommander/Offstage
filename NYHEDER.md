@@ -2,6 +2,15 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.13.0
+
+- **Slidenumre og bund.** Vis nummer, dato og en fast tekst på alle slides. Farven passer sig selv til baggrunden, og bunden kan skjules på de slides, hvor den ikke skal være.
+- **Lyd.** Sæt lydfiler ind under Indsæt.
+- **Lyd og video kan starte selv**, når slidet vises, gentage sig og være lydløse. Publikum hører lyden, og din egen skærm er stille.
+- **PDF med noter** til print: et A4-ark pr. slide med slidet øverst og dine noter under.
+
+I Kollab skal alle have 1.13.
+
 ## 1.12.0
 
 - **Links.** Markér nogle ord, eller vælg et element, og tryk Ctrl+K. Et link kan gå til en hjemmeside, en mailadresse eller et andet slide. Hjemmesider åbner for publikum, og Esc går tilbage til slidet.

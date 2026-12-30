@@ -20,7 +20,7 @@ import { useSnippets } from './code/useSnippets'
 import { ElementCode } from './code/ElementCode'
 import { varsOf } from './code/look'
 import { approve, codesIn, unknownIn } from './code/trust'
-import { type Code, type Comment, countSteps, type Deck, editUrl, hasCodes, sentLooks, type Slide, slideUrl } from './deck'
+import { type Code, type Comment, countSteps, type Deck, editUrl, hasCodes, sentLooks, type Slide, slideUrl, footOf } from './deck'
 import { Dialog } from './Dialog'
 import { Displays } from './Displays'
 import { ExportDialog } from './export/ExportDialog'
@@ -32,7 +32,7 @@ import { Comments, openThreads } from './Comments'
 import { HistoryDialog } from './HistoryDialog'
 import { FindDialog } from './FindDialog'
 import { LazyFrame } from './LazyFrame'
-import { insertable, mediaHtml, mediaTypes } from './insert'
+import { audioTypes, insertable, mediaHtml, mediaTypes } from './insert'
 import { PhoneRemote } from './PhoneRemote'
 import { Panel } from './Panel'
 import { layoutHtml, type SlideLayout, SLIDE_LAYOUTS } from './layouts'
@@ -440,16 +440,16 @@ export function Editor() {
     change((d) => ({ ...d, slides: d.slides.map((s) => (s.id === slide?.id ? { ...s, ...part } : s)) }), key && key + slide?.id)
 
   const addMedia = (path: string) => canvas.current?.send('insert', { html: mediaHtml(path) })
-  const pickMedia = async () => {
-    const chosen = await open({ filters: [{ name: 'Billeder og video', extensions: mediaTypes }] })
+  const pickMedia = async (sound = false) => {
+    const chosen = await open({ filters: [sound ? { name: 'Lyd', extensions: audioTypes } : { name: 'Billeder og video', extensions: mediaTypes.filter((t) => !audioTypes.includes(t)) }] })
     return chosen && slide ? invoke<string>('add_media_file', { source: slide.source, path: chosen }) : null
   }
-  const insertMedia = () => attempt(async () => {
-    const path = await pickMedia()
+  const insertMedia = (sound = false) => attempt(async () => {
+    const path = await pickMedia(sound)
     if (path) addMedia(path)
   })
   const replaceImage = () => attempt(async () => {
-    const path = await pickMedia()
+    const path = await pickMedia(canvasState?.info?.kind === 'audio')
     if (path) canvas.current?.send('replaceImage', { src: path })
   })
   const dropFile = (name: string, bytes: ArrayBuffer) => attempt(async () => {
@@ -580,6 +580,11 @@ export function Editor() {
   const threadIds = threads.map((t) => t.id).join(' ')
   const showThreads = () => canvas.current?.send('threads', { threads: threadIds.split(' ').filter(Boolean).map((id, i) => ({ id, number: i + 1 })) })
   useEffect(showThreads, [threadIds])
+  const foot = deck && slide ? footOf(deck, slide) : null
+  const footKey = JSON.stringify(foot)
+  const showFoot = () => canvas.current?.send('foot', { foot })
+  useEffect(showFoot, [footKey])
+  const toggleFooter = (on: boolean) => change((d) => ({ ...d, footer: on ? d.footer ?? { text: '', number: true, date: false, skip: true } : undefined }))
   const margin = deck?.margin?.on ? deck.margin : null
   const showMargin = () => canvas.current?.send('margin', { margin: margin && { x: margin.x, y: margin.y } })
   useEffect(showMargin, [margin?.x, margin?.y])
@@ -867,7 +872,7 @@ export function Editor() {
       ...(canvasState?.locks ? [act('unlock', 'Lås alt op', 'unlockAll')] : []),
       'line',
       { icon: 'type', label: 'Tekst', run: () => insert('body') },
-      { icon: 'image', label: 'Billede eller video', run: insertMedia },
+      { icon: 'image', label: 'Billede eller video', run: () => insertMedia() },
       { icon: 'plus', label: 'Flere elementer', run: () => openSide('insert') },
       'line',
       { icon: 'margin', label: marginOn ? 'Slå margenen fra' : 'Slå margenen til', run: () => change((d) => ({ ...d, margin: { ...MARGIN, ...d.margin, on: !marginOn } })) },
@@ -927,7 +932,7 @@ export function Editor() {
     if (!slide) return null
     if (side === 'slide') return <div className="pad"><LayoutCards onPick={addSlide} /></div>
     if (side === 'text') return <TextPanel onInsert={insert} />
-    if (side === 'insert') return <InsertPanel onOpen={openSide} onFile={insertMedia} onPrototype={() => setModal({ kind: 'prototype', current: null })} onComment={() => openSide('comments')} />
+    if (side === 'insert') return <InsertPanel onOpen={openSide} onFile={() => insertMedia()} onAudio={() => insertMedia(true)} onFooter={() => { setMode('edit'); canvas.current?.send('select', { path: '' }); toggleFooter(true); setTimeout(() => document.getElementById('footer-settings')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250) }} onPrototype={() => setModal({ kind: 'prototype', current: null })} onComment={() => openSide('comments')} />
     if (side === 'shapes' || side === 'icons' || side === 'layouts' || side === 'table') return <Elements key={side} tab={side} colors={elementColors()} onInsert={(html, many) => insertHtml(html, {}, many ? 'insertMany' : 'insert')} />
     if (side === 'media') return <MediaPanel slides={slides} source={slide.source} onInsert={addMedia} />
     if (side === 'data') return <DataPanel data={data} deck={deck} onInsert={insertChart} onSlides={chartSlides} onImport={importData} onUpdate={updateData} onSpread={spreadData} />
@@ -1122,7 +1127,7 @@ export function Editor() {
                       onPickImage={replaceImage}
                       onLoad={(first) => store.canvasLoad(slide.id, first)}
                       onLoaded={store.canvasLoaded}
-                      onReady={() => { canvas.current?.send('spelling', { on: spelling }); collab.showPeers(); showThreads(); showMargin(); showCodes(true) }}
+                      onReady={() => { canvas.current?.send('spelling', { on: spelling }); collab.showPeers(); showThreads(); showMargin(); showFoot(); showCodes(true) }}
                       onCodeNew={(id, code) => store.setCode(slide.id, id, code, `canvas-copy${slide.id}`, false)}
                       onOpenCode={(id) => setModal({ kind: 'code', id })}
                       onCodeErrors={setCodeErrors}
@@ -1146,7 +1151,7 @@ export function Editor() {
                   )}
                   {playCode && (
                     <div className="playing">
-                      <SlideFrame key={playCode.url} url={playCode.url} title="Koden bliver afspillet" />
+                      <SlideFrame key={playCode.url} url={playCode.url} title="Koden bliver afspillet" sound="none" />
                       <div className="play"><span>Afspiller koden</span><button onClick={() => playElement(playCode.id)}><Icon name="reset" />Stop og nulstil</button></div>
                     </div>
                   )}

@@ -158,6 +158,9 @@ export function usePresentation() {
     const clicking = listen<{ from: string; slide: string; id: string; x: number; y: number }>('code-input', ({ payload }) => {
       if (payload.from !== own && payload.slide === shown.current?.id) tellSlide(payload.slide, { offstage: 'code-do', id: payload.id, x: payload.x, y: payload.y })
     })
+    const clips = listen<{ from: string; slide: string; index: number; playing: boolean; at: number }>('clip', ({ payload }) => {
+      if (payload.from !== own && payload.slide === shown.current?.id) tellSlide(payload.slide, { offstage: 'clip-do', index: payload.index, playing: payload.playing, at: payload.at })
+    })
     const status = listen<PrototypeStatus>('prototype', ({ payload }) => setPrototype(payload.state === 'closed' ? null : payload))
     const onKey = (e: KeyboardEvent) => {
       // En åben dialog klarer selv sine taster.
@@ -190,6 +193,9 @@ export function usePresentation() {
       if (ours && e.data?.offstage === 'code-input' && shown.current && Number.isFinite(e.data.x) && Number.isFinite(e.data.y)) {
         void emit('code-input', { from: own, slide: shown.current.id, id: String(e.data.id ?? ''), x: e.data.x, y: e.data.y })
       }
+      if (ours && e.data?.offstage === 'clip' && shown.current && Number.isInteger(e.data.index) && Number.isFinite(e.data.at)) {
+        void emit('clip', { from: own, slide: shown.current.id, index: e.data.index, playing: !!e.data.playing, at: e.data.at })
+      }
       if (ours && e.data?.offstage === 'link') {
         const index = place.current.slides.findIndex((s) => s.id === e.data.slide)
         if (index >= 0) void act(`goto:${index}`)
@@ -211,6 +217,7 @@ export function usePresentation() {
       void listening.then((off) => off())
       void scrolling.then((off) => off())
       void clicking.then((off) => off())
+      void clips.then((off) => off())
       void status.then((off) => off())
       removeEventListener('keydown', onKey)
       removeEventListener('message', onMessage)

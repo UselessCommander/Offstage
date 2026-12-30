@@ -7,7 +7,7 @@ export type Info = {
   count: number
   /** Hele ting, der kan flyttes. En gruppe tæller som én. */
   units: number
-  kind: 'text' | 'image' | 'video' | 'svg' | 'box' | 'prototype' | 'chart' | 'table' | 'code' | 'mixed'
+  kind: 'text' | 'image' | 'video' | 'audio' | 'svg' | 'box' | 'prototype' | 'chart' | 'table' | 'code' | 'mixed'
   hasText: boolean
   /** Kan slet ikke ændres. */
   locked: boolean
@@ -44,6 +44,8 @@ export type Info = {
   /** Beskæring: er den i gang, og hvor meget er billedet forstørret i procent? */
   crop: { on: boolean; zoom: number } | null
   cropable: boolean
+  /** Afspilningen af en lyd eller video. */
+  media: { auto: boolean; loop: boolean; muted: boolean; controls: boolean } | null
   list: '' | 'ul' | 'ol'
   listable: boolean
   /** Hvor teksten står i højden. Tom, når der ikke er plads at flytte den i. */

@@ -74,7 +74,7 @@ export function Presenter() {
       <section className="now">
         <div className="stage" ref={stage}>
           <div className="zoom" style={zoomStyle(view.zoom, stage.current && stage.current.getBoundingClientRect())}>
-            <SlideFrame key={slide.id} url={stepUrl(deck, slide)} title="Nuværende slide" step={view.step} />
+            <SlideFrame key={slide.id} url={stepUrl(deck, slide)} title="Nuværende slide" sound="off" step={view.step} />
           </div>
           {!prototype && <Pointer laser={view.laser} zooming={zooming} zoom={view.zoom} />}
           {prototype && <Mirror status={prototype} prototype={prototypes[prototype.index]} />}

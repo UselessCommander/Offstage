@@ -19,7 +19,7 @@
     }
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !keys.includes(e.key)) return
     if (e.key !== 'Escape' && e.target.closest?.('input, textarea, select, [contenteditable]')) return
-    if ((e.key === ' ' || e.key === 'Enter') && e.target.closest?.('button, a, summary, video')) return
+    if ((e.key === ' ' || e.key === 'Enter') && e.target.closest?.('button, a, summary, video, audio')) return
     e.preventDefault()
     if (SCROLL && /^Arrow(Up|Down)$/.test(e.key)) return turnPage(e.key === 'ArrowDown' ? 1 : -1)
     parent.postMessage({ offstage: 'key', key: e.key }, '*')
@@ -75,6 +75,44 @@
     if (r) parent.postMessage({ offstage: 'prototype-at', rect: [r.left / innerWidth, r.top / innerHeight, r.width / innerWidth, r.height / innerHeight] }, '*')
   })
 
+  // ---------- Lyd og video ----------
+
+  /** Hvem hører lyden? "on" er publikum, "off" er din egen skærm, og "none" er et billede til fx en PDF. */
+  let sound = 'on'
+  let touched = 0
+  let applied = 0
+  const clips = () => [...document.querySelectorAll('video, audio')]
+  const starts = (el) => (el.hasAttribute('data-autoplay') || el.hasAttribute('autoplay')) && !el.closest('[data-sf-off]')
+  function play(el) {
+    if (sound === 'none') return
+    if (sound === 'off') el.muted = true
+    // Må lyden ikke starte af sig selv, er billedet bedre end ingenting.
+    el.play().catch(() => { if (el.tagName === 'VIDEO' && visible) { el.muted = true; el.play().catch(() => {}) } })
+  }
+  function playClips(within = document) {
+    for (const el of clips()) if (within.contains(el) && starts(el)) { el.currentTime = 0; play(el) }
+  }
+  const stopClips = (within = document) => clips().filter((el) => within.contains(el)).forEach((el) => { el.pause(); if (el.readyState) el.currentTime = 0 })
+  for (const type of ['pointerdown', 'keydown']) addEventListener(type, (e) => { if (e.isTrusted) touched = performance.now() }, true)
+  // Trykker du på afspil på din egen skærm, sker det også hos publikum og omvendt.
+  for (const type of ['play', 'pause', 'seeked']) addEventListener(type, (e) => {
+    const el = e.target
+    if (!visible) return type === 'play' ? el.pause() : undefined
+    if (type === 'play' && sound === 'off') el.muted = true
+    // Tryk på browserens egne knapper kan ikke altid høres, men de tæller som noget, du selv gjorde.
+    const mine = performance.now() - touched < 1500 || navigator.userActivation?.isActive
+    if (!mine || performance.now() - applied < 500 || el.ended) return
+    parent.postMessage({ offstage: 'clip', index: clips().indexOf(el), playing: !el.paused, at: el.currentTime }, '*')
+  }, true)
+  addEventListener('message', (e) => {
+    if (e.source !== parent || e.data?.offstage !== 'clip-do') return
+    const el = clips()[e.data.index]
+    if (!el) return
+    applied = performance.now()
+    if (Math.abs(el.currentTime - e.data.at) > 0.4) el.currentTime = e.data.at
+    e.data.playing ? play(el) : el.pause()
+  })
+
   // ---------- Slidet kommer frem ----------
 
   /** Selve slidet. Kører oplæggets egen kode, ligger de andre slides der også. */
@@ -93,9 +131,11 @@
     playing = sfAuto(root()).flatMap((el) => sfPlayAll(el, sfMotion(el)))
     boxes?.start()
     coded?.shown()
+    playClips()
   }
   function hide() {
     visible = false
+    stopClips()
     // Koden kan have sat hvad som helst i gang, så slidet begynder helt forfra.
     if (coded?.used()) return location.reload()
     page.removeAttribute('data-sf-shown')
@@ -146,6 +186,7 @@
   addEventListener('message', (e) => {
     if (e.source !== parent) return
     const type = e.data?.offstage
+    if (e.data?.sound) sound = e.data.sound
     if (type === 'show') begun ? show() : (visible = true)
     else if (type === 'hide') begun ? hide() : (visible = false)
     else if (type === 'step' && STEPS) begun ? take(e.data) : (waiting = e.data)
@@ -162,6 +203,7 @@
         loops.get(el)?.forEach((a) => a.cancel())
         loops.delete(el)
         el.setAttribute('data-sf-off', '')
+        stopClips(el)
         return boxes?.stop(el)
       }
       if (!el.hasAttribute('data-sf-off')) return
@@ -169,6 +211,7 @@
       const motion = sfMotion(of, effect)
       loops.set(el, sfPlay(el, animate ? motion : { ...motion, effect: 'none', wait: 0 }))
       if (visible) boxes?.start(el)
+      if (visible && animate) playClips(el)
       if (visible) coded?.shown(el)
     }))
   }
@@ -200,7 +243,7 @@
       const s = getComputedStyle(el)
       const r = el.getBoundingClientRect()
       if (s.display === 'none') return
-      const media = /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName) || el.hasAttribute('data-crop') || el.hasAttribute('data-chart') || el.hasAttribute('data-prototype') || el.hasAttribute('data-code-box')
+      const media = /^(IMG|PICTURE|VIDEO|AUDIO|CANVAS|IFRAME|svg)$/.test(el.tagName) || el.hasAttribute('data-crop') || el.hasAttribute('data-chart') || el.hasAttribute('data-prototype') || el.hasAttribute('data-code-box')
       const text = !media && hasOwn(el)
       const colored = s.backgroundImage !== 'none' || !/^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor) || num(s.borderTopWidth)
       const backdrop = r.width >= innerWidth * 0.95 && r.height >= innerHeight * 0.95
@@ -338,7 +381,7 @@
               runs.push({ ...run, text: part })
             })
             hide.push(child)
-          } else if (child.nodeType === 1 && !/^(SCRIPT|STYLE|svg|IMG|VIDEO)$/.test(child.tagName)) {
+          } else if (child.nodeType === 1 && !/^(SCRIPT|STYLE|svg|IMG|VIDEO|AUDIO)$/.test(child.tagName)) {
             if (child.tagName === 'BR') runs.push({ break: true, text: '' })
             else {
               const block = !getComputedStyle(child).display.startsWith('inline')
@@ -372,7 +415,7 @@
       boxes.push({ ...box, ...across, y: all.top - (line - first.height) / 2, h: Math.max(line, all.height + line - first.height) })
     }
     const visit = (el) => {
-      if (/^(SCRIPT|STYLE|TEMPLATE|svg|IMG|VIDEO|CANVAS|IFRAME)$/.test(el.tagName) || el.hasAttribute('data-chart') || el.hasAttribute('data-prototype')) return
+      if (/^(SCRIPT|STYLE|TEMPLATE|svg|IMG|VIDEO|AUDIO|CANVAS|IFRAME)$/.test(el.tagName) || el.hasAttribute('data-chart') || el.hasAttribute('data-prototype')) return
       if (getComputedStyle(el).display === 'none' || getComputedStyle(el).visibility === 'hidden') return
       if (hasOwn(el)) {
         if (el.checkVisibility?.({ opacityProperty: true }) !== false) take(el)

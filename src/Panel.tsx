@@ -288,6 +288,19 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
               </Section>
             )}
 
+            {info.media && one && (
+              <Section title="Afspilning">
+                {([['auto', 'Start, når slidet vises'], ['loop', 'Gentag'], ['muted', 'Lydløs'], ['controls', info.kind === 'audio' ? 'Vis afspilleren for publikum' : 'Vis knapper']] as const).map(([name, label]) => (
+                  <label key={name} className="check">
+                    <input type="checkbox" checked={info.media![name]} onChange={(e) => canvas()?.send('media', { name, on: e.target.checked })} />
+                    {label}
+                  </label>
+                ))}
+                {info.kind === 'audio' && <button onClick={onReplaceImage}><Icon name="replace" />Udskift</button>}
+                {info.media.auto && info.step > 0 && <p className="muted">Kommer den frem ved et klik, begynder den først der.</p>}
+              </Section>
+            )}
+
             {media && one && !info.prototype && (
               <Section title={info.kind === 'image' ? 'Billede' : 'Video'}>
                 <div className="buttons">
@@ -316,7 +329,7 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
               </Section>
             )}
 
-            {!media && info.kind !== 'code' && !info.tint && !info.spot && (
+            {!media && info.kind !== 'audio' && info.kind !== 'code' && !info.tint && !info.spot && (
               <Section title="Udfyldning">
                 {info.stops ? <Gradient stops={info.stops} palette={palette} style={style} /> : (
                   <ColorField label="" value={info.gradient ? '' : info.fill} palette={palette} onChange={(background) => style({ background })} onClear={() => style({ background: 'none' })} />

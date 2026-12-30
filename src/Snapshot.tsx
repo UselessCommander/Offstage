@@ -39,5 +39,5 @@ export function Snapshot() {
     }
   }, [url, split, code])
 
-  return url ? <SlideFrame key={url} url={url} title="Forhåndsvisning" /> : null
+  return url ? <SlideFrame key={url} url={url} title="Forhåndsvisning" sound="none" /> : null
 }

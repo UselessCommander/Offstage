@@ -26,18 +26,20 @@ export function TextPanel({ onInsert }: { onInsert: (id: keyof typeof insertable
   )
 }
 
-const GROUPS: (Insert | 'file' | 'prototype' | 'comment')[][] = [
-  ['text', 'file', 'media'],
+const GROUPS: (Insert | 'file' | 'audio' | 'prototype' | 'footer' | 'comment')[][] = [
+  ['text', 'file', 'audio', 'media'],
   ['shapes', 'icons', 'table', 'layouts'],
   ['data', 'prototype', 'code'],
-  ['slide', 'comment'],
+  ['slide', 'footer', 'comment'],
 ]
 /** Alt, der kan sættes ind. Punkter med en pil har flere valg. */
-export function InsertPanel({ onOpen, onFile, onPrototype, onComment }: {
-  onOpen: (side: Insert) => void; onFile: () => void; onPrototype: () => void; onComment: () => void
+export function InsertPanel({ onOpen, onFile, onAudio, onPrototype, onFooter, onComment }: {
+  onOpen: (side: Insert) => void; onFile: () => void; onAudio: () => void; onPrototype: () => void; onFooter: () => void; onComment: () => void
 }) {
   const direct = {
     file: { name: 'Billede eller video', icon: 'image', run: onFile },
+    audio: { name: 'Lyd', icon: 'audio', run: onAudio },
+    footer: { name: 'Slidenumre og bund', icon: 'footer', run: onFooter },
     prototype: { name: 'Prototype eller hjemmeside', icon: 'prototype', run: onPrototype },
     comment: { name: 'Kommentar', icon: 'comment', run: onComment },
   } satisfies Record<string, { name: string; icon: IconName; run: () => void }>
@@ -56,7 +58,7 @@ export function InsertPanel({ onOpen, onFile, onPrototype, onComment }: {
   )
 }
 
-const LAYER: Record<Layer['kind'], IconName> = { text: 'type', image: 'image', video: 'video', svg: 'shapes', box: 'slide', prototype: 'prototype', chart: 'chart', table: 'table', code: 'code', mixed: 'layers' }
+const LAYER: Record<Layer['kind'], IconName> = { text: 'type', image: 'image', video: 'video', svg: 'shapes', box: 'slide', audio: 'audio', prototype: 'prototype', chart: 'chart', table: 'table', code: 'code', mixed: 'layers' }
 export function LayersPanel({ layers, onSelect, onMenu }: { layers: Layer[]; onSelect: (path: string, add: boolean) => void; onMenu: (x: number, y: number) => void }) {
   useEffect(() => document.querySelector('.layers [aria-pressed=true]')?.scrollIntoView({ block: 'nearest' }), [layers])
   if (!layers.length) return <p className="pad muted">Der er ikke noget på slidet endnu.</p>

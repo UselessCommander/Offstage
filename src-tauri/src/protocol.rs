@@ -30,6 +30,8 @@ fn mime(path: &str) -> &'static str {
         "m4a" => "audio/mp4",
         "wav" => "audio/wav",
         "ogg" => "audio/ogg",
+        "aac" => "audio/aac",
+        "flac" => "audio/flac",
         _ => "application/octet-stream",
     }
 }
@@ -76,7 +78,7 @@ pub fn preview(app: &tauri::AppHandle, request: &Request<Vec<u8>>) -> Response<V
         library::Preview::Slide(found) => {
             let (deck, id) = *found;
             let slide = deck.slides.iter().find(|s| s.id == id)?;
-            Some((key, html::render(deck.sources.get(&slide.source)?, slide, html::Mode::Still, &nonce(), deck.look.as_ref(), "").into_bytes()))
+            Some((key, html::render(deck.sources.get(&slide.source)?, slide, html::Mode::Still, &nonce(), deck.look.as_ref(), "", deck.foot(&slide.id).as_ref()).into_bytes()))
         }
     });
     match body {
@@ -128,9 +130,9 @@ pub fn respond(state: &AppState, request: &Request<Vec<u8>>, wait: bool) -> Resp
         let decks = [Some(&open.deck), open.showing.as_ref(), draft.as_ref().map(|d| &d.deck)];
         let found = decks.into_iter().flatten().find_map(|d| {
             let slide = d.slides.iter().find(|s| s.id == id)?;
-            Some((slide, d.sources.get(&slide.source)?, d.look.as_ref()))
+            Some((slide, d.sources.get(&slide.source)?, d.look.as_ref(), d.foot(id)))
         });
-        let Some((slide, source, look)) = found else { return not_found() };
+        let Some((slide, source, look, foot)) = found else { return not_found() };
         let query = request.uri().query().unwrap_or_default();
         let mode = match query {
             q if q.contains("&probe") => html::Mode::Probe,
@@ -143,7 +145,7 @@ pub fn respond(state: &AppState, request: &Request<Vec<u8>>, wait: bool) -> Resp
             _ => html::Mode::Live,
         };
         let only = query.split("&only=").nth(1).unwrap_or_default().split('&').next().filter(|id| deck::valid_id(id)).unwrap_or_default();
-        let body = html::render(source, slide, mode, &nonce(), look, only).into_bytes();
+        let body = html::render(source, slide, mode, &nonce(), look, only, foot.as_ref()).into_bytes();
         return base().header(header::CONTENT_TYPE, mime(file)).body(body).unwrap();
     }
 

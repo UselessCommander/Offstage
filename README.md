@@ -136,6 +136,15 @@ I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 | Pile, Skift+pile | Flyt 1 eller 10 pixels |
 | Esc | Vælg boksen udenom |
 
+## Arbejdet på slidet
+
+- **Zoom:** knapperne under slidet, Ctrl/⌘ og musehjulet, eller to fingre på pladen. Hold mellemrum nede for at flytte udsnittet, og tryk Ctrl/⌘+0 for at passe det ind igen.
+- **Flere slides:** vælg med Shift eller Ctrl/⌘ i listen, og flyt, kopiér, skjul eller slet dem samlet. Kopierede slides kan sættes ind i en anden præsentation.
+- **Beskæring:** dobbeltklik på et billede. Billedet ligger i en ramme (`data-crop`) med mål i procent, så hele billedet altid kan hentes frem igen.
+- **Links:** Ctrl/⌘+K. Ord bliver til `<a>`, og hele elementer får `data-link`. `#slide-<id>` går til et andet slide.
+- **Bund:** tekst, dato og nummer ligger på præsentationen og ikke i slidets HTML (`foot.js`).
+- **Lyd og video:** `data-autoplay` starter, når slidet vises, og ikke når det bliver indlæst.
+
 ## Kode
 
 - **Kodeelementer:** Indsæt → Kode og snippets. HTML, CSS og JavaScript kører i en isoleret iframe (`srcdoc`, `sandbox="allow-scripts"`), starter forfra, når slidet vises, og stopper, når det forlades.

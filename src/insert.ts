@@ -9,7 +9,9 @@ export const insertable = {
   body: { html: `<p style="${box}width:900px">Skriv din tekst her</p>`, edit: true },
 } satisfies Record<string, { html: string; edit?: boolean }>
 
-export const mediaTypes = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'mp4', 'webm', 'mov', 'm4v']
+export const mediaTypes = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'mp4', 'webm', 'mov', 'm4v', 'mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac']
+export const audioTypes = mediaTypes.slice(-6)
+export const isAudio = (path: string) => /\.(mp3|m4a|wav|aac|ogg|flac)$/i.test(path)
 export const isVideo = (path: string) => /\.(mp4|webm|mov|m4v)$/i.test(path)
 export const mediaHtml = (path: string) =>
-  isVideo(path) ? `<video src="${path}" controls playsinline style="${box}"></video>` : `<img src="${path}" alt="" style="${box}">`
+  isAudio(path) ? `<audio src="${path}" controls style="${box}width:640px;height:64px"></audio>` : isVideo(path) ? `<video src="${path}" controls playsinline style="${box}"></video>` : `<img src="${path}" alt="" style="${box}">`

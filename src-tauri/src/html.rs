@@ -16,7 +16,7 @@ pub const BASE: &str = "r/r/r/r/";
 /// private filer på computeren og læse dem fra et slide.
 pub const ASSET_TYPES: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "ico", "css", "js", "mjs", "woff", "woff2", "ttf", "otf",
-    "mp4", "webm", "mov", "m4v", "mp3", "wav", "ogg", "m4a",
+    "mp4", "webm", "mov", "m4v", "mp3", "wav", "ogg", "m4a", "aac", "flac",
 ];
 
 static CSS_URL: LazyLock<Regex> =
@@ -180,6 +180,7 @@ pub fn import(html: &str, title: &str, split: Split, mut new_id: impl FnMut() ->
             width: None,
             scroll: false,
             hidden: false,
+            bare: false,
             transition: None,
             own: None,
             comments: Vec::new(),
@@ -501,6 +502,9 @@ animation-iteration-count:1!important;animation-fill-mode:both!important;transit
 
 const BRIDGE: &str = include_str!("bridge.js");
 
+/// Afspilleren til en lyd kan være skjult for publikum.
+const QUIET: &str = "<style>audio[data-quiet]{visibility:hidden!important}</style>";
+
 /// En tom plads til et billede ses kun, mens man redigerer.
 const SPOT: &str = "<style>[data-placeholder]{visibility:hidden!important}</style>";
 const SPOT_EDIT: &str = "<style>:where([data-placeholder]){background:repeating-linear-gradient(135deg,rgb(128 128 128/.16) 0 14px,rgb(128 128 128/.08) 14px 28px);outline:3px dashed rgb(128 128 128/.55);outline-offset:-3px}\
@@ -519,6 +523,8 @@ const EDIT: &str = include_str!("edit.js");
 static CODE: LazyLock<String> = LazyLock::new(|| include_str!("code.js").replace("export function", "function").replace("</script", "<\\/script"));
 /// Skrevet som modul, fordi frontend også bruger den.
 static ALIGN: LazyLock<String> = LazyLock::new(|| include_str!("align.js").replace("export function", "function"));
+
+static FOOT: LazyLock<String> = LazyLock::new(|| include_str!("foot.js").replace("export function", "function"));
 
 static STEP: LazyLock<String> =
     LazyLock::new(|| format!("{}\n{}", include_str!("steps.js"), include_str!("motion.js")).replace("export function", "function"));
@@ -582,10 +588,10 @@ fn setup(source: &Source, slide: &Slide, look: Option<&Look>) -> String {
 
 #[cfg(test)]
 pub fn document(source: &Source, slide: &Slide, mode: Mode, nonce: &str) -> String {
-    render(source, slide, mode, nonce, None, "")
+    render(source, slide, mode, nonce, None, "", None)
 }
 
-pub fn render(source: &Source, slide: &Slide, mode: Mode, nonce: &str, look: Option<&Look>, only: &str) -> String {
+pub fn render(source: &Source, slide: &Slide, mode: Mode, nonce: &str, look: Option<&Look>, only: &str, foot: Option<&serde_json::Value>) -> String {
     if mode == Mode::Code {
         let faces = literal(&serde_json::Value::String(faces(&source.head)));
         return format!("<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{{margin:0;background:transparent;overflow:hidden}}</style></head><body><script>{}\nsfCodeHost({faces})</script></body></html>", *CODE);
@@ -598,6 +604,11 @@ pub fn render(source: &Source, slide: &Slide, mode: Mode, nonce: &str, look: Opt
     let sized = |script: &str| {
         script.replacen("const W = 1920", &format!("const W = {width}"), 1).replacen("const H = 1080", &format!("const H = {height}"), 1)
     };
+    let footer = match foot {
+        _ if matches!(mode, Mode::Probe | Mode::Capture | Mode::Inspect) => String::new(),
+        None if mode != Mode::Edit => String::new(),
+        _ => format!("{}\nsfFoot({},{width},{})", *FOOT, foot.map_or("null".into(), literal), mode == Mode::Edit),
+    };
     let own = slide.own.as_ref().filter(|_| !source.page.is_empty() && matches!(mode, Mode::Live | Mode::Steps | Mode::Probe));
     let live = |own: &str| {
         let bridge = sized(BRIDGE).replacen("const SCROLL = false", &format!("const SCROLL = {}", slide.scroll), 1)
@@ -606,7 +617,7 @@ pub fn render(source: &Source, slide: &Slide, mode: Mode, nonce: &str, look: Opt
             .replacen("const ONLY = ''", &format!("const ONLY = '{only}'"), 1)
             .replacen("const CODES = null", &format!("const CODES = {codes}"), 1);
         let code = if slide.codes.is_empty() { "" } else { CODE.as_str() };
-        format!("{}{MOVED}<script data-sf-own>{}\n{OWN}\n{code}\n{bridge}</script>", if mode == Mode::Steps { WAITING } else { "" }, *STEP)
+        format!("{}{MOVED}{QUIET}<script data-sf-own>{}\n{OWN}\n{code}\n{bridge}\n{footer}</script>", if mode == Mode::Steps { WAITING } else { "" }, *STEP)
     };
     if let Some(own) = own.filter(|o| !o.off) {
         let Source { html_attrs, body_attrs, head, page, .. } = source;
@@ -638,7 +649,7 @@ pub fn render(source: &Source, slide: &Slide, mode: Mode, nonce: &str, look: Opt
             _ if slide.codes.is_empty() => "addEventListener('load',()=>sfReveal(sfNodes().filter(n=>n.nodeType===1)))".to_string(),
             _ => format!("{}\naddEventListener('load',()=>{{sfReveal(sfNodes().filter(n=>n.nodeType===1));sfCodeBoxes({codes},()=>document.body).still()}})", *CODE),
         };
-        (policy, format!("{}{STILL}{REVEALED}<script nonce=\"{nonce}\">{REVEAL}\n{run}</script>", stills(&slide.html)), "")
+        (policy, format!("{}{STILL}{REVEALED}<script nonce=\"{nonce}\">{REVEAL}\n{run}\n{footer}</script>", stills(&slide.html)), "")
     };
     let Source { html_attrs, body_attrs, head, .. } = source;
     let Slide { before, after, .. } = slide;

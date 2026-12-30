@@ -61,6 +61,20 @@ pub struct Margin {
     pub on: bool,
 }
 
+/// Bunden på alle slides. Mangler den, er den slået fra.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Footer {
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub number: bool,
+    #[serde(default)]
+    pub date: bool,
+    /// Vises ikke på det første slide, som tit er en forside.
+    #[serde(default)]
+    pub skip: bool,
+}
+
 /// En kommentar på et slide. Et svar peger på den første i tråden.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Comment {
@@ -116,6 +130,9 @@ pub struct Slide {
     /// Springes over under præsentationen.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Uden den fælles bund.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bare: bool,
     /// Hvordan slidet kommer frem: "fade", "push" eller "morph".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transition: Option<String>,
@@ -139,12 +156,24 @@ pub struct Deck {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub margin: Option<Margin>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub footer: Option<Footer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<Look>,
 }
 
 impl Default for Deck {
     fn default() -> Self {
-        Self { version: VERSION, title: "Uden titel".into(), sources: BTreeMap::new(), slides: Vec::new(), minutes: None, margin: None, look: None }
+        Self { version: VERSION, title: "Uden titel".into(), sources: BTreeMap::new(), slides: Vec::new(), minutes: None, margin: None, footer: None, look: None }
+    }
+}
+
+impl Deck {
+    /// Det, der skal stå i bunden af et slide.
+    pub fn foot(&self, id: &str) -> Option<serde_json::Value> {
+        let footer = self.footer.as_ref()?;
+        let at = self.slides.iter().position(|s| s.id == id)?;
+        let shown = !self.slides[at].bare && !(footer.skip && at == 0);
+        shown.then(|| serde_json::json!({ "text": footer.text, "date": footer.date, "number": footer.number.then_some(at + 1) }))
     }
 }
 
@@ -306,6 +335,21 @@ pub fn read_asset(path: &Path, key: &str) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn footer_counts_and_skips() {
+        let (mut deck, _) = sample();
+        assert_eq!(deck.foot("s1"), None);
+        deck.footer = Some(Footer { text: "Hej".into(), number: true, skip: true, ..Footer::default() });
+        deck.slides[0].bare = false;
+        let mut second = deck.slides[0].clone();
+        second.id = "s2".into();
+        deck.slides.push(second);
+        assert_eq!(deck.foot("s1"), None);
+        assert_eq!(deck.foot("s2").unwrap()["number"], 2);
+        deck.slides[1].bare = true;
+        assert_eq!(deck.foot("s2"), None);
+    }
+
     fn sample() -> (Deck, Assets) {
         let mut deck = Deck { title: "Prøve æøå".into(), ..Deck::default() };
         deck.sources.insert("a1".into(), Source { head: "<style>h1{}</style>".into(), ..Source::default() });
@@ -319,6 +363,7 @@ mod tests {
             width: Some(1280),
             scroll: true,
             hidden: true,
+            bare: true,
             transition: Some("morph".into()),
             own: Some(Own { at: 3, key: "ArrowRight".into(), presses: 4, ..Own::default() }),
             comments: vec![Comment { id: "c1".into(), author: "Åse".into(), text: "Hej".into(), at: 5, ..Comment::default() }],
