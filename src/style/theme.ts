@@ -52,7 +52,7 @@ function inHtml(html: string, visit: Visit) {
     .replace(/(\sdata-chart=")([^"]*)(")/gi, (_, a, json, b) => a + json.replace(/(&quot;(?:base|accent|color)&quot;:&quot;)(#[0-9a-f]{6})/gi, (_m: string, k: string, c: string) => k + visit('chart', c)) + b)
 }
 function everywhere(deck: Deck, visit: Visit): Deck {
-  const source = (s: Source): Source => ({ ...s, head: inHtml(s.head, visit), bodyAttrs: inHtml(s.bodyAttrs, visit), htmlAttrs: inHtml(s.htmlAttrs, visit) })
+  const source = (s: Source): Source => ({ ...s, head: inHtml(s.head, visit), bodyAttrs: inHtml(s.bodyAttrs, visit), htmlAttrs: inHtml(s.htmlAttrs, visit), ...(s.page && { page: inHtml(s.page, visit) }) })
   return {
     ...deck,
     sources: Object.fromEntries(Object.entries(deck.sources).map(([id, s]) => [id, source(s)])),

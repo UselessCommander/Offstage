@@ -287,6 +287,9 @@
     .hover{border:calc(1.5px/var(--s)) solid #1a8f6d99}
     .marquee{border:calc(1px/var(--s)) solid #1a8f6d;background:#1a8f6d22}
     .guide{background:#e0357a}
+    .margin{border:calc(1.5px/var(--s)) dashed #d6457e99}
+    .margin.hit{border:calc(2.5px/var(--s)) solid #d6457e}
+    .step.auto{background:#b4762a}
     .handle{pointer-events:auto;touch-action:none;width:calc(11px/var(--s));height:calc(11px/var(--s));margin:calc(-5.5px/var(--s));background:#fff;border:calc(1.5px/var(--s)) solid #1a8f6d;border-radius:calc(2px/var(--s))}
     .handle::after{content:'';position:absolute;inset:calc(-6px/var(--s))}
     .rotate{border-radius:50%;cursor:grab}
@@ -317,8 +320,11 @@
   function draw() {
     host.style.setProperty('--s', String(scale))
     layer.textContent = ''
+    const room = area()
+    if (room) shape(atEdge ? 'margin hit' : 'margin', room.left, room.top, room.right - room.left, room.bottom - room.top)
     drawPeers()
     drawSteps()
+    drawAuto()
     drawPins()
     if (hover?.isConnected && !selected.includes(hover) && !gesture) {
       const b = box(hover)
@@ -368,20 +374,129 @@
     else knob.style.top = `${-24 / scale}px`
   }
 
+  // ---------- Margener ----------
+
+  /** Så langt fra kanten skal indholdet blive. */
+  let margin = null
+  let atEdge = false
+  const area = () => (margin ? { left: margin.x, top: margin.y, right: W - margin.x, bottom: H - margin.y } : null)
+  /**
+   * Hvor meget en boks skal rykkes for at blive inden for margenen. Det, der er større end pladsen, fx en baggrund, er frit.
+   * Lå boksen udenfor i forvejen (`from`), må den blive, men ikke komme længere ud.
+   */
+  function inward(r, from = null) {
+    const room = area()
+    if (!room) return [0, 0]
+    const axis = (lo, hi, min, max, fromLo, fromHi) => {
+      if (hi - lo > max - min + 1) return 0
+      const [least, most] = from ? [Math.min(min, fromLo), Math.max(max, fromHi)] : [min, max]
+      return lo < least ? least - lo : hi > most ? most - hi : 0
+    }
+    return [axis(r.left, r.right, room.left, room.right, from?.left, from?.right), axis(r.top, r.bottom, room.top, room.bottom, from?.top, from?.bottom)]
+  }
+  function keepIn(el, from = null) {
+    const [dx, dy] = inward(el.getBoundingClientRect(), from)
+    if (!dx && !dy) return false
+    const b = box(el)
+    centerAt(el, b.cx + dx, b.cy + dy)
+    return true
+  }
+  /** Hvor bred og høj en boks må blive, når den trækkes i siden sx, sy. */
+  function roomFor(r, sx, sy) {
+    const room = area()
+    if (!room) return [Infinity, Infinity]
+    return [
+      sx > 0 ? Math.max(room.right, r.right) - r.left : sx < 0 ? r.right - Math.min(room.left, r.left) : Infinity,
+      sy > 0 ? Math.max(room.bottom, r.bottom) - r.top : sy < 0 ? r.bottom - Math.min(room.top, r.top) : Infinity,
+    ]
+  }
+  /** Flader, der går helt ud til kanten, er lavet sådan med vilje. */
+  const flush = (r) => [r.left, r.top, r.right - W, r.bottom - H].some((d) => Math.abs(d) < 2)
+  const outside = () => (margin ? tops().filter((el) => {
+    const r = el.getBoundingClientRect()
+    return !flush(r) && inward(r).some((d) => Math.abs(d) > 1)
+  }) : [])
+
+  // ---------- Animation ----------
+
+  let previews = []
+  let previewTimer = 0
+  function stopPreview() {
+    clearTimeout(previewTimer)
+    previews.forEach((a) => a.cancel())
+    previews = []
+  }
+  /** Viser det valgte eller hele slidet, som det kommer til at se ud. */
+  function preview(all) {
+    stopPreview()
+    let end = 0
+    const start = (el, motion, at) => {
+      previews.push(...sfPlayAll(el, motion, at))
+      end = Math.max(end, at + motion.wait + motion.time + (motion.loop ? 2.6 : 0))
+    }
+    if (!all) {
+      for (const el of topmost(selected)) {
+        const motion = sfMotion(el)
+        const parts = el.hasAttribute('data-parts') ? sfParts(el) : []
+        if (parts.length > 1) parts.forEach((part, i) => part.forEach((e) => start(e, { ...motion, loop: '' }, i * 0.3)))
+        else start(el, motion, 0)
+      }
+    } else {
+      for (const el of sfAuto(document.body).filter(inside)) start(el, sfMotion(el), 0)
+      let at = sfAuto(document.body).length ? end + 0.3 : 0.2
+      for (const step of sfSteps(document.body)) {
+        let longest = 0
+        for (const { el, of, effect } of step) {
+          const motion = sfMotion(of, effect)
+          // Skjult, til det bliver dets tur.
+          previews.push(el.animate([{ opacity: 0 }, { opacity: 0 }], { duration: (at + motion.wait) * 1000 }))
+          start(el, motion, at)
+          longest = Math.max(longest, motion.wait + motion.time)
+        }
+        at += longest + 0.35
+      }
+    }
+    previewTimer = setTimeout(() => { stopPreview(); draw() }, end * 1000 + 200)
+  }
+  function motions() {
+    const steps = usedSteps()
+    const clicks = sfSteps(document.body)
+    return [...document.querySelectorAll('[data-enter], [data-step], [data-loop]')].filter(inside).slice(0, 60)
+      .map((el) => ({ path: pathOf(el), name: describe(el), step: steps.indexOf(stepOf(el)) + 1, clicks: clicksOf(el, clicks), ...sfMotion(el) }))
+      .sort((a, b) => a.step - b.step)
+  }
+
   // ---------- Vis ved klik ----------
 
+  /** "2" eller "1–3", når delene kommer én ad gangen. */
+  function clicksOf(el, steps) {
+    const own = steps.flatMap((step, i) => (step.some((s) => s.of === el) ? [i + 1] : []))
+    return own.length > 1 ? `${own[0]}–${own.at(-1)}` : String(own[0] ?? '')
+  }
   /** Klikkets nummer på hvert element, så rækkefølgen kan ses, mens du redigerer. */
   function drawSteps() {
     const steps = sfSteps(document.body)
     for (const el of document.querySelectorAll('[data-step]')) {
       if (!inside(el)) continue
-      const own = steps.flatMap((step, i) => (step.some((s) => s.el === el || (el.hasAttribute('data-parts') && el.contains(s.el))) ? [i + 1] : []))
-      if (!own.length) continue
+      const label = clicksOf(el, steps)
+      if (!label) continue
       const b = box(el)
       const tag = document.createElement('div')
       tag.className = 'step'
-      tag.textContent = own.length > 1 ? `${own[0]}–${own.at(-1)}` : own[0]
+      tag.textContent = label
       // Helt ude ved kanten er der ikke plads ved siden af
+      if (b.cx - b.w / 2 < 90) tag.style.transform = 'none'
+      shape('', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle).append(tag)
+    }
+  }
+  /** Det, der bevæger sig af sig selv, når slidet vises. */
+  function drawAuto() {
+    for (const el of sfAuto(document.body)) {
+      if (!inside(el)) continue
+      const b = box(el)
+      const tag = document.createElement('div')
+      tag.className = 'step auto'
+      tag.textContent = '▸'
       if (b.cx - b.w / 2 < 90) tag.style.transform = 'none'
       shape('', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle).append(tag)
     }
@@ -392,17 +507,35 @@
   function setStep(m) {
     const list = topmost(selected).filter((el) => !isLocked(el))
     if (!list.length) return
-    if (m.step === null) for (const el of list) for (const a of ['data-step', 'data-enter', 'data-parts']) el.removeAttribute(a)
+    if (m.step === null) for (const el of list) {
+      if (!el.hasAttribute('data-enter')) el.setAttribute('data-enter', 'fade')
+      el.removeAttribute('data-step')
+    }
     if (m.step === 'new') list.forEach((el) => el.setAttribute('data-step', '9999'))
     if (m.step === 'each') list.forEach((el, i) => el.setAttribute('data-step', String(9000 + i)))
     if (typeof m.step === 'number') list.forEach((el) => el.setAttribute('data-step', String(m.step)))
     // Et halvt nummer lægger sig mellem to andre og bliver til et helt nedenfor.
     if (m.move) list.forEach((el) => el.setAttribute('data-step', String(stepOf(el) + 1.5 * m.move)))
-    if (m.effect) list.forEach((el) => (m.effect === 'fade' ? el.removeAttribute('data-enter') : el.setAttribute('data-enter', m.effect)))
+    if (m.effect) for (const el of list) {
+      el.setAttribute('data-enter', m.effect)
+      if (!['fly', 'slide', 'wipe'].includes(m.effect) || !el.getAttribute('data-from')) el.removeAttribute('data-from')
+      if (m.effect === 'none') {
+        for (const a of ['data-from', 'data-time', 'data-wait']) el.removeAttribute(a)
+        if (!el.hasAttribute('data-step')) for (const a of ['data-enter', 'data-parts']) el.removeAttribute(a)
+      }
+    }
+    for (const name of ['from', 'time', 'wait', 'loop']) if (m[name] !== undefined) {
+      for (const el of list) {
+        // Det gamle navn for "glid ind fra bunden".
+        if (name === 'from' && el.getAttribute('data-enter') === 'up') el.setAttribute('data-enter', 'slide')
+        m[name] === '' || (name === 'wait' && !m[name]) ? el.removeAttribute(`data-${name}`) : el.setAttribute(`data-${name}`, String(m[name]))
+      }
+    }
     if (m.parts !== undefined) list.forEach((el) => el.toggleAttribute('data-parts', m.parts))
     const order = usedSteps()
     for (const el of allStepped()) el.setAttribute('data-step', String(order.indexOf(stepOf(el)) + 1))
     changed()
+    if (m.effect || m.from || m.time !== undefined || m.loop) preview(false)
   }
 
   // ---------- Kommentarer ----------
@@ -501,6 +634,17 @@
     if (el === slideRoot() || isBackdrop(el) || isInvisible(el) || el.closest('[data-locked]')) return null
     return el
   }
+  /** Usynlige lag, der dækker slidet, må ikke stå i vejen for det, man kan se under dem. */
+  function pickAt(e) {
+    const first = pick(e.target)
+    if (first || !e.clientX) return first
+    for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+      const found = pick(el)
+      if (found) return found
+      if (!inside(el) || el.closest('[data-locked]') || !isInvisible(el)) return null
+    }
+    return null
+  }
   function withGroup(el) {
     const id = el.getAttribute('data-group')
     return id ? [...document.querySelectorAll(`[data-group="${CSS.escape(id)}"]`)].filter(inside) : [el]
@@ -540,7 +684,7 @@
       draw()
       return
     }
-    const next = editing ? null : pick(e.target)
+    const next = editing ? null : pickAt(e)
     if (next !== hover) {
       hover = next
       draw()
@@ -551,6 +695,7 @@
     const { end } = gesture
     gesture = null
     guides = []
+    atEdge = false
     marquee = null
     end?.(e)
     gestureId = ''
@@ -567,6 +712,11 @@
   function snapLines(exclude) {
     const xs = [0, W / 2, W]
     const ys = [0, H / 2, H]
+    const room = area()
+    if (room) {
+      xs.push(room.left, room.right)
+      ys.push(room.top, room.bottom)
+    }
     const visit = (el, depth) => {
       if (exclude.includes(el) || el instanceof SVGElement && el.tagName !== 'svg') return
       const r = el.getBoundingClientRect()
@@ -607,7 +757,13 @@
         const y = nearest([f.top + dy, (f.top + f.bottom) / 2 + dy, f.bottom + dy], started.lines.ys)
         if (x) { dx += x.d; guides.push({ x: x.line }) }
         if (y) { dy += y.d; guides.push({ y: y.line }) }
-      }
+        const [ix, iy] = inward({ left: f.left + dx, right: f.right + dx, top: f.top + dy, bottom: f.bottom + dy }, f)
+        atEdge = !!(ix || iy)
+        if (ix) guides = guides.filter((g) => g.x === undefined)
+        if (iy) guides = guides.filter((g) => g.y === undefined)
+        dx += ix
+        dy += iy
+      } else atEdge = false
       for (const [el, from] of started.list) centerAt(el, from.cx + dx, from.cy + dy)
     }, () => (started ? changed() : onClick?.()))
   }
@@ -634,12 +790,14 @@
     let resize = null
     let from = null
     let lines = null
+    let outer = null
     const corner = sx && sy
     const text = isFlowing(el)
     begin(e, (dx, dy, ev) => {
       if (!resize) {
         resize = sizer(el)
         from = box(el)
+        outer = el.getBoundingClientRect()
         lines = snapLines([el])
         if (/^(IMG|VIDEO)$/.test(el.tagName) && !corner && css(el).objectFit === 'fill') el.style.objectFit = 'cover'
       }
@@ -657,11 +815,18 @@
       const [lx, ly] = turn(dx, dy, -from.angle)
       let w = Math.max(8, from.w + sx * lx)
       let h = Math.max(4, from.h + sy * ly)
+      const free = ev.metaKey || ev.ctrlKey || Math.abs(from.angle % 360) > 0.1
+      const [mostW, mostH] = free ? [Infinity, Infinity] : roomFor(outer, sx, sy)
       const keepRatio = corner && (text || (isMedia(el) ? !ev.shiftKey : ev.shiftKey))
       if (keepRatio) {
-        const s = Math.max(w / from.w, h / from.h, 0.05)
+        const s = Math.max(0.05, Math.min(Math.max(w / from.w, h / from.h), mostW / from.w, mostH / from.h))
+        atEdge = s < Math.max(w / from.w, h / from.h) - 0.001
         w = from.w * s
         h = from.h * s
+      } else {
+        atEdge = w > mostW || h > mostH
+        w = Math.min(w, Math.max(8, mostW))
+        h = Math.min(h, Math.max(4, mostH))
       }
       if (text) resize(w, null, sx, sy, corner ? w / from.w : 1)
       else resize(sx || keepRatio ? w : null, sy || keepRatio ? h : null, sx, sy)
@@ -671,9 +836,10 @@
   function startScaleAll(e, from, sx, sy) {
     let items = null
     const anchor = { x: sx > 0 ? from.left : from.right, y: sy > 0 ? from.top : from.bottom }
-    begin(e, (dx, dy) => {
+    begin(e, (dx, dy, ev) => {
       items ??= movable().map((el) => [el, sizer(el), box(el)])
-      const s = Math.max(0.05, (from.width + sx * dx) / from.width, (from.height + sy * dy) / from.height)
+      const [mostW, mostH] = ev.metaKey || ev.ctrlKey ? [Infinity, Infinity] : roomFor(from, sx, sy)
+      const s = Math.max(0.05, Math.min(Math.max((from.width + sx * dx) / from.width, (from.height + sy * dy) / from.height), mostW / from.width, mostH / from.height))
       for (const [el, resize, b] of items) {
         resize(b.w * s, isFlowing(el) ? null : b.h * s, 0, 0, isFlowing(el) || el.textContent.trim() ? s : 1)
         centerAt(el, anchor.x + (b.cx - anchor.x) * s, anchor.y + (b.cy - anchor.y) * s)
@@ -703,9 +869,10 @@
 
   addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return
+    if (previews.length) stopPreview()
     if (e.target === host) return // håndtagene klarer sig selv
     if (editing?.contains(e.target)) return
-    const el = pick(e.target)
+    const el = pickAt(e)
     const next = el && isTable(el) ? cellAt(e.target) : null
     if (next && editing && el.contains(editing)) {
       e.preventDefault()
@@ -734,7 +901,8 @@
 
   addEventListener('dblclick', (e) => {
     if (editing) return
-    const el = pick(document.elementFromPoint(e.clientX, e.clientY)) // e.target er ændret af pointer capture
+    // e.target er ændret af pointer capture
+    const el = pickAt({ target: document.elementFromPoint(e.clientX, e.clientY), clientX: e.clientX, clientY: e.clientY })
     if (!el) return
     e.preventDefault()
     select([el])
@@ -897,6 +1065,7 @@
       if (group) copy.setAttribute('data-group', (groups[group] ??= newId()))
       el.parentElement.append(copy)
       detach(copy, { ...b, cx: b.cx + offset, cy: b.cy + offset })
+      if (offset) keepIn(copy, el.getBoundingClientRect())
       return copy
     })
     select(copies)
@@ -954,6 +1123,7 @@
       const taken = roots().flatMap((r) => [...r.querySelectorAll('*')]).some((o) => o !== el && !el.contains(o) && Math.abs(box(o).cx - cx) < 1 && Math.abs(box(o).cy - cy) < 1)
       const offset = taken ? 30 : 0
       detach(el, { cx: cx + offset, cy: cy + offset, w, h })
+      keepIn(el)
       return el
     })
     select(added)
@@ -983,10 +1153,11 @@
       const natural = el.naturalWidth || el.videoWidth
       if (natural) {
         const height = el.naturalHeight || el.videoHeight
-        const s = Math.min(1, 1200 / natural, 800 / height)
+        const s = Math.min(1, Math.min(1200, W - 2 * (margin?.x ?? 0)) / natural, Math.min(800, H - 2 * (margin?.y ?? 0)) / height)
         setWidth(el, natural * s)
         setHeight(el, height * s)
       }
+      if (margin && isFlowing(el) && el.offsetWidth > W - 2 * margin.x) setWidth(el, W - 2 * margin.x)
       centerAt(el, W / 2, H / 2)
       select([el])
       changed()
@@ -1071,7 +1242,7 @@
   function alignTo(side) {
     const list = movable()
     if (!list.length) return
-    const frame = list.length > 1 ? union(list) : { left: 0, top: 0, right: W, bottom: H }
+    const frame = list.length > 1 ? union(list) : area() ?? { left: 0, top: 0, right: W, bottom: H }
     for (const el of list) {
       const b = free(el)
       const r = el.getBoundingClientRect()
@@ -1110,11 +1281,30 @@
   }
 
   function nudge(dx, dy) {
-    for (const el of movable()) {
+    const list = movable()
+    if (list.length) {
+      const f = union(list)
+      const [ix, iy] = inward({ left: f.left + dx, right: f.right + dx, top: f.top + dy, bottom: f.bottom + dy }, f)
+      dx += ix
+      dy += iy
+    }
+    for (const el of list) {
       const b = free(el)
       centerAt(el, b.cx + dx, b.cy + dy)
     }
     changed('nudge')
+  }
+
+  /** De yderste ting på slidet, uden baggrunden. */
+  function tops() {
+    const found = []
+    const visit = (el) => {
+      if (isLocked(el)) return
+      if (el === slideRoot() || isBackdrop(el)) [...el.children].forEach(visit)
+      else if (el.getBoundingClientRect().width && !/^(SCRIPT|STYLE)$/.test(el.tagName) && !el.hasAttribute('data-space')) found.push(el)
+    }
+    roots().forEach(visit)
+    return found
   }
 
   const commands = {
@@ -1158,15 +1348,14 @@
       selected.forEach((el) => el.toggleAttribute('data-locked', on))
       changed()
     },
-    all() {
-      const found = []
-      const visit = (el) => {
-        if (isLocked(el)) return
-        if (el === slideRoot() || isBackdrop(el)) [...el.children].forEach(visit)
-        else if (el.getBoundingClientRect().width && !/^(SCRIPT|STYLE)$/.test(el.tagName) && !el.hasAttribute('data-space')) found.push(el)
+    all: () => select(tops()),
+    /** Rykker det, der ligger ud over margenen, ind. */
+    tuck() {
+      for (const el of outside()) {
+        free(el)
+        keepIn(el)
       }
-      roots().forEach(visit)
-      select(found)
+      changed()
     },
     parent() {
       const up = selected[0]?.parentElement
@@ -1207,7 +1396,7 @@
     if (type === 'prototype') return 'Prototype'
     if (type === 'chart') return `Diagram: ${(el.getAttribute('aria-label') ?? '').split('. ')[0].slice(0, 32)}`
     if (type === 'box') {
-      const words = el.textContent.trim().replace(/\s+/g, ' ').slice(0, 28)
+      const words = (el.innerText ?? el.textContent).trim().replace(/\s+/g, ' ').slice(0, 28)
       return words ? `Boks: ${words}` : 'Form'
     }
     return NAMES[type]
@@ -1279,7 +1468,7 @@
       fit: own.objectFit,
       step: selected.every((e) => stepOf(e) === stepOf(el)) ? stepOf(el) : -1,
       steps: usedSteps().length,
-      effect: el.getAttribute('data-enter') || 'fade',
+      motion: sfMotion(el),
       parts: selected.length === 1 && sfParts(el).length > 1 ? (el.hasAttribute('data-parts') ? 'on' : 'off') : '',
       chart: isChart(el) ? el.getAttribute('data-chart') : null,
       prototype: isPrototype(el) ? { url: el.dataset.prototype, size: el.dataset.size ?? '1440x900' } : null,
@@ -1302,6 +1491,8 @@
       editing: !!editing,
       background: back && { color: hex(css(back).backgroundColor), image: css(back).backgroundImage !== 'none' },
       paper: paper(back),
+      motions: motions(),
+      outside: outside().length,
     })
   }
 
@@ -1436,6 +1627,11 @@
     else if (m.type === 'insert') insert(m.html, m.edit)
     else if (m.type === 'insertMany') insertMany(m.html)
     else if (m.type === 'step') setStep(m)
+    else if (m.type === 'preview') preview(m.all)
+    else if (m.type === 'margin') {
+      margin = m.margin ? { x: (m.margin.x * W) / 1920, y: (m.margin.y * W) / 1920 } : null
+      refresh()
+    }
     else if (m.type === 'threads') {
       threads = m.threads
       draw()
@@ -1486,7 +1682,9 @@
       if (m.w !== undefined || m.h !== undefined) sizer(el)(m.w ?? null, m.h ?? null, 1, 1)
       const b = free(el)
       if (m.angle !== undefined) setAngle(el, m.angle)
+      const before = el.getBoundingClientRect()
       centerAt(el, m.x === undefined ? b.cx : m.x + b.w / 2, m.y === undefined ? b.cy : m.y + b.h / 2)
+      if (m.angle === undefined) keepIn(el, before)
       changed('geometry')
     }
   })

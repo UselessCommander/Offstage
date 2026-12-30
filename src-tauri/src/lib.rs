@@ -315,6 +315,7 @@ pub fn run() {
             import::import_open,
             import::import_rendered,
             import::import_split,
+            import::import_own,
             import::import_commit,
             import::import_cancel,
             import_text,

@@ -89,6 +89,7 @@ function Slides({ deck, view }: { deck: Deck; view: PresentView }) {
         url={stepUrl(deck, s)}
         title="Slide"
         hidden={(s.id !== shown && s.id !== leaving?.id) || view.black}
+        current={s.id === shown || s.id === leaving?.id}
         step={s.id === wanted.id ? view.step : s.id === shown || s.id === leaving?.id ? undefined : 0}
         onReady={() => { ready.current.add(s.id); loaded((n) => n + 1) }}
       />

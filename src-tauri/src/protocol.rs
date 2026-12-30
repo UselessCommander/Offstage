@@ -133,6 +133,7 @@ pub fn respond(state: &AppState, request: &Request<Vec<u8>>, wait: bool) -> Resp
         let Some((slide, source)) = found else { return not_found() };
         let query = request.uri().query().unwrap_or_default();
         let mode = match query {
+            q if q.contains("&probe") => html::Mode::Probe,
             q if q.contains("&capture") => html::Mode::Capture,
             q if q.contains("&inspect") => html::Mode::Inspect,
             q if q.contains("&edit") => html::Mode::Edit,

@@ -22,11 +22,11 @@ export function sfSteps(root) {
     const effect = el.getAttribute('data-enter') || 'fade'
     const parts = el.hasAttribute('data-parts') ? sfParts(el) : []
     if (parts.length > 1) {
-      for (const part of parts) steps.push(part.map((e) => ({ el: e, effect })))
+      for (const part of parts) steps.push(part.map((e) => ({ el: e, of: el, effect })))
       last = null
-    } else if (number(el) === last) steps.at(-1).push({ el, effect })
+    } else if (number(el) === last) steps.at(-1).push({ el, of: el, effect })
     else {
-      steps.push([{ el, effect }])
+      steps.push([{ el, of: el, effect }])
       last = number(el)
     }
   }

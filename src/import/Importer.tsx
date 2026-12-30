@@ -40,6 +40,7 @@ export function Importer({ input, onDone, onClose, onFailed }: Props) {
   const [skipped, setSkipped] = useState(new Set<number>())
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [exploring, setExploring] = useState(false)
   const on = useRef({ onDone, onFailed })
   on.current = { onDone, onFailed }
 
@@ -53,6 +54,17 @@ export function Importer({ input, onDone, onClose, onFailed }: Props) {
       if (read.code) return setCode(read.text)
 
       const notes: string[] = []
+      if (read.scripts) {
+        // Et oplæg med sin egen kode får lov at beholde den, så animationer og knapper virker.
+        await frame.inspect(read.deck)
+        const plain = await frame.ask<Decision>('decide', { notes: !!read.deck.slides[0].notes }, 1920)
+        if (stopped) return
+        if (plain.deck && plain.selector && plain.count > 1) {
+          const found = await keepAlive(read, plain).catch((e) => { console.error(e); return null })
+          if (stopped) return
+          if (found) return finishDeck(read, plain, [...read.warnings], found)
+        }
+      }
       if (read.scripts) {
         const captured = await frame.capture(read.deck).catch(() => null)
         if (stopped) return
@@ -85,9 +97,23 @@ export function Importer({ input, onDone, onClose, onFailed }: Props) {
       setFrame(frame)
     }
 
-    async function finishDeck(read: Read, d: Decision, warnings: string[]) {
-      let deck = d.selector ? await invoke<Deck>('import_split', { css: d.selector }) : read.deck
+    async function keepAlive(read: Read, d: Decision): Promise<Deck | null> {
+      setExploring(true)
+      // CSS, som koden selv har lavet, fx Tailwind, skal også være der, når koden ikke kører.
+      const captured = await frame.capture(read.deck).catch(() => null)
+      const deck = await invoke<Deck>('import_own', { css: d.selector, key: '', seen: [] })
+      const { key, slides } = await frame.explore(deck)
+      const [source] = Object.values(read.deck.sources)
+      const styles = (captured?.styles ?? []).map(String).filter((css) => !source.head.includes(css))
+      if (styles.length) await invoke('import_rendered', { html: null, styles })
+      return invoke<Deck>('import_own', { css: d.selector, key, seen: slides })
+    }
+
+    async function finishDeck(read: Read, d: Decision, warnings: string[], alive?: Deck) {
+      let deck = alive ?? (d.selector ? await invoke<Deck>('import_split', { css: d.selector }) : read.deck)
       if (d.size && d.size.width < 1900) {
+        // Siden blev skiftet ud, mens oplægget blev bladret igennem.
+        if (alive) await frame.inspect((await invoke<Read>('import_rendered', { html: null, styles: [] })).deck)
         // Har slides en fast størrelse, fx 1280 × 720, skal lærredet passe til den.
         const again = await frame.ask<{ width?: number; height?: number }>('size', { selector: d.selector }, 1600)
         const ratio = d.size.width / d.size.height
@@ -205,7 +231,7 @@ export function Importer({ input, onDone, onClose, onFailed }: Props) {
   }
 
   return (
-    <Dialog title={page ? 'Siden er ikke lavet som slides' : 'Læser koden …'} onClose={onClose} className="importer">
+    <Dialog title={page ? 'Siden er ikke lavet som slides' : exploring ? 'Ser slides og animationer igennem …' : 'Læser koden …'} onClose={onClose} className="importer">
       <div className="import-body" data-ready={!!page}>
         <div className="import-page" ref={box} data-choice={choice}>
           <iframe ref={element} title="Siden, der importeres" sandbox="allow-scripts" />

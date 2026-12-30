@@ -55,7 +55,8 @@ Dublering er afprøvet på en Mac. Resten af listen mangler. Start med **Afprøv
 - [ ] Prototype: åbn, klik og skriv fra din egen skærm, og Esc tilbage
 - [ ] Installationsguiden, og dobbeltklik på en .deck-fil
 - [ ] AI: Claude eller Cursor kan lave et slide og få et billede af det
-- [ ] Klik ad gangen og Glid på den eksterne skærm
+- [ ] Klik ad gangen, animationer og Glid på den eksterne skærm
+- [ ] Et importeret oplæg med egen kode
 - [ ] Mobilen som fjernbetjening på samme wi-fi, og computerens spørgsmål om forbindelser
 - [ ] PowerPoint-filen åbnet i rigtig PowerPoint og Keynote
 - [ ] AirPlay eller Miracast, hvis du bruger det
@@ -63,7 +64,7 @@ Dublering er afprøvet på en Mac. Resten af listen mangler. Start med **Afprøv
 ## Sådan er den delt op
 
 - **Menuen til venstre** har det, du bygger med: Slides, Tekst, Elementer, Medier, Data, Stil, Lag, Kommentarer og AI. Klik på det åbne punkt igen for at folde panelet ind.
-- **Højre side** handler om det, du har valgt, delt i Udseende, Placering og Klik. Er intet valgt, viser den slidets indstillinger.
+- **Højre side** handler om det, du har valgt, delt i Udseende, Placering og Animation. Er intet valgt, viser den slidets indstillinger.
 - **Fil** har åbn, gem, import, eksport, skabeloner og tidligere udgaver.
 - **Pilen ved Præsentér** har start fra begyndelsen, kun én skærm, mobilen som fjernbetjening og afprøvning af skærmene.
 
@@ -93,10 +94,21 @@ Offstage åbner på startsiden. Klik på logoet øverst til venstre for at komme
 
 ## Klik, overgange og tid
 
-- Vælg noget på slidet, og åbn fanen **Klik** i højre side. Lister, tabeller og diagrammer kan vises ét punkt ad gangen. **Afspil** viser det, som publikum ser det.
+- Vælg noget på slidet, og vælg under **Animation → Hvornår**, om det kommer med slidet eller ved et klik. Lister, tabeller og diagrammer kan vises ét punkt ad gangen. **Afspil** viser det, som publikum ser det.
 - Klik på baggrunden for at vælge slidets **Overgang**. **Glid** finder det, der går igen på forrige slide: samme tekst, samme billede eller samme plads i HTML'en.
 - **Varighed** samme sted får uret til at tælle ned. Det kan også ændres under præsentationen.
-- I HTML hedder det `data-step="1"`, `data-parts` og `data-enter="up"` (eller `slide`, `zoom`, `none`).
+- I HTML hedder det `data-step="1"` og `data-parts`.
+
+## Animationer
+
+- Vælg noget, og åbn fanen **Animation**. Det kan bl.a. tone frem, flyve ind, hoppe, dreje eller blive tegnet frem, med retning, tid og ventetid. Under **Hele tiden** kan det pulsere, svæve, ryste, dreje rundt eller blinke.
+- Er intet valgt, viser højre side alle animationer på slidet i rækkefølge. **Vis dem alle** afspiller dem i editoren.
+- I HTML hedder det `data-enter` (`fade`, `fly`, `slide`, `zoom`, `shrink`, `bounce`, `spin`, `flip`, `wipe`, `blur`), `data-from` (`left`, `right`, `top`, `bottom`), `data-time` og `data-wait` i sekunder og `data-loop` (`pulse`, `float`, `shake`, `spin`, `blink`).
+- PDF, PNG og PowerPoint viser slidet, som det ser ud til sidst.
+
+## Margen
+
+Slå den til med rammen over slidet, eller når intet er valgt i højre side. Så stopper det, du flytter, skalerer og sætter ind, ved margenen på alle slides. Hold Cmd/Ctrl nede for at trække forbi den. Det, der er større end pladsen, fx en baggrund, bliver ikke holdt tilbage. **Ryk ind** flytter det, der allerede ligger udenfor, men ikke flader, der går helt ud til kanten.
 
 ## Mobil som fjernbetjening
 
@@ -111,7 +123,7 @@ I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 - På billeder beholder hjørnerne proportionerne, og siderne beskærer.
 - Hold Cmd/Ctrl nede for at slå hjælpelinjer fra, Alt for at trække en kopi og Skift for at låse retningen.
 - Et element, der flyttes ud af et layout, beholder sin plads, så resten ikke hopper.
-- Slidens egne scripts kører kun under **Afspil** og præsentation, ikke i **Redigér**.
+- Oplæggets egne scripts kører kun under **Afspil** og præsentation, ikke i **Redigér**.
 
 | Tast | Gør |
 | --- | --- |
@@ -192,6 +204,9 @@ Forbindelsen går direkte mellem computerne med [iroh](https://docs.iroh.compute
 Offstage undersøger koden, før den bliver til slides.
 
 - **Et færdigt oplæg** går lige ind. Det kan være `<section>`, `.slide` eller ens blokke med et andet navn, fx `.page`. Er slides lavet i en fast størrelse, fx 1280 × 720, passer lærredet sig til.
+- **Oplæggets egen kode** kommer med. Offstage bladrer det igennem ved importen og husker, hvordan man når hvert slide, og hvilke klik det selv bruger. Under Afspil og præsentation kører det i sin oprindelige side, så animationer, tegninger og knapper virker. Det gælder oplæg, hvor slides står i HTML-filen. Reagerer oplægget ikke på piletasterne, starter hvert slide for sig selv.
+- I **Redigér** står koden stille. Retter du noget, som koden selv skriver, bliver det lavet om igen. Slå så **Filens egen kode** fra på slidet.
+- Klik med musen inde i et oplæg sker kun i det vindue, du klikker i. Klik med taster og clicker følges ad på begge skærme.
 - **En almindelig side** giver fire valg: del den op i slides, vis det hele på ét slide, behold den som en side, der kan scrolles, eller kopiér et prompt, så en AI laver den om. Menu og footer bliver udeladt på forhånd, men kan tages med.
 - **Sider bygget med JavaScript** bliver gemt, som de ser ud, når scripts har kørt. Knapper og menuer på dem virker derfor ikke. Tailwind bliver også gemt, så det virker uden internet.
 - **React- og Vue-kildekode** kan ikke vises direkte. Du får et prompt, der laver den om.
@@ -220,6 +235,8 @@ Vælg **Fil → Eksportér**, og vælg PDF, PowerPoint eller PNG, hele præsenta
 - `src-tauri/src/present.rs`: præsentationens tilstand, vinduer og kabelovervågning
 - `src-tauri/src/edit.js`: redigering på slidet. Kører inde i den isolerede iframe
 - `src-tauri/src/html.rs`: HTML til slides
+- `src-tauri/src/own.js`: kører et importeret oplægs egen kode og bladrer i det
+- `src-tauri/src/motion.js` og `steps.js`: animationer og klik, både i editoren og på skærmen
 - `src-tauri/src/deck.rs`: .deck-formatet
 - `src-tauri/src/protocol.rs`: serverer slides til de isolerede iframes
 - `src-tauri/src/collab.rs`: forbindelsen mellem computere

@@ -40,7 +40,7 @@ import { colorsIn } from './style/theme'
 import { StylePanel } from './style/StylePanel'
 import { SharedTextarea } from './SharedTextarea'
 import { SlideFrame } from './SlideFrame'
-import { SlideSettings } from './SlideSettings'
+import { MARGIN, SlideSettings } from './SlideSettings'
 import { useDeck } from './useDeck'
 import { UpdateDialog, useUpdate } from './useUpdate'
 import { useFonts } from './useFonts'
@@ -375,6 +375,9 @@ export function Editor() {
   const threadIds = threads.map((t) => t.id).join(' ')
   const showThreads = () => canvas.current?.send('threads', { threads: threadIds.split(' ').filter(Boolean).map((id, i) => ({ id, number: i + 1 })) })
   useEffect(showThreads, [threadIds])
+  const margin = deck?.margin?.on ? deck.margin : null
+  const showMargin = () => canvas.current?.send('margin', { margin: margin && { x: margin.x, y: margin.y } })
+  useEffect(showMargin, [margin?.x, margin?.y])
   const commentCount = slides.reduce((sum, s) => sum + openThreads(s).length, 0)
 
   // Når du ser med hos andre, følger du værten, til du selv vælger et slide.
@@ -797,6 +800,7 @@ export function Editor() {
                     <div className="tools" role="group" aria-label="Slidet">
                       <Menu label="Nyt slide" className="tool" align="right" items={newSlide}><Icon name="plus" /></Menu>
                       <Tool icon="duplicate" label="Dublér slidet" onClick={duplicate} />
+                      <Tool icon="margin" label={margin ? 'Slå margenen fra' : 'Hold alt inden for en margen'} pressed={!!margin} onClick={() => change((d) => ({ ...d, margin: { ...MARGIN, ...d.margin, on: !margin } }))} />
                       <Tool icon={slide.hidden ? 'eyeOff' : 'eye'} label={slide.hidden ? 'Vis slidet igen' : 'Spring slidet over'} pressed={!!slide.hidden} onClick={() => edit({ hidden: slide.hidden ? undefined : true }, '')} />
                       <Tool icon="trash" label="Slet slidet" onClick={remove} />
                     </div>
@@ -808,7 +812,7 @@ export function Editor() {
               ) : (
                 <div className="stage">
                   {shown && viewing && <SlideFrame key={shown.id} url={slideUrl(ready, shown)} title="Valgt slide" />}
-                  {shown && mode === 'play' && !viewing && <PlayFrame key={shown.id} deck={ready} slide={shown} />}
+                  {shown && mode === 'play' && !viewing && <PlayFrame key={shown.id} deck={ready} slide={shown} onGo={setSelected} />}
                   {shown && mode === 'edit' && (
                     <Canvas
                       key={`${editUrl(ready, shown)} ${collab.active}`}
@@ -820,7 +824,7 @@ export function Editor() {
                       clip={clip}
                       onLoad={(first) => store.canvasLoad(slide.id, first)}
                       onLoaded={store.canvasLoaded}
-                      onReady={() => { collab.showPeers(); showThreads() }}
+                      onReady={() => { collab.showPeers(); showThreads(); showMargin() }}
                       onThread={(id) => { setThread(id); setSide('comments') }}
                       onCursor={collab.look}
                       onChange={(change) => store.canvasChange(slide.id, change)}
@@ -854,7 +858,7 @@ export function Editor() {
               <div className="panel-area" onPointerDown={() => { area.current = 'canvas' }}>
                 {canvasState && (
                   <Panel state={canvasState} canvas={() => canvas.current} onReplaceImage={replaceImage} onPrototype={onPrototype} chart={chartSection}
-                    slide={<SlideSettings deck={deck} slide={slide} index={index} onSlide={(part) => edit(part, '')} onDeck={change} />} />
+                    slide={<SlideSettings deck={deck} slide={slide} index={index} state={canvasState} onSlide={(part) => edit(part, '')} onDeck={change} onCanvas={(type, data) => canvas.current?.send(type, data)} />} />
                 )}
               </div>
             )}

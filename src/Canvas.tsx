@@ -42,10 +42,12 @@ export type Info = {
   /** Klikkets nummer. 0 er altid synlig, og -1 er forskellige numre. */
   step: number
   steps: number
-  effect: string
+  motion: Motion
   /** Kan delene komme én ad gangen? Tom betyder, at der ingen dele er. */
   parts: '' | 'on' | 'off'
 }
+/** Bevægelsen, når noget kommer frem, og det, det gør hele tiden. */
+export type Motion = { effect: string; from: string; time: number; wait: number; loop: string }
 export type Layer = { path: string; name: string; kind: Info['kind']; depth: number; locked: boolean; selected: boolean }
 export type CanvasState = {
   info: Info | null
@@ -56,6 +58,10 @@ export type CanvasState = {
   selection: string[]
   background: { color: string; image: boolean } | null
   paper: string
+  /** Alt, der bevæger sig på slidet, i den rækkefølge det sker. */
+  motions: (Motion & { path: string; name: string; step: number; clicks: string })[]
+  /** Så mange ting ligger ud over margenen. */
+  outside: number
 }
 export type CanvasKey = { key: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean }
 export type CanvasApi = {

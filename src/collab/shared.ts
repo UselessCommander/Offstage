@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import type { Comment, Deck, Slide, Source } from '../deck'
+import type { Margin, Own, Comment, Deck, Slide, Source } from '../deck'
 import { parse, patch, patchText, render } from './html'
 
 /** Hvor en ændring kommer fra. Kun dine egne kan fortrydes. */
@@ -72,7 +72,7 @@ export class SharedDeck {
     this.doc.getMap('sources').forEach((value, id) => {
       const s = value as Y.Map<string>
       const text = (key: string) => String(s.get(key) ?? '')
-      if (validId(id)) sources[id] = { htmlAttrs: text('htmlAttrs'), bodyAttrs: text('bodyAttrs'), head: text('head'), scripts: text('scripts') }
+      if (validId(id)) sources[id] = { htmlAttrs: text('htmlAttrs'), bodyAttrs: text('bodyAttrs'), head: text('head'), scripts: text('scripts'), ...(s.get('page') && { page: text('page') }) }
     })
     const slides: Slide[] = []
     for (const id of this.order()) {
@@ -90,11 +90,13 @@ export class SharedDeck {
         ...(s.get('scroll') === true && { scroll: true }),
         ...(s.get('hidden') === true && { hidden: true }),
         ...(typeof s.get('transition') === 'string' && { transition: String(s.get('transition')) }),
+        ...(typeof s.get('own') === 'string' && { own: JSON.parse(String(s.get('own'))) as Own }),
         ...commentsOf(s),
       })
     }
     const minutes = Number(this.doc.getMap('meta').get('minutes'))
-    return { version, title: String(this.doc.getMap('meta').get('title') ?? ''), sources, slides, ...(minutes > 0 && { minutes }) }
+    const margin = this.doc.getMap('meta').get('margin')
+    return { version, title: String(this.doc.getMap('meta').get('title') ?? ''), sources, slides, ...(minutes > 0 && { minutes }), ...(typeof margin === 'string' && margin && { margin: JSON.parse(margin) as Margin }) }
   }
 
   private position = (id: string) => Number(slidesOf(this.doc).get(id)?.get('order')) || 0
@@ -110,6 +112,8 @@ export class SharedDeck {
       if (meta.get('title') !== next.title) meta.set('title', next.title)
 
       if ((meta.get('minutes') ?? 0) !== (next.minutes ?? 0)) meta.set('minutes', next.minutes ?? 0)
+      const margin = next.margin ? JSON.stringify(next.margin) : ''
+      if ((meta.get('margin') ?? '') !== margin) meta.set('margin', margin)
 
       const sources = this.doc.getMap('sources') as Y.Map<Y.Map<string>>
       for (const [id, source] of Object.entries(next.sources)) {
@@ -127,6 +131,8 @@ export class SharedDeck {
         }
         const shared = slides.get(slide.id)!
         for (const key of ['source', 'before', 'after', 'width', 'scroll', 'hidden', 'transition'] as const) if (shared.get(key) !== slide[key]) shared.set(key, slide[key])
+        const own = slide.own && JSON.stringify(slide.own)
+        if (shared.get('own') !== own) shared.set('own', own)
         if (slide.comments?.length || shared.has('comments')) {
           if (!shared.has('comments')) shared.set('comments', new Y.Map<string>())
           const comments = shared.get('comments') as Y.Map<string>

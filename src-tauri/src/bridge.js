@@ -3,20 +3,27 @@
   const H = 1080
   const SCROLL = false
   const STEPS = false
+  const OWN = null
+  const own = OWN && sfOwn(OWN)
 
   // Slides er isolerede, så navigationstaster sendes op til appen herfra.
   const keys = ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', ' ', 'Home', 'End', 'Escape', 'b', 'B', 'n', 'N', 'p', 'P', '.', 'o', 'O', 'l', 'L', 'z', 'Z', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'Enter']
   addEventListener('keydown', (e) => {
+    if (own) {
+      // Tryk fra Offstage selv går videre til oplægget. Rigtige tryk går til Offstage, ellers ville de bladre to steder.
+      if (!e.isTrusted || e.target.closest?.('input, textarea, select, [contenteditable]')) return
+      e.stopImmediatePropagation()
+    }
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !keys.includes(e.key)) return
     if (e.key !== 'Escape' && e.target.closest?.('input, textarea, select, [contenteditable]')) return
     if ((e.key === ' ' || e.key === 'Enter') && e.target.closest?.('button, a, summary, video')) return
     e.preventDefault()
-    if (SCROLL && /^Arrow(Up|Down)$/.test(e.key)) return page(e.key === 'ArrowDown' ? 1 : -1)
+    if (SCROLL && /^Arrow(Up|Down)$/.test(e.key)) return turnPage(e.key === 'ArrowDown' ? 1 : -1)
     parent.postMessage({ offstage: 'key', key: e.key }, '*')
-  })
+  }, !!OWN)
 
   // En side, der kan scrolles, følges ad på din skærm og hos publikum.
-  const page = (by) => scrollBy({ top: by * innerHeight * 0.8, behavior: 'smooth' })
+  const turnPage = (by) => scrollBy({ top: by * innerHeight * 0.8, behavior: 'smooth' })
   if (SCROLL) {
     let followed = 0
     let waiting = false
@@ -34,7 +41,7 @@
       if (e.data?.offstage === 'scroll-to') {
         followed = performance.now()
         scrollTo({ top: e.data.at * length(), behavior: 'instant' })
-      } else if (e.data?.offstage === 'scroll-by') page(e.data.by)
+      } else if (e.data?.offstage === 'scroll-by') turnPage(e.data.by)
     })
   }
 
@@ -54,42 +61,81 @@
     if (r) parent.postMessage({ offstage: 'prototype-at', rect: [r.left / innerWidth, r.top / innerHeight, r.width / innerWidth, r.height / innerHeight] }, '*')
   })
 
-  // Næste slide indlæses på forhånd. Start CSS-animationerne forfra, når det vises.
-  addEventListener('message', (e) => {
-    if (e.source !== parent || e.data?.offstage !== 'show') return
-    for (const a of document.getAnimations()) {
-      a.cancel()
-      a.play()
-    }
-  })
+  // ---------- Slidet kommer frem ----------
+
+  /** Selve slidet. Kører oplæggets egen kode, ligger de andre slides der også. */
+  const root = () => (own && own.part()) || document.body
+  const page = document.documentElement
+  let playing = []
+  let visible = false
+  // Næste slide indlæses på forhånd. Dets animationer står stille i begyndelsen, til det vises.
+  function show() {
+    visible = true
+    page.setAttribute('data-sf-shown', '')
+    playing.forEach((a) => a.cancel())
+    playing = sfAuto(root()).flatMap((el) => sfPlayAll(el, sfMotion(el)))
+  }
+  function hide() {
+    visible = false
+    page.removeAttribute('data-sf-shown')
+    playing.forEach((a) => a.cancel())
+    playing = []
+    const still = document.createElement('style')
+    still.textContent = '*,*::before,*::after{animation:none!important}'
+    document.head.append(still)
+    void page.offsetWidth
+    getComputedStyle(root()).animationName
+    still.remove()
+  }
 
   // ---------- Ét klik ad gangen ----------
 
-  const EFFECTS = {
-    none: null,
-    fade: {},
-    up: { translate: '0 46px' },
-    slide: { translate: '-70px 0' },
-    zoom: { scale: '.86' },
-  }
   let steps = []
-  if (STEPS) {
-    addEventListener('load', () => {
-      steps = sfSteps(document.body)
+  let loops = new Map()
+  let ownShown = 0
+  let waiting = null
+  let begun = false
+  async function begin() {
+    if (own) await own.arrive()
+    if (own && STEPS) {
+      const shown = visible
+      hide()
+      visible = shown
+    }
+    if (STEPS) {
+      steps = sfSteps(root())
       reveal(0, false)
-      document.documentElement.setAttribute('data-sf-ready', '')
-    })
-    addEventListener('message', (e) => {
-      if (e.source === parent && e.data?.offstage === 'step') reveal(e.data.step, e.data.animate)
-    })
+    } else show()
+    page.setAttribute('data-sf-ready', '')
+    begun = true
+    if (waiting) take(waiting)
+    if (visible) show()
   }
+  function take({ step, animate }) {
+    const inside = own ? Math.min(OWN.steps, step) : 0
+    for (; ownShown < inside; ownShown++) own.forward()
+    for (; ownShown > inside; ownShown--) own.back()
+    reveal(step - inside, animate)
+  }
+  addEventListener('load', () => void (OWN?.probe ? own.explore().then((found) => parent.postMessage({ offstage: 'explored', ...found }, '*')) : begin()))
+  addEventListener('message', (e) => {
+    if (e.source !== parent) return
+    const type = e.data?.offstage
+    if (type === 'show') begun ? show() : (visible = true)
+    else if (type === 'hide') begun ? hide() : (visible = false)
+    else if (type === 'step' && STEPS) begun ? take(e.data) : (waiting = e.data)
+  })
   function reveal(count, animate) {
-    steps.forEach((step, i) => step.forEach(({ el, effect }) => {
-      if (i >= count) return el.setAttribute('data-sf-off', '')
+    steps.forEach((step, i) => step.forEach(({ el, of, effect }) => {
+      if (i >= count) {
+        loops.get(el)?.forEach((a) => a.cancel())
+        loops.delete(el)
+        return el.setAttribute('data-sf-off', '')
+      }
       if (!el.hasAttribute('data-sf-off')) return
       el.removeAttribute('data-sf-off')
-      const from = EFFECTS[effect] === undefined ? EFFECTS.fade : EFFECTS[effect]
-      if (animate && from) el.animate([{ opacity: 0, ...from }, {}], { duration: 480, easing: 'cubic-bezier(.2,.7,.2,1)' })
+      const motion = sfMotion(of, effect)
+      loops.set(el, sfPlay(el, animate ? motion : { ...motion, effect: 'none', wait: 0 }))
     }))
   }
 
@@ -100,7 +146,7 @@
     if (e.data?.offstage === 'pieces') parent.postMessage({ offstage: 'pieces', pieces: pieces().map(({ el, ...p }) => p) }, '*')
     if (e.data?.offstage === 'morph' && Array.isArray(e.data.from)) morph(e.data.from)
   })
-  const own = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim())
+  const hasOwn = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim())
   const num = (value) => parseFloat(value) || 0
   function angleOf(el) {
     let sum = 0
@@ -121,7 +167,7 @@
       const r = el.getBoundingClientRect()
       if (s.display === 'none') return
       const media = /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName) || el.hasAttribute('data-chart') || el.hasAttribute('data-prototype')
-      const text = !media && own(el)
+      const text = !media && hasOwn(el)
       const colored = s.backgroundImage !== 'none' || !/^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor) || num(s.borderTopWidth)
       const backdrop = r.width >= innerWidth * 0.95 && r.height >= innerHeight * 0.95
       if (r.width && r.height && s.visibility !== 'hidden' && s.display !== 'inline' && !backdrop && (media || text || colored)) {
@@ -142,7 +188,7 @@
       }
       if (!media && !text) [...el.children].forEach((child, i) => visit(child, `${path}.${i}`))
     }
-    ;[...document.body.children].forEach((child, i) => visit(child, String(i)))
+    ;(own ? [root()] : [...document.body.children]).forEach((child, i) => visit(child, String(i)))
     return found
   }
   function chartKey(el) {
@@ -208,6 +254,7 @@
   // Finder det, en AI ikke selv kan se i koden: tekst uden for slidet, overlap, lav kontrast.
   addEventListener('message', (e) => {
     if (e.source !== parent || e.data?.offstage !== 'measure') return
+    for (const a of [playing, ...loops.values()].flat()) if (a.effect.getTiming().iterations === Infinity) a.cancel()
     for (const a of document.getAnimations()) {
       try { a.finish() } catch { /* uendelige animationer har ingen slutning */ }
     }
@@ -292,11 +339,11 @@
     const visit = (el) => {
       if (/^(SCRIPT|STYLE|TEMPLATE|svg|IMG|VIDEO|CANVAS|IFRAME)$/.test(el.tagName) || el.hasAttribute('data-chart') || el.hasAttribute('data-prototype')) return
       if (getComputedStyle(el).display === 'none' || getComputedStyle(el).visibility === 'hidden') return
-      if (own(el)) {
+      if (hasOwn(el)) {
         if (el.checkVisibility?.({ opacityProperty: true }) !== false) take(el)
       } else [...el.children].forEach(visit)
     }
-    visit(document.body)
+    visit(root())
     for (const node of hide) {
       // Et element uden regler i CSS'en, så listens punkttegn og resten bliver stående.
       const cover = document.createElement('sf-text')
@@ -312,7 +359,7 @@
   function layout() {
     const texts = []
     const canvas = document.createElement('canvas').getContext('2d')
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    const walker = document.createTreeWalker(root(), NodeFilter.SHOW_TEXT)
     const range = document.createRange()
     while (walker.nextNode() && texts.length < 3000) {
       const node = walker.currentNode
@@ -348,7 +395,7 @@
   function problems() {
     const found = []
     const name = (el) => `"${(el.innerText ?? el.textContent).trim().replace(/\s+/g, ' ').slice(0, 50)}"`
-    const texts = [...document.body.querySelectorAll('*')].filter((el) => {
+    const texts = [...root().querySelectorAll('*')].filter((el) => {
       const s = getComputedStyle(el)
       const r = el.getBoundingClientRect()
       return [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) && !/^(SCRIPT|STYLE)$/.test(el.tagName)
@@ -415,7 +462,7 @@
   let broken = false
   addEventListener('error', (e) => { if (e.message) broken = true })
   addEventListener('load', () => setTimeout(() => {
-    if (!broken) return
+    if (!broken || own) return
     for (const el of document.body.querySelectorAll('*')) {
       if (el.closest('[data-sf-off]')) continue
       if (Number(getComputedStyle(el).opacity) < 0.05 && el.textContent.trim()) el.style.setProperty('opacity', '1', 'important')
@@ -425,7 +472,7 @@
   // Mange HTML-decks skjuler alle slides undtagen det aktive. Her er der kun ét, så vis det.
   addEventListener('load', () => setTimeout(() => {
     const slide = document.querySelector('section, .slide')
-    if (!slide) return
+    if (!slide || own) return
     const style = getComputedStyle(slide)
     if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
       slide.classList.add('active', 'present', 'visible', 'current')

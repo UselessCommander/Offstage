@@ -1,7 +1,7 @@
 //! Import af HTML. Siden bor i en kladde, mens den bliver undersøgt, så den åbne
 //! præsentation er urørt, til man har valgt, hvad der skal ske.
 
-use crate::deck::{Assets, Deck};
+use crate::deck::{Assets, Deck, Own};
 use crate::html::{self, Split};
 use crate::{new_id, AppState};
 use regex::Regex;
@@ -103,6 +103,62 @@ pub fn import_rendered(state: State<AppState>, html: Option<String>, styles: Vec
     }
     draft.styles = styles;
     Ok(read(&state, draft))
+}
+
+/// Det, oplægget viste om ét slide, mens det blev bladret igennem.
+#[derive(serde::Deserialize)]
+pub struct Seen {
+    at: usize,
+    presses: u32,
+    steps: u32,
+    html: String,
+    text: usize,
+    names: Vec<String>,
+    /// Billeder af tegnede flader som data-URL, i samme rækkefølge som på slidet.
+    canvases: Vec<String>,
+}
+
+/// Deler et oplæg op og beholder dets egen kode. Første gang uden `seen`, så siden kan bladres igennem.
+#[tauri::command(async)]
+pub fn import_own(state: State<AppState>, css: String, key: String, seen: Vec<Seen>) -> Result<Deck, String> {
+    let mut draft = state.draft.lock().unwrap();
+    let draft = draft.as_mut().ok_or("Importen er afbrudt.")?;
+    let mut deck = split(draft, Split::By(&css));
+    let page = html::own_page(&draft.text, &css).ok_or("Oplægget har ingen slides.")?;
+    let mut pictures = Vec::new();
+    for (at, slide) in deck.slides.iter_mut().enumerate() {
+        let original = html::part(&page, at).unwrap_or_default().trim();
+        let mut own = Own { at, ..Own::default() };
+        if let Some(found) = seen.iter().find(|s| s.at == at) {
+            let names = html::classes(original);
+            own = Own {
+                key: key.clone(),
+                presses: found.presses,
+                steps: found.steps,
+                class: found.names.iter().filter(|n| !names.contains(n)).cloned().collect::<Vec<_>>().join(" "),
+                ..own
+            };
+            // Er teksten først kommet frem med koden, skal den også kunne ses i editoren.
+            if found.text as f32 > html::text_length(original) as f32 * 1.2 + 30.0 {
+                slide.html = html::without_notes(&found.html, &names);
+            }
+            let stills = found.canvases.iter().map(|data| {
+                let bytes = data.strip_prefix("data:image/png;base64,").and_then(|b| data_encoding::BASE64.decode(b.as_bytes()).ok())?;
+                let path = format!("{}/{}.png", crate::deck::MEDIA, new_id());
+                pictures.push((format!("{}/{}{path}", draft.source, html::BASE), bytes));
+                Some(path)
+            });
+            slide.html = html::with_stills(&slide.html, &stills.collect::<Vec<_>>());
+        }
+        own.mark = html::mark(&slide.html);
+        slide.own = Some(own);
+    }
+    if let Some(source) = deck.sources.get_mut(&draft.source) {
+        source.page = page;
+    }
+    draft.assets.extend(pictures.into_iter().map(|(key, bytes)| (key, std::sync::Arc::new(bytes))));
+    draft.deck = deck.clone();
+    Ok(deck)
 }
 
 #[tauri::command(async)]

@@ -1,16 +1,25 @@
 import { Icon } from './ui/Icon'
+import type { CanvasState } from './Canvas'
 import type { Deck, Slide } from './deck'
+import { effectName, loopName } from './MotionPanel'
+
+export const MARGIN = { x: 96, y: 80, on: true }
 
 const TRANSITIONS = [['', 'Ingen'], ['fade', 'Ton over'], ['push', 'Skub til siden'], ['morph', 'Glid fra forrige']] as const
 
 /** Vises, når intet på slidet er valgt. */
-export function SlideSettings({ deck, slide, index, onSlide, onDeck }: {
+export function SlideSettings({ deck, slide, index, state, onSlide, onDeck, onCanvas }: {
   deck: Deck
   slide: Slide
   index: number
+  state: CanvasState
   onSlide: (part: Partial<Slide>) => void
   onDeck: (edit: (deck: Deck) => Deck) => void
+  onCanvas: (type: string, data?: Record<string, unknown>) => void
 }) {
+  const margin = deck.margin ?? { ...MARGIN, on: false }
+  const setMargin = (part: Partial<typeof margin>) => onDeck((d) => ({ ...d, margin: { ...margin, ...part } }))
+  const { own } = slide
   const value = slide.transition ?? ''
   const same = deck.slides.every((s) => (s.transition ?? '') === value)
   return (
@@ -29,6 +38,59 @@ export function SlideSettings({ deck, slide, index, onSlide, onDeck }: {
           <input type="checkbox" checked={!!slide.hidden} onChange={(e) => onSlide({ hidden: e.target.checked || undefined })} />
           Spring over, når jeg præsenterer
         </label>
+      </section>
+      {own && (
+        <section>
+          <h2>Filens egen kode</h2>
+          <label className="check">
+            <input type="checkbox" checked={!own.off} onChange={(e) => onSlide({ own: { ...own, off: e.target.checked ? undefined : true } })} />
+            Kør animationer og knapper fra filen
+          </label>
+          <p className="muted">{own.off
+            ? 'Koden er slået fra på det her slide, så alt kan rettes. Animationer i filens CSS kører stadig.'
+            : `${own.steps ? `Koden bruger selv ${own.steps} klik her. ` : ''}Den kører, når du afspiller og præsenterer. Bliver noget, du retter, lavet om igen, så slå den fra.`}</p>
+        </section>
+      )}
+      <section>
+        <h2>Animationer</h2>
+        {state.motions.length ? (
+          <>
+            <ol className="motions">
+              {state.motions.map((m) => (
+                <li key={m.path}>
+                  <button onClick={() => onCanvas('select', { path: m.path })}>
+                    <b data-auto={!m.step}>{m.clicks || '▸'}</b>
+                    <span>{m.name}</span>
+                    <small>{m.effect === 'none' ? (m.loop ? loopName(m.loop) : 'Vises') : effectName(m.effect)}</small>
+                  </button>
+                </li>
+              ))}
+            </ol>
+            <button onClick={() => onCanvas('preview', { all: true })}><Icon name="play" />Vis dem alle</button>
+          </>
+        ) : <p className="muted">Vælg noget på slidet, og åbn fanen Animation for at få det til at flyve ind.</p>}
+      </section>
+      <section>
+        <h2>Margen</h2>
+        <label className="check">
+          <input type="checkbox" checked={margin.on} onChange={(e) => setMargin({ on: e.target.checked })} />
+          Hold alt inden for margenen
+        </label>
+        {margin.on && (
+          <>
+            <div className="pair">
+              {([['x', 'Sider', 600], ['y', 'Top, bund', 400]] as const).map(([key, label, max]) => (
+                <label key={key} className="field">
+                  <span>{label}</span>
+                  <input type="number" min={0} max={max} step={8} value={margin[key]} onChange={(e) => setMargin({ [key]: Math.min(max, Math.max(0, Math.round(Number(e.target.value)))) })} />
+                </label>
+              ))}
+            </div>
+            {state.outside > 0
+              ? <button onClick={() => onCanvas('command', { name: 'tuck' })}><Icon name="margin" />Ryk {state.outside === 1 ? 'én ting' : `${state.outside} ting`} ind</button>
+              : <p className="muted">Gælder alle slides. Hold {navigator.userAgent.includes('Mac') ? '⌘' : 'Ctrl'} nede for at trække forbi den.</p>}
+          </>
+        )}
       </section>
       <section>
         <h2>Præsentation</h2>

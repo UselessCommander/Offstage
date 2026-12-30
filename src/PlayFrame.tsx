@@ -4,9 +4,19 @@ import { Tool } from './ui/Icon'
 import { SlideFrame } from './SlideFrame'
 
 /** Afspil i editoren: som publikum ser det, også det, der først kommer frem ved et klik. */
-export function PlayFrame({ deck, slide }: { deck: Deck; slide: Slide }) {
+export function PlayFrame({ deck, slide, onGo }: { deck: Deck; slide: Slide; onGo: (id: string) => void }) {
   const steps = countSteps(slide)
   const [step, setStep] = useState(0)
+  useEffect(() => {
+    // En knap i et importeret oplæg kan føre til et andet slide.
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.offstage !== 'own-go') return
+      const target = deck.slides.find((s) => s.source === slide.source && s.own?.at === e.data.at)
+      if (target) onGo(target.id)
+    }
+    addEventListener('message', onMessage)
+    return () => removeEventListener('message', onMessage)
+  }, [deck, slide.source, onGo])
   useEffect(() => {
     if (!steps) return
     const move = (key: string) => {

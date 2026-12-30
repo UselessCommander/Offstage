@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from 'react'
 import type { CanvasApi, CanvasState, Info } from './Canvas'
+import { MotionPanel } from './MotionPanel'
 import { Icon, Tool } from './ui/Icon'
 
 const FONTS = ['system-ui', 'Helvetica Neue', 'Arial', 'Avenir Next', 'Futura', 'Gill Sans', 'Georgia', 'Playfair Display', 'DM Sans', 'Didot', 'Times New Roman', 'Menlo', 'Courier New']
@@ -87,7 +88,7 @@ function ColorField({ label, value, palette, onChange, onClear }: {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
-      <h2>{title}</h2>
+      {title && <h2>{title}</h2>}
       {children}
     </section>
   )
@@ -118,7 +119,7 @@ export function Panel({ state, canvas, onReplaceImage, onPrototype, chart, slide
   )
 }
 
-const VIEWS = [['look', 'Udseende', 'look'], ['place', 'Placering', 'move'], ['click', 'Klik', 'click']] as const
+const VIEWS = [['look', 'Udseende', 'look'], ['place', 'Placering', 'move'], ['motion', 'Animation', 'wand']] as const
 let lastView: (typeof VIEWS)[number][0] = 'look'
 
 const gradient = (s: { angle: number; from: string; to: string }) => `linear-gradient(${s.angle}deg,${s.from},${s.to})`
@@ -167,7 +168,7 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
     <>
       <div className="tabs">
         {VIEWS.map(([id, name, icon]) => (
-          <button key={id} aria-pressed={view === id} onClick={() => show(id)}><Icon name={icon} size={17} />{name}{id === 'click' && info.step !== 0 && <b className="dot" aria-label="kommer frem ved et klik" />}</button>
+          <button key={id} aria-pressed={view === id} onClick={() => show(id)}><Icon name={icon} size={16} />{name}{id === 'motion' && (info.step !== 0 || info.motion.effect !== 'none' || !!info.motion.loop) && <b className="dot" aria-label="har en animation" />}</button>
         ))}
       </div>
       <div className="design">
@@ -324,46 +325,8 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
           </>
         )}
 
-        {view === 'click' && (
-          <Section title="Hvornår kommer det frem?">
-            <select aria-label="Hvornår kommer det frem?" value={info.step < 0 ? 'mixed' : info.step} onChange={(e) => {
-              const v = e.target.value
-              canvas()?.send('step', { step: v === '0' ? null : /^\d+$/.test(v) ? Number(v) : v })
-            }}>
-              {info.step < 0 && <option value="mixed" disabled>Forskellige klik</option>}
-              <option value={0}>Altid synlig</option>
-              {Array.from({ length: info.steps }, (_, i) => <option key={i} value={i + 1}>{info.step === i + 1 ? `Klik ${i + 1}` : `Sammen med klik ${i + 1}`}</option>)}
-              <option value="new">Nyt klik til sidst</option>
-              {info.count > 1 && <option value="each">Ét ad gangen</option>}
-            </select>
-            {info.step === 0 ? <p className="muted">Vælg et klik, så er det skjult, til du trykker videre under præsentationen.</p> : (
-              <>
-                <label className="line">
-                  <span>Bevægelse</span>
-                  <select value={info.effect} onChange={(e) => canvas()?.send('step', { effect: e.target.value })}>
-                    <option value="fade">Ton frem</option>
-                    <option value="up">Løft op</option>
-                    <option value="slide">Glid ind</option>
-                    <option value="zoom">Voks frem</option>
-                    <option value="none">Ingen</option>
-                  </select>
-                </label>
-                {info.parts && (
-                  <label className="check">
-                    <input type="checkbox" checked={info.parts === 'on'} onChange={(e) => canvas()?.send('step', { parts: e.target.checked })} />
-                    {info.chart ? 'Ét svar ad gangen' : 'Ét punkt ad gangen'}
-                  </label>
-                )}
-                {info.step > 0 && info.steps > 1 && (
-                  <div className="buttons">
-                    <button disabled={info.step === 1} onClick={() => canvas()?.send('step', { move: -1 })}><Icon name="up" />Tidligere</button>
-                    <button disabled={info.step === info.steps} onClick={() => canvas()?.send('step', { move: 1 })}><Icon name="arrowDown" />Senere</button>
-                  </div>
-                )}
-              </>
-            )}
-            <p className="muted">Tryk Afspil over slidet for at se det, som publikum gør.</p>
-          </Section>
+        {view === 'motion' && (
+          <MotionPanel info={info} canvas={canvas} number={(props) => <NumberField {...props} />} section={(title, children) => <Section title={title}>{children}</Section>} />
         )}
       </div>
     </>

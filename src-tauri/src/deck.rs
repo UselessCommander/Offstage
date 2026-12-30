@@ -23,6 +23,42 @@ pub struct Source {
     pub head: String,
     /// Scripts, der lå uden for slides.
     pub scripts: String,
+    /// Hele siden, som den blev importeret, når den har sin egen kode. Hvert slide står mellem to kommentarer.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub page: String,
+}
+
+/// Slidet hører til et oplæg med sin egen kode, som får lov at køre under præsentationen.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Own {
+    /// Slidets plads i det oprindelige oplæg.
+    pub at: usize,
+    /// Tasten, der bladrer, og hvor mange tryk der skal til. Uden tast bliver slidet lagt forrest.
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub presses: u32,
+    /// Klik, som oplægget selv bruger på slidet, før det går videre.
+    #[serde(default)]
+    pub steps: u32,
+    /// Klasser, som koden sætter på slidet.
+    #[serde(default)]
+    pub class: String,
+    /// Kendetegn for HTML'en ved import. Er den ændret, bruges den nye i stedet for den oprindelige.
+    #[serde(default)]
+    pub mark: String,
+    /// Koden er slået fra, så alt på slidet kan rettes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
+}
+
+/// Afstand til kanten i 1920 × 1080, som indhold holdes inden for.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Margin {
+    pub x: u32,
+    pub y: u32,
+    #[serde(default)]
+    pub on: bool,
 }
 
 /// En kommentar på et slide. Et svar peger på den første i tråden.
@@ -61,6 +97,8 @@ pub struct Slide {
     /// Hvordan slidet kommer frem: "fade", "push" eller "morph".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<Own>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<Comment>,
 }
@@ -74,11 +112,13 @@ pub struct Deck {
     /// Hvor lang tid der er til oplægget.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minutes: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margin: Option<Margin>,
 }
 
 impl Default for Deck {
     fn default() -> Self {
-        Self { version: VERSION, title: "Uden titel".into(), sources: BTreeMap::new(), slides: Vec::new(), minutes: None }
+        Self { version: VERSION, title: "Uden titel".into(), sources: BTreeMap::new(), slides: Vec::new(), minutes: None, margin: None }
     }
 }
 
@@ -249,6 +289,7 @@ mod tests {
             scroll: true,
             hidden: true,
             transition: Some("morph".into()),
+            own: Some(Own { at: 3, key: "ArrowRight".into(), presses: 4, ..Own::default() }),
             comments: vec![Comment { id: "c1".into(), author: "Åse".into(), text: "Hej".into(), at: 5, ..Comment::default() }],
         });
         let assets = Assets::from([("a1/r/billede.png".into(), Arc::new(vec![1, 2, 3]))]);

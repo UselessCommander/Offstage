@@ -7,13 +7,15 @@ type Props = {
   /** Statisk miniature: ingen scripts og ingen klik. */
   still?: boolean
   hidden?: boolean
+  /** Er det dette slide, der er fremme? Så begynder dets animationer. Uden er det, når det ikke er skjult. */
+  current?: boolean
   /** Hvor mange klik der er vist. Kun med en adresse fra stepUrl. */
   step?: number
   onReady?: () => void
 }
 
 /** Viser et slide i 16:9, skaleret til den plads, der er. */
-export function SlideFrame({ url, title, still, hidden, step, onReady }: Props) {
+export function SlideFrame({ url, title, still, hidden, current = !hidden, step, onReady }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const [space, setSpace] = useState(0)
@@ -28,7 +30,8 @@ export function SlideFrame({ url, title, still, hidden, step, onReady }: Props) 
     return () => observer.disconnect()
   }, [])
 
-  const [ready, setReady] = useState(false)
+  /** Tæller, hvor mange gange siden er indlæst. Et importeret oplæg kan begynde forfra. */
+  const [ready, setReady] = useState(0)
   const shown = useRef(step)
   useEffect(() => {
     if (step === undefined || !ready) return
@@ -38,11 +41,10 @@ export function SlideFrame({ url, title, still, hidden, step, onReady }: Props) 
     frame.current?.contentWindow?.postMessage({ offstage: 'step', step, animate }, '*')
   }, [step, ready, hidden])
 
-  const wasHidden = useRef(hidden)
+  // Efter klikkene, så det, der lige er kommet frem, ikke begynder forfra.
   useEffect(() => {
-    if (wasHidden.current && !hidden) frame.current?.contentWindow?.postMessage({ offstage: 'show' }, '*')
-    wasHidden.current = hidden
-  }, [hidden])
+    if (ready && !still) frame.current?.contentWindow?.postMessage({ offstage: current ? 'show' : 'hide' }, '*')
+  }, [ready, current, still])
 
   return (
     <div className="frame" ref={box} style={{ visibility: hidden ? 'hidden' : undefined }}>
@@ -50,8 +52,8 @@ export function SlideFrame({ url, title, still, hidden, step, onReady }: Props) 
         ref={frame}
         src={url}
         title={title}
-        data-ready={ready}
-        onLoad={() => { setReady(true); onReady?.() }}
+        data-ready={ready > 0}
+        onLoad={() => { setReady((n) => n + 1); onReady?.() }}
         // Aldrig allow-same-origin: så kunne et slide nå appen.
         // I miniaturer kører kun appens eget lille script, styret af en CSP.
         sandbox="allow-scripts"

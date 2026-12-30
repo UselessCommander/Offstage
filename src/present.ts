@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type Deck, tellSlide } from './deck'
+import { type Deck, type Slide, tellSlide } from './deck'
 import { sendInput } from './Mirror'
 import { pageOf, type PrototypeStatus, prototypesOf } from './prototype'
 
@@ -65,6 +65,8 @@ export function usePresentation() {
   const scrolls = useRef('')
   const current = view && deck?.slides[view.index]
   scrolls.current = current?.scroll ? current.id : ''
+  const place = useRef({ slides: [] as Slide[], source: '' })
+  place.current = { slides: deck?.slides ?? [], source: current ? current.source : '' }
 
   const [overview, setOverview] = useState(false)
   const [zooming, setZooming] = useState(false)
@@ -170,6 +172,12 @@ export function usePresentation() {
         if (isOpen.current && e.data.key === 'Escape') void closePrototype()
         else if (e.data.key.toLowerCase() === 'p') openPrototype()
         else if (!local.current(e.data.key)) press(e.data.key)
+      }
+      if (ours && e.data?.offstage === 'own-go') {
+        // En knap i oplægget selv førte til et andet af dets slides.
+        const { slides, source } = place.current
+        const index = slides.findIndex((s) => s.source === source && s.own?.at === e.data.at)
+        if (index >= 0) void act(`goto:${index}`)
       }
       if (ours && e.data?.offstage === 'scroll' && scrolls.current && Number.isFinite(e.data.at)) {
         void emit('slide-scroll', { from: own, slide: scrolls.current, at: e.data.at })

@@ -1,11 +1,14 @@
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { sfSteps } from '../src-tauri/src/steps.js'
 
-export type Source = { htmlAttrs: string; bodyAttrs: string; head: string; scripts: string }
+export type Source = { htmlAttrs: string; bodyAttrs: string; head: string; scripts: string; page?: string }
+/** Slidet hører til et importeret oplæg, hvis egen kode kører under præsentationen. */
+export type Own = { at: number; key: string; presses: number; steps: number; class: string; mark: string; off?: boolean }
+export type Margin = { x: number; y: number; on: boolean }
 export type Comment = { id: string; to?: string; author: string; text: string; at: number; done?: boolean }
 export type Transition = 'fade' | 'push' | 'morph'
-export type Slide = { id: string; source: string; notes: string; before: string; after: string; html: string; width?: number; scroll?: boolean; hidden?: boolean; transition?: string; comments?: Comment[] }
-export type Deck = { version: number; title: string; sources: Record<string, Source>; slides: Slide[]; minutes?: number }
+export type Slide = { id: string; source: string; notes: string; before: string; after: string; html: string; width?: number; scroll?: boolean; hidden?: boolean; transition?: string; own?: Own; comments?: Comment[] }
+export type Deck = { version: number; title: string; sources: Record<string, Source>; slides: Slide[]; minutes?: number; margin?: Margin }
 
 const origin = convertFileSrc('', 'slide')
 
@@ -23,12 +26,14 @@ const shape = (slide: Slide) => `${slide.width ? `&w=${slide.width}` : ''}${slid
 /** Adressen ændrer sig kun, når indholdet gør, så uændrede slides ikke genindlæses. */
 export function slideUrl(deck: Deck, slide: Slide, still = false) {
   const source = deck.sources[slide.source]
-  const version = hash(slide.html + slide.before + source.head + source.scripts)
+  const version = hash(slide.html + slide.before + source.head + source.scripts + (slide.own ? JSON.stringify(slide.own) + (source.page?.length ?? 0) : ''))
   return `${origin}s/${slide.source}/r/r/r/r/__slide-${slide.id}.html?v=${version}${shape(slide)}${still ? '&still' : ''}`
 }
 /** Som publikum ser det: det, der venter på et klik, er skjult, til slidet får besked. */
 export const stepUrl = (deck: Deck, slide: Slide) => `${slideUrl(deck, slide)}&steps`
-export const countSteps = (slide: Slide) => (slide.html.includes('data-step') ? sfSteps(new DOMParser().parseFromString(slide.html, 'text/html').body).length : 0)
+/** Klik, som det importerede oplæg selv bruger på slidet. De kommer først. */
+export const ownSteps = (slide: Slide) => (slide.own && !slide.own.off ? slide.own.steps : 0)
+export const countSteps = (slide: Slide) => ownSteps(slide) + (slide.html.includes('data-step') ? sfSteps(new DOMParser().parseFromString(slide.html, 'text/html').body).length : 0)
 
 /** Første slide fra en fil eller skabelon, der ikke er åben. */
 export const previewUrl = (kind: string, id: string, [source, slide, width]: [string, string, number | null], version: number) =>

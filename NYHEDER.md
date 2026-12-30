@@ -2,6 +2,17 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.4.0
+
+- **Animationer fra din HTML kommer med.** Importerer du et oplæg med sin egen kode, kører animationer, tegninger, knapper og klik, når du afspiller og præsenterer. Importér filen igen for at få dem med i en præsentation, du allerede har lavet.
+- **Ny fane: Animation.** Få ting til at flyve ind, hoppe, dreje, blive tegnet frem og meget andet, med retning, tid og ventetid. De kan også bevæge sig hele tiden. Klik ad gangen ligger samme sted.
+- **Margen.** Slå rammen over slidet til, så kan du ikke trække noget ud over den.
+- Animationer på det næste slide venter nu, til slidet bliver vist.
+- Talenoter forsvinder ikke længere, når en side med JavaScript bliver importeret.
+- Tekst under usynlige lag kan vælges med et klik.
+
+I Kollab skal alle have 1.4.
+
 ## 1.3.0
 
 Offstage har fået nyt design, og alt har fået et ikon.

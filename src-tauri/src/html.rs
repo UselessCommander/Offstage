@@ -1,6 +1,6 @@
 //! Deler HTML op i slides og samler et slide til et helt dokument igen.
 
-use crate::deck::{Assets, Deck, Slide, Source};
+use crate::deck::{Assets, Deck, Own, Slide, Source};
 use percent_encoding::percent_decode_str;
 use regex::Regex;
 use scraper::{ElementRef, Html, Node, Selector};
@@ -159,6 +159,7 @@ pub fn import(html: &str, title: &str, split: Split, mut new_id: impl FnMut() ->
         body_attrs: body.map(|b| attributes(&b)).unwrap_or_default(),
         head: head.map(|h| h.inner_html()).unwrap_or_default() + &shared.0,
         scripts: shared.1,
+        page: String::new(),
     };
     let title = one("title")
         .map(|t| t.text().collect::<String>().trim().to_string())
@@ -180,6 +181,7 @@ pub fn import(html: &str, title: &str, split: Split, mut new_id: impl FnMut() ->
             scroll: false,
             hidden: false,
             transition: None,
+            own: None,
             comments: Vec::new(),
         })
     };
@@ -212,6 +214,129 @@ pub fn import(html: &str, title: &str, split: Split, mut new_id: impl FnMut() ->
     let mut deck = Deck { title, slides, ..Deck::default() };
     deck.sources.insert(source_id, source);
     deck
+}
+
+fn marks(at: usize) -> (String, String) {
+    (format!("<!--sf-part-{at}-->"), format!("<!--/sf-part-{at}-->"))
+}
+
+/// Hele siden med sine scripts. Slides er mærket, så ét af dem kan skiftes ud, når det er rettet.
+pub fn own_page(html: &str, css: &str) -> Option<String> {
+    let mut document = Html::parse_document(html);
+    Selector::parse(css).ok()?;
+    let roots: Vec<_> = outermost(&document, css).iter().map(|e| e.id()).collect();
+    if roots.is_empty() {
+        return None;
+    }
+    let comment = |text: String| Node::Comment(scraper::node::Comment { comment: text.into() });
+    for (i, id) in roots.iter().enumerate() {
+        let mut node = document.tree.get_mut(*id)?;
+        node.insert_before(comment(format!("sf-part-{i}")));
+        node.insert_after(comment(format!("/sf-part-{i}")));
+    }
+    // Fælles CSS er flyttet til kildens <head>, så en ny stil også når herind.
+    let inside: HashSet<_> = roots.into_iter().collect();
+    let gone: Vec<_> = document
+        .select(&select("body style, body link, base, meta"))
+        .filter(|e| !e.ancestors().any(|a| inside.contains(&a.id()) || ElementRef::wrap(a).is_some_and(|a| a.value().name() == "svg")))
+        .map(|e| e.id())
+        .collect();
+    for id in gone {
+        document.tree.get_mut(id)?.detach();
+    }
+    let body = document.select(&select("body")).next()?;
+    Some(body.inner_html())
+}
+
+/// Et slides HTML på den oprindelige side.
+pub fn part(page: &str, at: usize) -> Option<&str> {
+    let (start, end) = marks(at);
+    let from = page.find(&start)? + start.len();
+    Some(&page[from..from + page[from..].find(&end)?])
+}
+
+pub fn classes(html: &str) -> Vec<String> {
+    let fragment = Html::parse_fragment(html);
+    let first = fragment.root_element().child_elements().next();
+    first.map(|e| e.value().classes().map(str::to_string).collect()).unwrap_or_default()
+}
+
+pub fn text_length(html: &str) -> usize {
+    let fragment = Html::parse_fragment(html);
+    fragment.root_element().text().flat_map(str::split_whitespace).map(|w| w.chars().count() + 1).sum()
+}
+
+/// Slidet, som koden har udfyldt det, men med de klasser det havde fra begyndelsen.
+pub fn without_notes(html: &str, names: &[String]) -> String {
+    let mut fragment = Html::parse_fragment(html);
+    let gone: Vec<_> = fragment.select(&select("aside.notes")).map(|e| e.id()).collect();
+    for id in gone {
+        fragment.tree.get_mut(id).unwrap().detach();
+    }
+    static CLASS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^(<[^>]*?\sclass=")[^"]*"#).unwrap());
+    let html = fragment.root_element().inner_html();
+    CLASS.replace(html.trim(), |c: &regex::Captures| format!("{}{}", &c[1], names.join(" "))).into_owned()
+}
+
+/// Skriver på hver tegnet flade, hvor billedet af den ligger.
+pub fn with_stills(html: &str, stills: &[Option<String>]) -> String {
+    let mut next = stills.iter();
+    static CANVAS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<canvas\b").unwrap());
+    CANVAS
+        .replace_all(html, |_: &regex::Captures| match next.next() {
+            Some(Some(path)) => format!("<canvas data-still=\"{path}\""),
+            _ => "<canvas".to_string(),
+        })
+        .into_owned()
+}
+
+pub fn mark(html: &str) -> String {
+    let sum = html.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+    format!("{sum:x}")
+}
+
+/// Sætter en attribut på det første element.
+fn tag(html: &str, attribute: &str) -> String {
+    static FIRST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[a-zA-Z][\w-]*").unwrap());
+    FIRST.replace(html, |c: &regex::Captures| format!("{} {attribute}", &c[0])).into_owned()
+}
+
+/// Den oprindelige side med det rettede slide sat ind.
+fn page_with(page: &str, slide: &Slide, own: &Own) -> String {
+    let mut out = String::with_capacity(page.len() + slide.html.len());
+    let mut rest = page;
+    let mut mine = String::new();
+    let mut first = None;
+    for at in 0.. {
+        let (start, end) = marks(at);
+        let Some(from) = rest.find(&start) else { break };
+        let Some(length) = rest[from..].find(&end) else { break };
+        out.push_str(&rest[..from]);
+        first.get_or_insert(out.len());
+        let original = &rest[from + start.len()..from + length];
+        let html = if at == own.at && mark(&slide.html) != own.mark { &slide.html } else { original };
+        let html = tag(html, &format!("data-sf-part=\"{at}\""));
+        if at == own.at && own.key.is_empty() {
+            mine = html;
+        } else {
+            out.push_str(&html);
+        }
+        rest = &rest[from + length + end.len()..];
+    }
+    out.push_str(rest);
+    // Kan oplægget ikke bladres med tasterne, er det første slide det, der bliver vist.
+    out.insert_str(first.unwrap_or(0), &mine);
+    out
+}
+
+/// Tegnede flader er tomme, når koden ikke kører. Så vises et billede, der blev taget ved import.
+fn stills(html: &str) -> String {
+    static STILL_IMAGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"data-still="([\w./-]+)""#).unwrap());
+    let rules: String = STILL_IMAGE
+        .captures_iter(html)
+        .map(|c| format!("canvas[data-still=\"{0}\"]{{background:url(\"{0}\") center/100% 100% no-repeat}}", &c[1]))
+        .collect();
+    if rules.is_empty() { rules } else { format!("<style>{rules}</style>") }
 }
 
 pub fn extension(path: &str) -> String {
@@ -375,6 +500,12 @@ animation-iteration-count:1!important;animation-fill-mode:both!important;transit
 
 const BRIDGE: &str = include_str!("bridge.js");
 
+const OWN: &str = include_str!("own.js");
+/// Kun slides kan ses. Knapper og menuer uden om dem findes stadig, for koden kan have brug for dem.
+const ALONE: &str = "<style>body *:not([data-sf-part]):not([data-sf-part] *):not(:has([data-sf-part])):not(svg:has(symbol,defs)):not(svg:has(symbol,defs) *){display:none!important}\
+svg:has(symbol,defs):not([data-sf-part] *){position:absolute!important;width:0!important;height:0!important;overflow:hidden!important}\
+[data-sf-part] aside.notes{display:none!important}*{scroll-behavior:auto!important}html:not([data-sf-ready]):not([data-sf-probe]){opacity:0!important}</style>";
+
 const CAPTURE: &str = include_str!("capture.js");
 const INSPECT: &str = include_str!("inspect.js");
 const REVEAL: &str = include_str!("reveal.js");
@@ -382,9 +513,14 @@ const EDIT: &str = include_str!("edit.js");
 /// Skrevet som modul, fordi frontend også bruger den.
 static ALIGN: LazyLock<String> = LazyLock::new(|| include_str!("align.js").replace("export function", "function"));
 
-static STEP: LazyLock<String> = LazyLock::new(|| include_str!("steps.js").replace("export function", "function"));
+static STEP: LazyLock<String> =
+    LazyLock::new(|| format!("{}\n{}", include_str!("steps.js"), include_str!("motion.js")).replace("export function", "function"));
 /// Skjuler det, der venter på et klik, også før scriptet er klar.
-const WAITING: &str = "<style>html:not([data-sf-ready]) [data-step],[data-sf-off]{opacity:0!important;pointer-events:none!important}</style>";
+const WAITING: &str = "<style>html:not([data-sf-ready]) [data-step],[data-sf-off]{opacity:0!important;pointer-events:none!important}\
+html:not([data-sf-shown]) *,html:not([data-sf-shown]) *::before,html:not([data-sf-shown]) *::after{animation-play-state:paused!important}\
+html:not([data-sf-shown]) [data-enter]:not([data-step]):not([data-enter=none]){opacity:0!important}</style>";
+/// En bevægelse, der er valgt i Offstage, kommer i stedet for den, der stod i filens CSS.
+const MOVED: &str = "<style>[data-enter]:not([data-enter=none]){animation:none!important}</style>";
 
 /// Midlertidige markeringer fra reveal.js. De gemmes aldrig.
 const REVEALED: &str = "<style>[data-sf-show]{opacity:1!important;visibility:visible!important}\
@@ -396,6 +532,8 @@ pub enum Mode {
     Live,
     /// Som Live, men det, der først skal frem ved et klik, er skjult, til appen siger til.
     Steps,
+    /// Import: et oplæg med sin egen kode, mens Offstage finder ud af, hvordan det bladrer.
+    Probe,
     /// Miniature.
     Still,
     /// Lærredet i editoren.
@@ -413,13 +551,34 @@ pub fn document(source: &Source, slide: &Slide, mode: Mode, nonce: &str) -> Stri
     let sized = |script: &str| {
         script.replacen("const W = 1920", &format!("const W = {width}"), 1).replacen("const H = 1080", &format!("const H = {height}"), 1)
     };
-    let (first, last, scripts) = if mode == Mode::Capture {
+    let own = slide.own.as_ref().filter(|_| !source.page.is_empty() && matches!(mode, Mode::Live | Mode::Steps | Mode::Probe));
+    let live = |own: &str| {
+        let bridge = sized(BRIDGE).replacen("const SCROLL = false", &format!("const SCROLL = {}", slide.scroll), 1)
+            .replacen("const STEPS = false", &format!("const STEPS = {}", mode == Mode::Steps), 1)
+            .replacen("const OWN = null", &format!("const OWN = {own}"), 1);
+        format!("{}{MOVED}<script data-sf-own>{}\n{OWN}\n{bridge}</script>", if mode == Mode::Steps { WAITING } else { "" }, *STEP)
+    };
+    if let Some(own) = own.filter(|o| !o.off) {
+        let Source { html_attrs, body_attrs, head, page, .. } = source;
+        let probe = mode == Mode::Probe;
+        let how = serde_json::json!({ "at": own.at, "key": own.key, "presses": own.presses, "steps": own.steps, "probe": probe });
+        // Offstages eget script skal stå først, så det hører tasterne før oplægget.
+        return format!(
+            "<!doctype html><html{html_attrs}{}><head><meta charset=\"utf-8\">{reset}{}{head}{ALONE}</head><body{body_attrs}>{}</body></html>",
+            if probe { " data-sf-probe" } else { "" },
+            live(&how.to_string()),
+            page_with(page, slide, own),
+        );
+    }
+    let (first, last, scripts) = if let Some(own) = own {
+        // Koden er slået fra. Klasserne bliver sat på alligevel, så animationer i CSS stadig kører.
+        let class = serde_json::to_string(&own.class).unwrap_or_default();
+        let add = format!("<script>addEventListener('DOMContentLoaded',()=>document.querySelector('[data-sf-part]')?.classList.add(...{class}.split(' ').filter(Boolean)))</script>");
+        (live("null") + &add, stills(&slide.html), "")
+    } else if mode == Mode::Capture {
         (format!("<script data-sf-own>{CAPTURE}</script>"), String::new(), source.scripts.as_str())
     } else if matches!(mode, Mode::Live | Mode::Steps) {
-        let bridge = sized(BRIDGE).replacen("const SCROLL = false", &format!("const SCROLL = {}", slide.scroll), 1)
-            .replacen("const STEPS = false", &format!("const STEPS = {}", mode == Mode::Steps), 1);
-        let hide = if mode == Mode::Steps { WAITING } else { "" };
-        (String::new(), format!("{hide}<script>{}\n{bridge}</script>", *STEP), source.scripts.as_str())
+        (String::new(), live("null"), source.scripts.as_str())
     } else {
         // Kun appens eget script må køre. Ellers ville slidens scripts ændre den HTML, der gemmes.
         let policy = format!("<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'nonce-{nonce}'\">");
@@ -428,10 +587,11 @@ pub fn document(source: &Source, slide: &Slide, mode: Mode, nonce: &str) -> Stri
             Mode::Inspect => INSPECT.to_string(),
             _ => "addEventListener('load',()=>sfReveal(sfNodes().filter(n=>n.nodeType===1)))".to_string(),
         };
-        (policy, format!("{STILL}{REVEALED}<script nonce=\"{nonce}\">{REVEAL}\n{run}</script>"), "")
+        (policy, format!("{}{STILL}{REVEALED}<script nonce=\"{nonce}\">{REVEAL}\n{run}</script>", stills(&slide.html)), "")
     };
     let Source { html_attrs, body_attrs, head, .. } = source;
-    let Slide { before, after, html, .. } = slide;
+    let Slide { before, after, .. } = slide;
+    let html = if own.is_some() { tag(&slide.html, "data-sf-part=\"0\"") } else { slide.html.clone() };
     format!(
         "<!doctype html><html{html_attrs}><head><meta charset=\"utf-8\">{first}{reset}{head}{last}</head>\
 <body{body_attrs}>{before}<!--sf-start-->{html}<!--sf-end-->{after}{scripts}</body></html>"
@@ -547,5 +707,43 @@ mod tests {
         let still = document(deck.sources.values().next().unwrap(), &deck.slides[0], Mode::Still, "abc");
         assert!(!still.contains("go()"));
         assert!(still.contains("script-src 'nonce-abc'"));
+    }
+
+    #[test]
+    fn a_deck_with_its_own_code_keeps_it() {
+        let html = "<head><style>h1{}</style></head><body><div id=d><style>p{}</style><section class=s><h1>A</h1><aside class=notes>n</aside></section>\
+<section class=s><h1>B</h1></section></div><button id=b>x</button><script>if (1 < 2) go()</script></body>";
+        let mut deck = run(html);
+        let page = own_page(html, "section").unwrap();
+        assert!(page.contains("1 < 2") && page.contains("id=\"b\"") && !page.contains("p{}"));
+        assert_eq!(part(&page, 1), Some("<section class=\"s\"><h1>B</h1></section>"));
+        assert_eq!(classes(part(&page, 0).unwrap()), ["s"]);
+        for (at, slide) in deck.slides.iter_mut().enumerate() {
+            slide.own = Some(Own { at, key: "ArrowRight".into(), presses: 1, mark: mark(&slide.html), ..Own::default() });
+        }
+        let source = deck.sources.values_mut().next().unwrap();
+        source.page = page;
+        let live = document(source, &deck.slides[1], Mode::Steps, "n");
+        assert!(live.contains("\"presses\":1") && live.contains("data-sf-part=\"0\"") && live.contains("<h1>B</h1>") && live.contains("go()"));
+        // Det, der er rettet, kommer med. Resten er, som det var.
+        deck.slides[1].html = "<section class=\"s\"><h1>Ny</h1></section>".into();
+        let live = document(source, &deck.slides[1], Mode::Live, "n");
+        assert!(live.contains("<h1>Ny</h1>") && live.contains("<h1>A</h1>") && !live.contains("<h1>B</h1>"));
+        // Uden tast ligger slidet forrest.
+        deck.slides[1].own.as_mut().unwrap().key.clear();
+        let live = document(source, &deck.slides[1], Mode::Live, "n");
+        assert!(live.find("<h1>Ny</h1>") < live.find("<h1>A</h1>"));
+        // Slået fra kører kun Offstages egen kode.
+        deck.slides[1].own.as_mut().unwrap().off = true;
+        let live = document(source, &deck.slides[1], Mode::Live, "n");
+        assert!(live.contains("<h1>Ny</h1>") && !live.contains("go()") && live.contains("const OWN = null"));
+        assert!(!document(source, &deck.slides[1], Mode::Edit, "n").contains("go()"));
+    }
+
+    #[test]
+    fn drawn_canvases_get_a_picture() {
+        let html = with_stills("<canvas id=a></canvas><canvas></canvas>", &[Some("m/x.png".into()), None]);
+        assert_eq!(html, "<canvas data-still=\"m/x.png\" id=a></canvas><canvas></canvas>");
+        assert!(stills(&html).contains("url(\"m/x.png\")"));
     }
 }

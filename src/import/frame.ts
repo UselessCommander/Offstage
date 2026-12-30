@@ -58,6 +58,14 @@ export class PageFrame {
     })
   }
 
+  /** Bladrer oplægget igennem med dets egen kode for at se, hvordan det virker. */
+  explore(deck: Deck): Promise<{ key: string; slides: Record<string, unknown>[] }> {
+    this.resize(1920)
+    return this.receive((m) => m.offstage === 'explored' && typeof m.key === 'string' && Array.isArray(m.slides), 75, () => {
+      this.frame.src = `${slideUrl(deck, deck.slides[0])}&probe&t=${Date.now()}`
+    })
+  }
+
   inspect(deck: Deck) {
     this.resize(1920)
     return this.receive((m) => m.offstage === 'inspect' && m.type === 'ready', 15, () => {
