@@ -86,8 +86,8 @@ export function useDeck(onError: (message: string) => void) {
   }, [show])
 
   /** En ændring, som ikke kommer fra lærredet, men som det skal vise. */
-  const changeOutside = useCallback((edit: (deck: Deck) => Deck) => {
-    change(edit)
+  const changeOutside = useCallback((edit: (deck: Deck) => Deck, key = '') => {
+    change(edit, key)
     setRevision((r) => r + 1)
   }, [change])
   const now = useCallback(() => current.current, [])

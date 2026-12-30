@@ -2,13 +2,13 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open, save as saveDialog } from '@tauri-apps/plugin-dialog'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Canvas, type CanvasApi, type CanvasKey, type CanvasState, type Clip } from './Canvas'
 import { AiDialog } from './ai/AiDialog'
 import { useAi } from './ai/useAi'
 import { Avatars, CollabDialog } from './collab/CollabDialog'
 import { useCollab } from './collab/useCollab'
-import { type Chart, chartHtml, chartInner, chartLabel, makeChart, readChart, renew } from './data/chart'
+import { accentFor, type Chart, chartHtml, chartInner, chartLabel, contrast, makeChart, readChart, renew } from './data/chart'
 import { ChartSection } from './data/ChartSection'
 import { DataPanel } from './data/DataPanel'
 import type { Dataset, Question } from './data/survey'
@@ -20,6 +20,9 @@ import { ExportDialog } from './export/ExportDialog'
 import { example } from './example'
 import logo from './logo.svg'
 import { Importer, type Input } from './import/Importer'
+import { Elements } from './elements/Elements'
+import { type Colors, tableHtml } from './elements/shapes'
+import { FindDialog } from './FindDialog'
 import { LazyFrame } from './LazyFrame'
 import { insertable, mediaHtml, mediaTypes } from './insert'
 import { Panel, type Tab } from './Panel'
@@ -27,6 +30,8 @@ import { PlayFrame } from './PlayFrame'
 import { type Page, pictureHtml, prototypeHtml } from './prototype'
 import { PrototypeDialog } from './PrototypeDialog'
 import { StartPage } from './StartPage'
+import { colorsIn } from './style/theme'
+import { StylePanel } from './style/StylePanel'
 import { SharedTextarea } from './SharedTextarea'
 import { SlideSettings } from './SlideSettings'
 import { useDeck } from './useDeck'
@@ -39,6 +44,7 @@ type Modal =
   | { kind: 'import'; input: Input }
   | { kind: 'export' }
   | { kind: 'update' }
+  | { kind: 'find' }
   | { kind: 'prototype'; current: Page | null }
   | { kind: 'displays' }
   | { kind: 'collab' }
@@ -96,6 +102,8 @@ export function Editor() {
   /** Hvor der sidst blev klikket. Afgør, om Slet gælder slidet eller elementet. */
   const area = useRef<'list' | 'canvas'>('list')
   const [modal, setModal] = useState<Modal | null>(null)
+  const [picking, setPicking] = useState(false)
+  const closePicking = useCallback(() => setPicking(false), [])
   const [pasted, setPasted] = useState('')
   const [starting, setStarting] = useState(false)
   const [dragged, setDragged] = useState<string | null>(null)
@@ -342,7 +350,13 @@ export function Editor() {
   const colors = () => {
     const css = slide && deck ? deck.sources[slide.source].head.replace(/url\([^)]*\)/g, '').match(/#[0-9a-f]{6}\b|#[0-9a-f]{3}\b/gi) ?? [] : []
     const long = css.map((c) => (c.length === 4 ? `#${[...c.slice(1)].map((x) => x + x).join('')}` : c).toLowerCase())
-    return [canvasState?.palette ?? [], [...new Set(long)]]
+    return [canvasState?.palette ?? [], [...new Set(long)], deck ? colorsIn(deck).map((u) => u.hex) : []]
+  }
+  /** Nye former får slidets egne farver. */
+  const elementColors = (): Colors => {
+    const accent = accentFor(colors(), backdrop)
+    const second = (canvasState?.palette ?? []).find((c) => c !== accent && c !== backdrop && contrast(c, backdrop) > 1.6) ?? accent
+    return { accent, second, paper: backdrop, ink: contrast('#ffffff', backdrop) > contrast('#1b211f', backdrop) ? '#ffffff' : '#1b211f' }
   }
   const chartFor = (set: Dataset, q: Question) => makeChart(set.id, q, colors(), backdrop)
   const insertChart = (set: Dataset, q: Question) => {
@@ -464,10 +478,10 @@ export function Editor() {
     const { html, ...rest }: { html: string; edit?: boolean } = insertable[name]
     insertHtml(html, rest)
   }
-  const insertHtml = (html: string, rest = {}) => {
+  const insertHtml = (html: string, rest = {}, type = 'insert') => {
     canvas.current?.focus()
     const scale = (slide?.width ?? 1920) / 1920
-    canvas.current?.send('insert', { ...rest, html: html.replace(/([\d.]+)px/g, (_, n) => `${Math.round(Number(n) * scale)}px`) })
+    canvas.current?.send(type, { ...rest, html: html.replace(/([\d.]+)px/g, (_, n) => `${Math.round(Number(n) * scale)}px`) })
   }
 
   const present = async (single = false) => {
@@ -500,6 +514,7 @@ export function Editor() {
     const key = e.key.toLowerCase()
     if (command && key === 's') void (e.shiftKey ? saveAs() : saveNow())
     else if (command && key === 'o') openFile()
+    else if (command && key === 'f' && slides.length) setModal({ kind: 'find' })
     else if (command && key === 'z') (e.shiftKey ? redo : undo)()
     else if (command && key === 'y') redo()
     else if (e.key === 'F5' || (command && e.key === 'Enter')) void present()
@@ -581,11 +596,14 @@ export function Editor() {
         <span className="spacer" />
         {updates.update && <button className="quiet new" onClick={() => setModal({ kind: 'update' })}>Ny version</button>}
         <button className="quiet" onClick={saveNow} disabled={!slides.length}>Gem</button>
-        <button className="quiet" disabled={!slides.length} onClick={() => { setTemplateName(deck.title); setModal({ kind: 'template' }) }}>Gem som skabelon</button>
         <button className="quiet" disabled={!slides.length} onClick={() => setModal({ kind: 'export' })}>Eksportér</button>
         <button className="quiet" onClick={undo} disabled={!canUndo}>Fortryd</button>
         <button className="quiet" onClick={redo} disabled={!canRedo}>Gentag</button>
-        <button className="quiet" onClick={() => setModal({ kind: 'displays' })}>Skærme</button>
+        <Menu>
+          <button disabled={!slides.length} onClick={() => setModal({ kind: 'find' })}>Søg og erstat</button>
+          <button disabled={!slides.length} onClick={() => { setTemplateName(deck.title); setModal({ kind: 'template' }) }}>Gem som skabelon</button>
+          <button onClick={() => setModal({ kind: 'displays' })}>Skærme</button>
+        </Menu>
         <button className="quiet" aria-pressed={collab.active} onClick={() => setModal({ kind: 'collab' })}>Kollab</button>
         <button className={ai.working ? 'quiet working' : 'quiet'} aria-pressed={ai.on} onClick={() => setModal({ kind: 'ai' })}>AI</button>
         <Avatars people={collab.people} />
@@ -673,14 +691,10 @@ export function Editor() {
                   <button onClick={insertMedia}>Billede</button>
                   <button onClick={() => setModal({ kind: 'prototype', current: null })}>Prototype</button>
                   <button onClick={() => setTab('data')}>Data</button>
-                  <select aria-label="Indsæt form" value="" onChange={(e) => insert(e.target.value as keyof typeof insertable)}>
-                    <option value="" disabled>Form</option>
-                    <option value="rectangle">Rektangel</option>
-                    <option value="circle">Cirkel</option>
-                    <option value="triangle">Trekant</option>
-                    <option value="line">Linje</option>
-                    <option value="arrow">Pil</option>
-                  </select>
+                  <span className="picker">
+                    <button aria-expanded={picking} onPointerDown={(e) => e.stopPropagation()} onClick={() => setPicking(!picking)}>Elementer</button>
+                    {picking && <Elements colors={elementColors()} onClose={closePicking} onInsert={(html, many) => insertHtml(html, {}, many ? 'insertMany' : 'insert')} />}
+                  </span>
                 </div>
               )}
               <span className="spacer" />
@@ -714,6 +728,7 @@ export function Editor() {
                     onKey={canvasKey}
                     onFile={dropFile}
                     onPaste={paste}
+                    onTable={(rows) => insertHtml(tableHtml(rows, true, elementColors()))}
                     onFailed={setMessage}
                   />
                 )}
@@ -728,6 +743,7 @@ export function Editor() {
             <div className="panel-area" onPointerDown={() => { area.current = 'canvas' }}>
               <Panel state={canvasState} canvas={() => canvas.current} onReplaceImage={replaceImage} onPrototype={onPrototype}
                 tab={tab} setTab={setTab} chart={chartSection}
+                style={<StylePanel deck={deck} paper={canvasState.background?.color} onChange={store.changeOutside} />}
                 slide={<SlideSettings deck={deck} slide={slide} index={index} onSlide={(part) => edit(part, '')} onDeck={change} />}
                 data={<DataPanel data={data} deck={deck} onInsert={insertChart} onSlides={chartSlides} onImport={importData} onUpdate={updateData} onSpread={spreadData} />} />
             </div>
@@ -765,6 +781,9 @@ export function Editor() {
           if (collab.active) throw 'Stop samarbejdet, før du opdaterer.'
           if (slides.length && !fresh || dirty) await save(path)
         }} />
+      )}
+      {modal?.kind === 'find' && (
+        <FindDialog deck={deck} onGo={setSelected} onReplace={store.changeOutside} onClose={close} />
       )}
       {modal?.kind === 'export' && (
         <ExportDialog deck={deck} index={index} sync={sync} onClose={close} onDone={(m) => { close(); setMessage(m) }} />
@@ -852,5 +871,26 @@ function CodeEditor({ value, shared, onChange }: { value: string; shared: boolea
         setDraft(null)
       }}
     />
+  )
+}
+
+/** Det, der ikke bruges hele tiden. */
+function Menu({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    const away = (e: Event) => { if (box.current?.open && !box.current.contains(e.target as Node)) box.current.open = false }
+    const blur = () => { if (box.current) box.current.open = false }
+    addEventListener('pointerdown', away)
+    addEventListener('blur', blur)
+    return () => {
+      removeEventListener('pointerdown', away)
+      removeEventListener('blur', blur)
+    }
+  }, [])
+  return (
+    <details className="menu" ref={box} onClick={(e) => { if ((e.target as Element).closest('button')) box.current!.open = false }}>
+      <summary>Mere</summary>
+      <div>{children}</div>
+    </details>
   )
 }

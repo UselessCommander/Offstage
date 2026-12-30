@@ -27,14 +27,14 @@ export const contrast = (a: string, b: string) => {
   return (x + 0.05) / (y + 0.05)
 }
 /** OKLab, så en blanding midt mellem to farver også ser ud til at ligge midt imellem. */
-const lab = (hex: string): Rgb => {
+export const lab = (hex: string): Rgb => {
   const [r, g, b] = parse(hex).map(linear)
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
   return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s]
 }
-const unlab = ([L, a, b]: Rgb) => {
+export const unlab = ([L, a, b]: Rgb) => {
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3
   const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
   const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3
@@ -45,8 +45,8 @@ export const mix = (a: string, b: string, t: number) => {
   const [x, y] = [lab(a), lab(b)]
   return unlab(x.map((v, i) => v + (y[i] - v) * t) as Rgb)
 }
-const chroma = (hex: string) => Math.hypot(lab(hex)[1], lab(hex)[2])
-const hue = (hex: string) => ((Math.atan2(lab(hex)[2], lab(hex)[1]) * 180) / Math.PI + 360) % 360
+export const chroma = (hex: string) => Math.hypot(lab(hex)[1], lab(hex)[2])
+export const hue = (hex: string) => ((Math.atan2(lab(hex)[2], lab(hex)[1]) * 180) / Math.PI + 360) % 360
 
 const isDark = (base: string) => luminance(base) < 0.2
 /** Slidets egen farve, hvis en af dem kan ses. Ellers en neutral blå. */

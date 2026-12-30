@@ -5,7 +5,7 @@ import type { CanvasChange } from './useDeck'
 
 export type Info = {
   count: number
-  kind: 'text' | 'image' | 'video' | 'svg' | 'box' | 'prototype' | 'chart' | 'mixed'
+  kind: 'text' | 'image' | 'video' | 'svg' | 'box' | 'prototype' | 'chart' | 'table' | 'mixed'
   hasText: boolean
   locked: boolean
   grouped: boolean
@@ -17,6 +17,10 @@ export type Info = {
   color: string
   fill: string
   gradient: boolean
+  stops: { angle: number; from: string; to: string } | null
+  /** Et ikon, der følger tekstfarven. */
+  tint: boolean
+  stroke: number
   font: string
   size: number
   weight: number
@@ -76,6 +80,7 @@ type Props = {
   onKey: (key: CanvasKey) => void
   onFile: (name: string, bytes: ArrayBuffer) => void
   onPaste: (html: string) => void
+  onTable: (rows: string[][]) => void
   onFailed: (message: string) => void
 }
 
@@ -120,6 +125,7 @@ export function Canvas({ ref, url, html, source, revision, clip, ...on }: Props)
       else if (m.type === 'file') on.onFile(m.name, m.bytes)
       else if (m.type === 'clip') clip.current = { html: m.html, system: m.system }
       else if (m.type === 'paste') on.onPaste(m.html)
+      else if (m.type === 'table') on.onTable(m.rows)
       else if (m.type === 'failed') on.onFailed(m.message)
     }
     addEventListener('message', receive)

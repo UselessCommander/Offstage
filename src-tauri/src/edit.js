@@ -38,11 +38,14 @@
   const isPrototype = (el) => el.hasAttribute('data-prototype')
   const isMedia = (el) => /^(IMG|PICTURE|VIDEO|CANVAS|IFRAME|svg)$/.test(el.tagName) || isPrototype(el) || isChart(el)
   /** Skaleres som tekst: hjørnerne ændrer størrelsen, og siderne ændrer bredden. */
-  const isFlowing = (el) => isText(el) || isChart(el)
+  const isFlowing = (el) => isText(el) || isChart(el) || isTable(el)
+  const isTable = (el) => el.tagName === 'TABLE'
+  /** Det, der hører sammen indeni, vælges som én ting. */
+  const isUnit = (el) => isMedia(el) || isTable(el)
   const hasText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim())
   const isText = (el) => el instanceof HTMLElement && !isMedia(el) && (hasText(el) || (TEXT_TAGS.includes(el.tagName) && !el.children.length))
   const isLocked = (el) => el.hasAttribute('data-locked')
-  const kind = (el) => (isPrototype(el) ? 'prototype' : isChart(el) ? 'chart' : el.tagName === 'svg' ? 'svg' : /^(IMG|PICTURE)$/.test(el.tagName) ? 'image' : el.tagName === 'VIDEO' ? 'video' : isText(el) ? 'text' : 'box')
+  const kind = (el) => (isPrototype(el) ? 'prototype' : isChart(el) ? 'chart' : isTable(el) ? 'table' : el.tagName === 'svg' ? 'svg' : /^(IMG|PICTURE)$/.test(el.tagName) ? 'image' : el.tagName === 'VIDEO' ? 'video' : isText(el) ? 'text' : 'box')
 
   function html() {
     const box = document.createElement('div')
@@ -246,7 +249,7 @@
     const flow = style.position === 'relative'
     const margins = [px(style.marginRight), px(style.marginBottom)]
     const text = isFlowing(el)
-    const fonts = isChart(el) ? [[el, px(css(el).fontSize), px(css(el).lineHeight)]] : text ? [el, ...el.querySelectorAll('*')].map((e) => [e, px(css(e).fontSize), px(css(e).lineHeight)]) : []
+    const fonts = isChart(el) || el instanceof SVGElement ? [[el, px(css(el).fontSize), px(css(el).lineHeight)]] : [el, ...el.querySelectorAll('*')].map((e) => [e, px(css(e).fontSize), px(css(e).lineHeight)])
     if (flow) el.style.flexShrink = '0'
     /** sx/sy: hvilken side der trækkes i. Modsatte side bliver stående. */
     return (w, h, sx, sy, fontScale = 1) => {
@@ -323,6 +326,10 @@
       const b = box(el)
       const frame = shape(isLocked(el) ? 'box locked' : 'box', b.cx - b.w / 2, b.cy - b.h / 2, b.w, b.h, b.angle)
       if (selected.length === 1 && !isLocked(el) && !editing) addHandles(frame, el, b)
+      if (isTable(el) && cell?.isConnected && el.contains(cell) && !editing) {
+        const c = cell.getBoundingClientRect()
+        shape('hover', c.left, c.top, c.width, c.height)
+      }
     }
     if (selected.length > 1 && movable().length === selected.length) {
       const u = union(selected)
@@ -452,8 +459,9 @@
   }
   /** En boks, der kun styrer layout og ikke kan ses. Den kan stadig vælges under Lag eller med Esc. */
   function isInvisible(el) {
-    if (isMedia(el) || isText(el)) return false
+    if (isUnit(el) || isText(el)) return false
     const s = css(el)
+    if (/linear-gradient/.test(s.backgroundImage)) return false
     const sides = ['Top', 'Right', 'Bottom', 'Left']
     return hex(s.backgroundColor) === '' && s.backgroundImage === 'none' && s.boxShadow === 'none' && !sides.some((side) => px(s[`border${side}Width`]))
       && !['::before', '::after'].some((p) => !['', 'none', 'normal'].includes(getComputedStyle(el, p).content))
@@ -461,7 +469,7 @@
   function pick(target) {
     let el = target instanceof Element ? target : target?.parentElement
     if (!el || !inside(el)) return null
-    el = el.closest('[data-prototype], [data-chart]') ?? el.closest('svg')?.parentElement?.closest('svg') ?? el.closest('svg') ?? el.closest('picture') ?? el
+    el = el.closest('[data-prototype], [data-chart]') ?? el.closest('table') ?? el.closest('svg')?.parentElement?.closest('svg') ?? el.closest('svg') ?? el.closest('picture') ?? el
     while (el.parentElement && !isMedia(el) && css(el).display.startsWith('inline') && isText(el.parentElement) && inside(el.parentElement)) el = el.parentElement
     if (el === slideRoot() || isBackdrop(el) || isInvisible(el) || el.closest('[data-locked]')) return null
     return el
@@ -470,6 +478,9 @@
     const id = el.getAttribute('data-group')
     return id ? [...document.querySelectorAll(`[data-group="${CSS.escape(id)}"]`)].filter(inside) : [el]
   }
+  /** Den celle, der sidst blev klikket på. Rækker og kolonner tilføjes derfra. */
+  let cell = null
+  const cellAt = (target) => (target instanceof Element ? target : target?.parentElement)?.closest('td, th') ?? null
   function select(list) {
     if (editing && !list.includes(editing)) stopEditing()
     selected = [...new Set(list)]
@@ -536,7 +547,7 @@
         xs.push(r.left, r.left + r.width / 2, r.right)
         ys.push(r.top, r.top + r.height / 2, r.bottom)
       }
-      if (depth < 6 && !isText(el) && !isMedia(el) && xs.length < 900) [...el.children].forEach((c) => visit(c, depth + 1))
+      if (depth < 6 && !isText(el) && !isUnit(el) && xs.length < 900) [...el.children].forEach((c) => visit(c, depth + 1))
     }
     roots().forEach((r) => visit(r, 0))
     return { xs, ys }
@@ -585,7 +596,7 @@
         const r = el.getBoundingClientRect()
         const whole = r.width && r.height && r.left >= marquee.left && r.right <= marquee.right && r.top >= marquee.top && r.bottom <= marquee.bottom
         if (whole && el !== slideRoot() && !isBackdrop(el)) found.push(...withGroup(el))
-        else if (!isText(el) && !isMedia(el)) [...el.children].forEach(visit)
+        else if (!isText(el) && !isUnit(el)) [...el.children].forEach(visit)
       }
       roots().forEach(visit)
       selected = [...new Set([...before, ...found])]
@@ -637,7 +648,7 @@
       items ??= movable().map((el) => [el, sizer(el), box(el)])
       const s = Math.max(0.05, (from.width + sx * dx) / from.width, (from.height + sy * dy) / from.height)
       for (const [el, resize, b] of items) {
-        resize(b.w * s, isFlowing(el) ? null : b.h * s, 0, 0, isFlowing(el) ? s : 1)
+        resize(b.w * s, isFlowing(el) ? null : b.h * s, 0, 0, isFlowing(el) || el.textContent.trim() ? s : 1)
         centerAt(el, anchor.x + (b.cx - anchor.x) * s, anchor.y + (b.cy - anchor.y) * s)
       }
     }, () => changed())
@@ -668,6 +679,14 @@
     if (e.target === host) return // håndtagene klarer sig selv
     if (editing?.contains(e.target)) return
     const el = pick(e.target)
+    const next = el && isTable(el) ? cellAt(e.target) : null
+    if (next && editing && el.contains(editing)) {
+      e.preventDefault()
+      stopEditing()
+      cell = next
+      return startEditing(next, e)
+    }
+    cell = next
     if (editing) stopEditing()
     if (!el) {
       if (!e.shiftKey) select([])
@@ -693,6 +712,10 @@
     e.preventDefault()
     select([el])
     if (isText(el)) startEditing(el, e)
+    else if (isTable(el)) {
+      cell = cellAt(document.elementFromPoint(e.clientX, e.clientY)) ?? el.querySelector('td, th')
+      if (cell) startEditing(cell, e)
+    } else if (el.tagName === 'DIV' && !el.children.length && !isMedia(el)) startInside(el)
   }, true)
   addEventListener('click', (e) => e.preventDefault(), true)
   addEventListener('submit', (e) => e.preventDefault(), true)
@@ -718,9 +741,28 @@
     }
     refresh()
   }
+  /** Skriv midt i en form. */
+  function startInside(el) {
+    if (isLocked(el)) return
+    const fill = hex(css(el).backgroundColor)
+    const dark = fill && [1, 3, 5].reduce((sum, i, n) => sum + parseInt(fill.slice(i, i + 2), 16) * [0.3, 0.59, 0.11][n], 0) < 150
+    Object.assign(el.style, { display: 'grid', placeContent: 'center', textAlign: 'center', color: dark ? '#ffffff' : '#14181a' })
+    const p = document.createElement('p')
+    p.style.cssText = `margin:0;font-size:${Math.max(24, Math.min(48, Math.round(el.offsetHeight / 6)))}px;line-height:1.2;font-weight:600;min-width:1em`
+    el.append(p)
+    select([p])
+    startEditing(p)
+  }
   function stopEditing() {
     const el = editing
     if (!el) return
+    if (!el.textContent.trim() && el.tagName === 'P' && el.parentElement?.children.length === 1 && el.parentElement.style.placeContent === 'center') {
+      const box = el.parentElement
+      editing = null
+      range = null
+      el.remove()
+      return select([box])
+    }
     editing = null
     range = null
     el.removeAttribute('contenteditable')
@@ -907,7 +949,7 @@
       const least = el.tagName === 'P' ? 40 : 96
       if (px(css(el).fontSize) < least) el.style.fontSize = `${least}px`
     }
-    if (isChart(el)) fit(el)
+    if (isChart(el) || isTable(el)) fit(el)
     const settle = () => {
       const natural = el.naturalWidth || el.videoWidth
       if (natural) {
@@ -925,6 +967,76 @@
       el.addEventListener(el.tagName === 'IMG' ? 'load' : 'loadedmetadata', settle, { once: true })
       el.addEventListener('error', () => { el.remove(); send('failed', { message: 'Filen kunne ikke vises.' }) }, { once: true })
     } else settle()
+  }
+
+  /** Flere elementer, der hører sammen som en gruppe. */
+  function insertMany(text) {
+    const template = document.createElement('template')
+    template.innerHTML = text
+    const group = newId()
+    const z = topZ()
+    const added = [...template.content.children].map((node) => {
+      const el = document.importNode(node, true)
+      el.setAttribute('data-group', group)
+      if (z > 0) el.style.zIndex = String(z + 1)
+      append(el)
+      return el
+    })
+    select(added)
+    changed()
+  }
+
+  // ---------- Tabeller ----------
+
+  const tableOf = () => (selected.length === 1 && isTable(selected[0]) && !isLocked(selected[0]) ? selected[0] : null)
+  const rowsOf = (table) => [...table.querySelectorAll('tr')]
+  function table(action) {
+    const el = tableOf()
+    if (!el) return
+    if (editing) stopEditing()
+    const rows = rowsOf(el)
+    const current = cell?.isConnected && el.contains(cell) ? cell : rows.at(-1)?.lastElementChild
+    if (!current) return
+    const row = current.closest('tr')
+    const column = [...row.children].indexOf(current)
+    const empty = (like, tag = like.tagName) => {
+      const copy = document.createElement(tag)
+      copy.style.cssText = like.style.cssText
+      copy.className = like.className
+      return copy
+    }
+    if (action === 'rowAdd') {
+      // Under overskriften skal den nye række ligne en almindelig række.
+      const like = row.closest('thead') ? rows.find((r) => !r.closest('thead')) ?? row : row
+      const added = document.createElement('tr')
+      added.append(...[...like.children].map((c) => empty(c)))
+      if (row.closest('thead')) (el.tBodies[0] ?? el.appendChild(document.createElement('tbody'))).prepend(added)
+      else row.after(added)
+      cell = added.children[column]
+    } else if (action === 'rowDelete' && rows.length > 1) {
+      cell = (rows[rows.indexOf(row) + 1] ?? rows[rows.indexOf(row) - 1])?.children[column] ?? null
+      row.remove()
+    } else if (action === 'columnAdd') {
+      for (const r of rows) (r.children[column] ?? r.lastElementChild)?.after(empty(r.children[column] ?? r.lastElementChild))
+      cell = row.children[column + 1]
+    } else if (action === 'columnDelete' && row.children.length > 1) {
+      for (const r of rows) r.children[column]?.remove()
+      cell = row.children[Math.min(column, row.children.length - 1)]
+    }
+    changed()
+  }
+  function fill(start, lines) {
+    const rows = rowsOf(start.closest('table'))
+    const [top, left] = [rows.indexOf(start.closest('tr')), [...start.parentElement.children].indexOf(start)]
+    lines.forEach((values, r) => values.forEach((value, c) => {
+      const target = rows[top + r]?.children[left + c]
+      if (target) target.textContent = value
+    }))
+    changed()
+  }
+  const grid = (text) => {
+    const rows = text.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((r) => r.split('\t').map((v) => v.trim()))
+    return rows.length <= 60 && rows[0].length > 1 && rows[0].length <= 14 && rows.every((r) => r.length === rows[0].length) ? rows : null
   }
 
   function alignTo(side) {
@@ -1031,7 +1143,10 @@
       const up = selected[0]?.parentElement
       select(up && inside(up) && up !== slideRoot() && !isBackdrop(up) ? [up] : [])
     },
-    text: () => selected.length === 1 && isText(selected[0]) && startEditing(selected[0]),
+    text() {
+      if (tableOf()) startEditing((cell?.isConnected && tableOf().contains(cell) ? cell : null) ?? tableOf().querySelector('td, th'))
+      else if (selected.length === 1 && isText(selected[0])) startEditing(selected[0])
+    },
     front: () => order('front'),
     back: () => order('back'),
     forward: () => order('forward'),
@@ -1042,6 +1157,10 @@
     alignTop: () => alignTo('top'),
     alignMiddle: () => alignTo('middle'),
     alignBottom: () => alignTo('bottom'),
+    rowAdd: () => table('rowAdd'),
+    rowDelete: () => table('rowDelete'),
+    columnAdd: () => table('columnAdd'),
+    columnDelete: () => table('columnDelete'),
     distributeX: () => distribute(true),
     distributeY: () => distribute(false),
     left: () => nudge(-1, 0),
@@ -1052,7 +1171,7 @@
 
   // ---------- Status til panelet ----------
 
-  const NAMES = { image: 'Billede', video: 'Video', svg: 'Grafik', box: 'Boks' }
+  const NAMES = { image: 'Billede', video: 'Video', svg: 'Grafik', table: 'Tabel', box: 'Boks' }
   function describe(el) {
     const type = kind(el)
     if (type === 'text') return el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40) || 'Tom tekst'
@@ -1070,7 +1189,7 @@
       if (list.length >= 250 || /^(SCRIPT|STYLE|LINK|BR|TEMPLATE)$/.test(el.tagName) || el.hasAttribute('data-space') || css(el).display === 'none') return
       const hidden = el === slideRoot()
       if (!hidden) list.push({ path: pathOf(el), name: describe(el), kind: kind(el), depth, locked: isLocked(el), selected: selected.includes(el) })
-      if (!isText(el) && !isMedia(el)) [...el.children].forEach((c) => visit(c, hidden ? depth : depth + 1))
+      if (!isText(el) && !isUnit(el)) [...el.children].forEach((c) => visit(c, hidden ? depth : depth + 1))
     }
     roots().forEach((r) => visit(r, 0))
     return list
@@ -1088,6 +1207,11 @@
       for (const c of colors) if (c) count[c] = (count[c] ?? 0) + 1
     }
     return Object.keys(count).sort((a, b) => count[b] - count[a]).slice(0, 10)
+  }
+  /** En farveovergang med to farver kan ændres i panelet. Andre får bare lov at være. */
+  function stopsOf(image) {
+    const m = image.match(/^linear-gradient\((?:([\d.]+)deg, )?(rgba?\([^)]*\))(?: 0%)?, (rgba?\([^)]*\))(?: 100%)?\)$/)
+    return m && hex(m[2]) && hex(m[3]) ? { angle: Math.round(Number(m[1] ?? 180)), from: hex(m[2]), to: hex(m[3]) } : null
   }
   function info() {
     const el = selected[0]
@@ -1107,6 +1231,9 @@
       color: hex(s.webkitTextFillColor || s.color) || hex(s.color),
       fill: hex(own.backgroundColor),
       gradient: own.backgroundImage.includes('gradient'),
+      stops: stopsOf(own.backgroundImage),
+      tint: el.tagName === 'svg' && /currentColor/i.test(el.outerHTML),
+      stroke: round(px(own.strokeWidth)),
       font: s.fontFamily.split(',')[0].replace(/["']/g, ''),
       size: round(px(s.fontSize)),
       weight: Number(s.fontWeight),
@@ -1152,8 +1279,20 @@
       e.preventDefault()
       send('key', { key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey })
     }
-    if ((command && ['s', 'o', 'z', 'y', 'enter'].includes(key)) || e.key === 'F5') return forward()
+    if ((command && ['s', 'o', 'z', 'y', 'f', 'enter'].includes(key)) || e.key === 'F5') return forward()
     if (editing) {
+      if (e.key === 'Tab' && isCell(editing)) {
+        e.preventDefault()
+        const holder = editing.closest('table')
+        const cells = [...holder.querySelectorAll('td, th')]
+        const at = cells.indexOf(editing) + (e.shiftKey ? -1 : 1)
+        cell = editing
+        stopEditing()
+        if (at >= cells.length) table('rowAdd')
+        const to = [...holder.querySelectorAll('td, th')][Math.max(0, at)]
+        cell = to
+        return startEditing(to)
+      }
       if (e.key === 'Escape') {
         e.preventDefault()
         stopEditing()
@@ -1194,6 +1333,7 @@
     }
   }, true)
 
+  const isCell = (el) => /^(TD|TH)$/.test(el.tagName)
   let pasteTimer = 0
   for (const type of ['beforecopy', 'beforecut', 'beforepaste']) addEventListener(type, (e) => !editing && e.preventDefault(), true)
   const onCopy = (e) => {
@@ -1212,10 +1352,17 @@
     e.preventDefault()
     const data = e.clipboardData
     const plain = data.getData('text/plain')
+    if (editing && isCell(editing) && grid(plain)) {
+      const start = editing
+      stopEditing()
+      return fill(start, grid(plain))
+    }
     if (editing) return document.execCommand('insertText', false, plain)
     if (clip && !clip.system) return send('paste', { html: clip.html })
     const rich = data.getData('text/html')
     if (rich.includes('data-offstage')) return send('paste', { html: rich })
+    // Excel lægger også et billede af cellerne med, så tabellen skal komme først.
+    if (grid(plain)) return send('table', { rows: grid(plain) })
     if (data.files.length) return sendFiles(data.files)
     if (plain.trim()) {
       const p = document.createElement('p')
@@ -1252,6 +1399,7 @@
     } else if (m.type === 'command') commands[m.name]?.()
     else if (m.type === 'style') applyStyles(m.styles, m.key)
     else if (m.type === 'insert') insert(m.html, m.edit)
+    else if (m.type === 'insertMany') insertMany(m.html)
     else if (m.type === 'step') setStep(m)
     else if (m.type === 'insertClip') pasteClip(m.html)
     else if (m.type === 'replaceImage' && selected[0]) {

@@ -4,7 +4,7 @@ import type { CanvasApi, CanvasState, Info } from './Canvas'
 const FONTS = ['system-ui', 'Helvetica Neue', 'Arial', 'Avenir Next', 'Futura', 'Gill Sans', 'Georgia', 'Playfair Display', 'DM Sans', 'Didot', 'Times New Roman', 'Menlo', 'Courier New']
 const WEIGHTS = [[300, 'Let'], [400, 'Normal'], [500, 'Medium'], [600, 'Halvfed'], [700, 'Fed'], [800, 'Ekstra fed'], [900, 'Sort']] as const
 
-export type Tab = 'design' | 'layers' | 'data'
+export type Tab = 'design' | 'style' | 'layers' | 'data' | 'comments'
 type Props = {
   state: CanvasState
   canvas: () => CanvasApi | null
@@ -16,6 +16,7 @@ type Props = {
   data: ReactNode
   /** Indstillinger for det valgte diagram. */
   chart: ReactNode
+  style: ReactNode
   /** Indstillinger for selve slidet, når intet er valgt. */
   slide: ReactNode
 }
@@ -97,7 +98,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-export function Panel({ state, canvas, onReplaceImage, onPrototype, tab, setTab, data, chart, slide }: Props) {
+export function Panel({ state, canvas, onReplaceImage, onPrototype, tab, setTab, data, chart, slide, style: stylePanel }: Props) {
   const { info, layers, palette, background } = state
   const command = (name: string) => {
     canvas()?.send('command', { name })
@@ -112,10 +113,11 @@ export function Panel({ state, canvas, onReplaceImage, onPrototype, tab, setTab,
     <aside className="panel">
       <div className="tabs">
         <button aria-pressed={tab === 'design'} onClick={() => setTab('design')}>Design</button>
+        <button aria-pressed={tab === 'style'} onClick={() => setTab('style')}>Stil</button>
         <button aria-pressed={tab === 'layers'} onClick={() => setTab('layers')}>Lag</button>
         <button aria-pressed={tab === 'data'} onClick={() => setTab('data')}>Data</button>
       </div>
-      {tab === 'data' ? data : tab === 'layers' ? (
+      {tab === 'style' ? stylePanel : tab === 'data' ? data : tab === 'layers' ? (
         <ul className="layers">
           {layers.map((l) => (
             <li key={l.path}>
@@ -157,6 +159,21 @@ export function Panel({ state, canvas, onReplaceImage, onPrototype, tab, setTab,
   )
 }
 
+const gradient = (s: { angle: number; from: string; to: string }) => `linear-gradient(${s.angle}deg,${s.from},${s.to})`
+function Gradient({ stops, palette, style }: { stops: NonNullable<Info['stops']>; palette: string[]; style: (styles: Record<string, string>) => void }) {
+  const set = (part: Partial<typeof stops>) => style({ background: gradient({ ...stops, ...part }) })
+  return (
+    <>
+      <ColorField label="Fra" value={stops.from} palette={palette} onChange={(from) => set({ from })} />
+      <ColorField label="Til" value={stops.to} palette={palette} onChange={(to) => set({ to })} />
+      <div className="pair">
+        <NumberField label="Retning" unit="°" value={stops.angle} step={15} onChange={(angle) => set({ angle: ((angle % 360) + 360) % 360 })} />
+        <button onClick={() => style({ background: stops.from })}>Kun én farve</button>
+      </div>
+    </>
+  )
+}
+
 function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype, chart }: {
   info: Info; palette: string[]; canvas: Props['canvas']; command: (name: string) => void; onReplaceImage: () => void; onPrototype: Props['onPrototype']; chart: ReactNode
 }) {
@@ -190,7 +207,7 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
             <select aria-label="Tykkelse" value={weight} onChange={(e) => style({ 'font-weight': e.target.value })}>
               {WEIGHTS.map(([w, name]) => <option key={w} value={w}>{name}</option>)}
             </select>
-            {info.kind === 'text' && <NumberField label="Str." value={info.size} min={4} max={800} onChange={(v) => style({ 'font-size': `${v}px` })} />}
+            {['text', 'table'].includes(info.kind) && <NumberField label="Str." value={info.size} min={4} max={800} onChange={(v) => style({ 'font-size': `${v}px` })} />}
           </div>
           <div className="buttons">
             {toggle('F', info.weight >= 600, 'Fed', () => style({ 'font-weight': info.weight >= 600 ? '400' : '700' }))}
@@ -209,6 +226,27 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
             </div>
           )}
           <ColorField label="Farve" value={info.color} palette={palette} onChange={(color) => style({ color })} />
+        </Section>
+      )}
+
+      {info.tint && (
+        <Section title="Ikon">
+          <ColorField label="Farve" value={info.color} palette={palette} onChange={(color) => style({ color })} />
+          <NumberField label="Streg" value={info.stroke} step={0.25} min={0.25} max={6} onChange={(v) => style({ 'stroke-width': String(v) })} />
+        </Section>
+      )}
+
+      {info.kind === 'table' && one && (
+        <Section title="Tabel">
+          <div className="buttons">
+            <button onClick={() => command('rowAdd')}>Ny række</button>
+            <button onClick={() => command('columnAdd')}>Ny kolonne</button>
+          </div>
+          <div className="buttons">
+            <button onClick={() => command('rowDelete')}>Slet række</button>
+            <button onClick={() => command('columnDelete')}>Slet kolonne</button>
+          </div>
+          <p className="muted">Gælder den celle, du klikkede på. Dobbeltklik for at skrive, og brug Tab til næste celle.</p>
         </Section>
       )}
 
@@ -237,7 +275,7 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
       )}
 
       <Section title="Udseende">
-        {!media && (
+        {!media && !info.tint && info.stops ? <Gradient stops={info.stops} palette={palette} style={style} /> : !media && !info.tint && (
           <ColorField
             label="Udfyldning"
             value={info.gradient ? '' : info.fill}
@@ -245,6 +283,9 @@ function Selected({ info, palette, canvas, command, onReplaceImage, onPrototype,
             onChange={(background) => style({ background })}
             onClear={() => style({ background: 'none' })}
           />
+        )}
+        {!media && !info.tint && info.kind !== 'text' && !info.stops && !info.gradient && info.fill && (
+          <button onClick={() => style({ background: gradient({ angle: 135, from: info.fill, to: palette.find((c) => c !== info.fill && c !== '#ffffff') ?? '#ffffff' }) })}>Lav farveovergang</button>
         )}
         <div className="pair">
           <NumberField label="Synlig" unit="%" value={info.opacity} min={0} max={100} onChange={(v) => style({ opacity: String(v / 100) })} />
