@@ -42,7 +42,7 @@ import { SharedTextarea } from './SharedTextarea'
 import { SlideFrame } from './SlideFrame'
 import { MARGIN, SlideSettings } from './SlideSettings'
 import { useDeck } from './useDeck'
-import { UpdateDialog, useUpdate } from './useUpdate'
+import { type Resumed, UpdateDialog, useUpdate } from './useUpdate'
 import { useFonts } from './useFonts'
 
 type Opened = { deck: Deck; path: string | null }
@@ -142,6 +142,8 @@ export function Editor() {
   useEffect(() => {
     void attempt(async () => {
       replace(await invoke<Deck>('get_deck'), true)
+      const resumed = await invoke<Resumed | null>('update_resume').catch(() => null)
+      if (resumed && await resume.current(resumed)) return
       const report = await invoke<{ was_mirrored: boolean }>('display_report').catch(() => null)
       if (report?.was_mirrored) setModal({ kind: 'mirror' })
       else if (await invoke<boolean>('has_recovery')) setModal({ kind: 'recovery' })
@@ -229,6 +231,24 @@ export function Editor() {
       setMessage(`"${templateName.trim()}" ligger nu under skabeloner på startsiden.`)
     })
 
+  /** Efter en opdatering åbner den samme præsentation på samme slide. */
+  const resume = useRef(async (_: Resumed) => false)
+  resume.current = async ({ path, slide, editing, version, updated }) => {
+    const said = updated ? `Offstage er opdateret til ${version}.` : 'Opdateringen blev ikke gennemført. Prøv igen fra startsiden.'
+    if (editing) {
+      const opened = path
+        ? await invoke<Opened>('open_deck', { path }).catch(() => null)
+        : await invoke<boolean>('has_recovery') ? await invoke<Opened>('open_recovery').catch(() => null) : null
+      if (opened) {
+        load(opened)
+        if (opened.deck.slides.some((s) => s.id === slide)) setSelected(slide)
+        setMessage(said)
+        return true
+      }
+    }
+    setMessage(said)
+    return false
+  }
   const load = (opened: Opened, isFresh = false) => {
     setView('editor')
     setMode('edit')
@@ -891,9 +911,10 @@ export function Editor() {
         <Importer input={modal.input} onDone={imported} onClose={closeImport} onFailed={(m) => { closeImport(); setMessage(m) }} />
       )}
       {modal?.kind === 'update' && updates.update && (
-        <UpdateDialog update={updates.update} current={updates.version} onClose={close} prepare={async () => {
+        <UpdateDialog update={updates.update} current={updates.version} ready={updates.ready} onClose={close} prepare={async () => {
           if (collab.active) throw 'Stop samarbejdet, før du opdaterer.'
           if (slides.length && !fresh || dirty) await save(path)
+          return { path, slide: slide?.id ?? '', editing: view === 'editor' && slides.length > 0 }
         }} />
       )}
       {modal?.kind === 'find' && (

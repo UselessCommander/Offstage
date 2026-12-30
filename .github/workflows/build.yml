@@ -26,6 +26,36 @@ jobs:
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: npm run installer
+      - name: Prøv installation og opdatering på Mac
+        if: runner.os == 'macOS'
+        run: |
+          package=$(ls "$PWD"/Installation/*.pkg)
+          sudo installer -pkg "$package" -target /
+          ls -ld /Applications/Offstage.app
+          OFFSTAGE_PKG="$package" cargo test --manifest-path src-tauri/Cargo.toml the_real_package -- --ignored
+          open /Applications/Offstage.app
+          sleep 8
+          pgrep -x offstage
+      - name: Prøv installation og opdatering på Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $file = (Get-ChildItem Installation/*.exe)[0].FullName
+          Start-Process -Wait $file -ArgumentList '/S'
+          $app = Join-Path $env:LOCALAPPDATA 'Offstage\offstage.exe'
+          if (!(Test-Path $app)) { throw "Mangler $app" }
+          # Som når appen opdaterer sig selv: usynligt, mens den gamle er åben, og den nye åbner bagefter.
+          $old = Start-Process $app -PassThru
+          Start-Sleep 6
+          Start-Process $file -ArgumentList '/S','/R','/UPDATE'
+          $new = $null
+          foreach ($i in 1..60) {
+            Start-Sleep 1
+            $new = Get-Process offstage -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $old.Id }
+            if ($new) { break }
+          }
+          if (!$new) { throw 'Offstage åbnede ikke igen' }
+          "Åbnede igen efter $i sekunder"
       - uses: actions/upload-artifact@v4
         with:
           name: offstage-${{ matrix.os }}

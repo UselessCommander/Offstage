@@ -1,0 +1,5 @@
+#!/bin/sh
+# Guiden kører som administrator. Uden det her ejer brugeren ikke appen, og så skal der en adgangskode til hver opdatering.
+user=$(/usr/bin/stat -f %Su /dev/console)
+case "$user" in ""|root|loginwindow|_mbsetupuser) ;; *) /usr/sbin/chown -R "$user" "/Applications/Offstage.app" ;; esac
+exit 0

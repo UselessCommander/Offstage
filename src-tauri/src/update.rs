@@ -1,10 +1,11 @@
-//! Finder nye versioner på GitHub, henter installationsfilen og åbner guiden.
+//! Finder nye versioner på GitHub, henter dem og skifter appen ud, mens den er åben. Så genstarter den.
+//! Installationsguiden bruges kun, hvis det ikke kan lade sig gøre.
 //! Adresse og kontrolsum kommer kun herfra og aldrig fra frontend.
 
 use sha2::{Digest, Sha256};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -101,8 +102,21 @@ pub fn update_check() -> Result<Option<Update>, String> {
     Ok(update)
 }
 
+fn matches(path: &Path, digest: Option<&str>) -> bool {
+    let mut hasher = Sha256::new();
+    let read = std::fs::File::open(path).and_then(|mut f| std::io::copy(&mut f, &mut hasher));
+    read.is_ok() && digest == Some(&format!("sha256:{}", data_encoding::HEXLOWER.encode(&hasher.finalize())))
+}
+
 fn download(app: &AppHandle, found: &Found) -> Result<PathBuf, String> {
+    // Hentes den allerede i baggrunden, ventes der på den.
+    static BUSY: Mutex<()> = Mutex::new(());
+    let _one = BUSY.lock().unwrap_or_else(|e| e.into_inner());
     let folder = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("opdatering");
+    let path = folder.join(format!("Offstage {}{KIND}", found.version));
+    if matches(&path, found.asset.digest.as_deref()) {
+        return Ok(path);
+    }
     // Gamle filer herfra skal ikke hobe sig op.
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
@@ -133,39 +147,274 @@ fn download(app: &AppHandle, found: &Found) -> Result<PathBuf, String> {
         let _ = std::fs::remove_file(&partial);
         return Err("Filen blev ikke hentet rigtigt og er slettet. Prøv igen.".into());
     }
-    let path = folder.join(format!("Offstage {}{KIND}", found.version));
     std::fs::rename(&partial, &path).map_err(|e| e.to_string())?;
     Ok(path)
 }
 
-/// Henter, åbner guiden og lukker Offstage, så filerne kan skiftes ud.
+/// Henter på forhånd, så det kun er genstarten, man mærker.
 #[tauri::command(async)]
-pub fn update_install(app: AppHandle) -> Result<(), String> {
+pub fn update_fetch(app: AppHandle) -> Result<(), String> {
+    let found = FOUND.lock().unwrap().clone().ok_or("Der er ingen opdatering lige nu.")?;
+    download(&app, &found).map(|_| ())
+}
+
+/// Hvor man var, da appen genstartede.
+#[derive(Serialize, Deserialize, Default)]
+pub struct Place {
+    path: Option<String>,
+    slide: String,
+    /// Var editoren åben, eller var man på startsiden?
+    editing: bool,
+    #[serde(default)]
+    from: String,
+    #[serde(default)]
+    at: u64,
+}
+
+fn place_file(app: &AppHandle) -> Result<PathBuf, String> {
+    let folder = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    Ok(folder.join("genoptag.json"))
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
+#[derive(Serialize)]
+pub struct Resumed {
+    #[serde(flatten)]
+    place: Place,
+    version: String,
+    updated: bool,
+}
+
+/// Virker kun én gang og kun lige efter en opdatering.
+#[tauri::command]
+pub fn update_resume(app: AppHandle) -> Option<Resumed> {
+    let file = place_file(&app).ok()?;
+    let text = std::fs::read_to_string(&file).ok()?;
+    let _ = std::fs::remove_file(file);
+    let place: Place = serde_json::from_str(&text).ok()?;
+    let version = env!("CARGO_PKG_VERSION").to_string();
+    let updated = newer(&version, &place.from);
+    (now().saturating_sub(place.at) < 1800).then_some(Resumed { place, version, updated })
+}
+
+/// Skifter appen ud og genstarter den. Kan det ikke lade sig gøre, åbner guiden som før.
+#[tauri::command(async)]
+pub fn update_install(app: AppHandle, place: Place) -> Result<(), String> {
     let found = FOUND.lock().unwrap().clone().ok_or("Der er ingen opdatering lige nu.")?;
     let path = download(&app, &found)?;
-    #[cfg(windows)]
-    let mut command = {
-        // Viser fremgangen uden spørgsmål og åbner Offstage igen bagefter.
-        let mut command = std::process::Command::new(&path);
-        command.args(["/P", "/R", "/UPDATE"]);
-        command
-    };
-    #[cfg(target_os = "macos")]
-    let mut command = {
-        let mut command = std::process::Command::new("/usr/bin/open");
-        command.arg(&path);
-        command
-    };
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let mut command = {
-        let mut command = std::process::Command::new("true");
-        command.arg(&path);
-        command
-    };
-    command.spawn().map_err(|e| format!("Installationsguiden kunne ikke åbnes: {e}"))?;
-    std::thread::sleep(Duration::from_millis(600));
+    let _ = app.emit_to("main", "update-progress", 100);
+    let place = Place { from: env!("CARGO_PKG_VERSION").into(), at: now(), ..place };
+    let file = place_file(&app)?;
+    std::fs::write(&file, serde_json::to_vec(&place).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    if let Err(e) = replace(&path, &found.version) {
+        let _ = std::fs::remove_file(file);
+        return Err(e);
+    }
     app.exit(0);
     Ok(())
+}
+
+/// Installationen kører usynligt og åbner Offstage igen bagefter.
+#[cfg(windows)]
+fn replace(installer: &Path, _version: &str) -> Result<(), String> {
+    std::process::Command::new(installer)
+        .args(["/S", "/R", "/UPDATE"])
+        .spawn()
+        .map_err(|e| format!("Opdateringen kunne ikke startes: {e}"))?;
+    std::thread::sleep(Duration::from_millis(300));
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn replace(package: &Path, version: &str) -> Result<(), String> {
+    let folder = package.parent().ok_or("Mappen mangler.")?;
+    let done = mac::installed().ok_or(mac::Failed::Impossible).and_then(|app| {
+        let fresh = mac::unpack(package, &folder.join("pakket ud"), "dk.floweffekt.offstage", version)?;
+        let old = mac::swap(&fresh, &app)?;
+        Ok((app, old))
+    });
+    match done {
+        Ok((app, old)) => mac::reopen(&app, old.as_deref()),
+        Err(mac::Failed::Refused) => Err("Opdateringen blev afbrudt. Offstage er, som det var.".into()),
+        Err(mac::Failed::Impossible) => {
+            std::process::Command::new("/usr/bin/open").arg(package).spawn().map_err(|e| format!("Installationsguiden kunne ikke åbnes: {e}"))?;
+            std::thread::sleep(Duration::from_millis(600));
+            Ok(())
+        }
+    }
+}
+
+/// Offstage udgives ikke til Linux. Her genstarter den kun, så resten kan prøves af.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn replace(_file: &Path, _version: &str) -> Result<(), String> {
+    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let wait = "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; exec \"$2\"";
+    std::process::Command::new("/bin/sh").args(["-c", wait, "sh", &std::process::id().to_string()]).arg(program).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::process::CommandExt;
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+
+    #[derive(Debug, PartialEq)]
+    pub enum Failed {
+        /// Der blev trykket Annullér, da Mac'en spurgte.
+        Refused,
+        Impossible,
+    }
+
+    fn run(program: &str, arguments: &[&std::ffi::OsStr]) -> Result<String, Failed> {
+        let output = Command::new(program).args(arguments).stdin(Stdio::null()).output().map_err(|_| Failed::Impossible)?;
+        if output.status.success() {
+            return Ok(String::from_utf8_lossy(&output.stdout).trim().to_string());
+        }
+        let error = String::from_utf8_lossy(&output.stderr);
+        eprintln!("{program}: {error}");
+        // -128 er "User canceled".
+        Err(if error.contains("(-128)") { Failed::Refused } else { Failed::Impossible })
+    }
+
+    /// Den Offstage.app, der kører nu. En kopi, som macOS kører fra et midlertidigt sted, kan ikke skiftes ud.
+    pub fn installed() -> Option<PathBuf> {
+        let program = std::env::current_exe().ok()?.canonicalize().ok()?;
+        let app = program.ancestors().find(|p| p.extension().is_some_and(|e| e == "app"))?;
+        let path = app.to_string_lossy();
+        (!path.contains("/AppTranslocation/") && !path.starts_with("/Volumes/")).then(|| app.to_path_buf())
+    }
+
+    /// Pakker appen ud af installationsfilen og ser efter, at det er den rigtige, og at den er hel.
+    pub fn unpack(package: &Path, folder: &Path, identifier: &str, version: &str) -> Result<PathBuf, Failed> {
+        let _ = std::fs::remove_dir_all(folder);
+        run("/usr/sbin/pkgutil", &["--expand-full".as_ref(), package.as_ref(), folder.as_ref()])?;
+        let app = folder.join("offstage.pkg/Payload/Offstage.app");
+        run("/usr/bin/codesign", &["--verify".as_ref(), "--deep".as_ref(), "--strict".as_ref(), app.as_ref()])?;
+        let info = app.join("Contents/Info.plist");
+        let read = |key: &str| run("/usr/libexec/PlistBuddy", &["-c".as_ref(), format!("Print :{key}").as_ref(), info.as_ref()]);
+        let right = read("CFBundleIdentifier")? == identifier && read("CFBundleShortVersionString")? == version;
+        right.then_some(app).ok_or(Failed::Impossible)
+    }
+
+    /// Lægger den nye app på den gamles plads. Giver den gamle, som skal slettes, når den er lukket.
+    pub fn swap(fresh: &Path, app: &Path) -> Result<Option<PathBuf>, Failed> {
+        let parent = app.parent().ok_or(Failed::Impossible)?;
+        let mark = std::process::id();
+        let ready = parent.join(format!(".Offstage-ny-{mark}.app"));
+        let old = parent.join(format!(".Offstage-gammel-{mark}.app"));
+        let owner = |p: &Path| std::fs::metadata(p).map(|m| m.uid()).map_err(|_| Failed::Impossible);
+        let me = owner(fresh)?;
+        if owner(app)? == me {
+            if run("/usr/bin/ditto", &[fresh.as_ref(), ready.as_ref()]).is_ok() && std::fs::rename(app, &old).is_ok() {
+                if std::fs::rename(&ready, app).is_ok() {
+                    return Ok(Some(old));
+                }
+                let _ = std::fs::rename(&old, app);
+            }
+            let _ = std::fs::remove_dir_all(&ready);
+        }
+        as_administrator(fresh, app, &ready, &old, me).map(|_| None)
+    }
+
+    /// Guiden har lagt appen der som administrator, så den må ikke røres uden en adgangskode.
+    /// Bagefter er den brugerens egen, så der kun bliver spurgt én gang.
+    fn as_administrator(fresh: &Path, app: &Path, ready: &Path, old: &Path, me: u32) -> Result<(), Failed> {
+        const SWAP: &str = r#"/usr/bin/ditto "$1" "$3" && /usr/sbin/chown -R "$5" "$3" && /bin/mv "$2" "$4" && { /bin/mv "$3" "$2" || { /bin/mv "$4" "$2"; exit 1; }; } && /bin/rm -rf "$4""#;
+        const ASK: &str = r#"on run argv
+set theCommand to "/bin/sh -c " & quoted form of (item 1 of argv) & " sh"
+repeat with i from 2 to count of argv
+set theCommand to theCommand & " " & quoted form of (item i of argv)
+end repeat
+do shell script theCommand with prompt "Offstage vil opdatere sig selv. Der bliver kun spurgt denne ene gang." with administrator privileges
+end run"#;
+        let me = me.to_string();
+        run("/usr/bin/osascript", &["-e".as_ref(), ASK.as_ref(), SWAP.as_ref(), fresh.as_ref(), app.as_ref(), ready.as_ref(), old.as_ref(), me.as_ref()]).map(|_| ())
+    }
+
+    /// Venter, til denne udgave er lukket, og åbner den nye.
+    pub fn reopen(app: &Path, old: Option<&Path>) -> Result<(), String> {
+        let wait = r#"while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 0.1; done; [ -n "$3" ] && /bin/rm -rf "$3"; exec /usr/bin/open "$2""#;
+        Command::new("/bin/sh")
+            .args(["-c", wait, "sh", &std::process::id().to_string()])
+            .arg(app)
+            .arg(old.unwrap_or(Path::new("")))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn make(folder: &Path, version: &str) -> PathBuf {
+            let app = folder.join("Offstage.app");
+            std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+            std::fs::copy("/usr/bin/true", app.join("Contents/MacOS/offstage")).unwrap();
+            std::fs::write(
+                app.join("Contents/Info.plist"),
+                format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>offstage</string><key>CFBundleIdentifier</key><string>dk.test.offstage</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>{version}</string></dict></plist>"),
+            )
+            .unwrap();
+            run("/usr/bin/codesign", &["--force".as_ref(), "--sign".as_ref(), "-".as_ref(), app.as_ref()]).unwrap();
+            app
+        }
+        fn version(app: &Path) -> String {
+            run("/usr/libexec/PlistBuddy", &["-c".as_ref(), "Print :CFBundleShortVersionString".as_ref(), app.join("Contents/Info.plist").as_ref()]).unwrap()
+        }
+
+        #[test]
+        fn a_new_version_takes_the_place_of_the_old() {
+            let folder = std::env::temp_dir().join(format!("offstage opdatering {}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&folder);
+            let content = folder.join("indhold");
+            make(&content, "2.0.0");
+            run("/usr/bin/pkgbuild", &["--root".as_ref(), content.as_ref(), "--identifier".as_ref(), "dk.test.pkg".as_ref(), "--version".as_ref(), "2.0.0".as_ref(), "--install-location".as_ref(), "/Applications".as_ref(), folder.join("offstage.pkg").as_ref()]).unwrap();
+            let package = folder.join("Offstage 2.0.0.pkg");
+            run("/usr/bin/productbuild", &["--package".as_ref(), folder.join("offstage.pkg").as_ref(), package.as_ref()]).unwrap();
+
+            let place = folder.join("Programmer");
+            let app = make(&place, "1.0.0");
+            assert_eq!(unpack(&package, &folder.join("ud"), "dk.test.offstage", "3.0.0"), Err(Failed::Impossible));
+            assert_eq!(unpack(&package, &folder.join("ud"), "dk.test.andet", "2.0.0"), Err(Failed::Impossible));
+            let fresh = unpack(&package, &folder.join("ud"), "dk.test.offstage", "2.0.0").unwrap();
+            let old = swap(&fresh, &app).unwrap().unwrap();
+            assert_eq!((version(&app).as_str(), version(&old).as_str()), ("2.0.0", "1.0.0"));
+            run("/usr/bin/codesign", &["--verify".as_ref(), "--strict".as_ref(), app.as_ref()]).unwrap();
+
+            // Er der pillet ved filen, bliver den ikke brugt.
+            std::fs::write(fresh.join("Contents/Info.plist"), "x").unwrap();
+            assert!(run("/usr/bin/codesign", &["--verify".as_ref(), "--strict".as_ref(), fresh.as_ref()]).is_err());
+            std::fs::remove_dir_all(folder).unwrap();
+        }
+
+        /// Den rigtige installationsfil, efter at den er bygget: OFFSTAGE_PKG=… cargo test -- --ignored
+        #[test]
+        #[ignore]
+        fn the_real_package_can_be_unpacked_and_swapped_in() {
+            let package = PathBuf::from(std::env::var("OFFSTAGE_PKG").unwrap());
+            let folder = std::env::temp_dir().join(format!("offstage rigtig {}", std::process::id()));
+            std::fs::create_dir_all(&folder).unwrap();
+            let fresh = unpack(&package, &folder.join("ud"), "dk.floweffekt.offstage", env!("CARGO_PKG_VERSION")).unwrap();
+            let app = Path::new("/Applications/Offstage.app");
+            // Guiden har gjort appen til brugerens egen, så der skal ikke spørges om adgangskode.
+            assert_eq!(std::fs::metadata(app).unwrap().uid(), std::fs::metadata(&folder).unwrap().uid());
+            let old = swap(&fresh, app).unwrap().unwrap();
+            assert_eq!(version(app), env!("CARGO_PKG_VERSION"));
+            std::fs::remove_dir_all(old).unwrap();
+            std::fs::remove_dir_all(folder).unwrap();
+        }
+    }
 }
 
 #[cfg(test)]

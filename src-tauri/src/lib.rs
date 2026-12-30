@@ -342,6 +342,8 @@ pub fn run() {
             history::history_restore,
             file_waiting,
             update::update_check,
+            update::update_fetch,
+            update::update_resume,
             update::update_install,
             ai::ai_enable,
             ai::ai_program,

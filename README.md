@@ -30,7 +30,7 @@ Appen er ikke registreret hos Apple og Microsoft, så modtagerne får en advarse
 
 GitHub bygger så Mac- og Windows-filen og udgiver dem under Releases. Er versionen den samme som før, bliver der bygget, men ikke udgivet.
 
-Offstage spørger GitHub om den nyeste version, når appen åbner. Det kan slås fra nederst på startsiden. Filen bliver hentet fra Releases i det her repo og kontrolleret mod GitHubs kontrolsum, før guiden åbner. Repoet skal være offentligt, for ellers kan appen ikke se udgivelserne.
+Offstage spørger GitHub om den nyeste version, når appen åbner. Det kan slås fra nederst på startsiden. Filen bliver hentet fra Releases i det her repo og kontrolleret mod GitHubs kontrolsum. Offstage henter den i baggrunden, skifter sig selv ud, genstarter og åbner samme præsentation igen. Installationsguiden åbner kun, hvis det ikke kan lade sig gøre, fx hvis appen kører fra et andet sted end mappen Programmer. Repoet skal være offentligt, for ellers kan appen ikke se udgivelserne.
 
 Til udvikling: `npm run tauri dev`.
 
@@ -53,6 +53,7 @@ Dublering er afprøvet på en Mac. Resten af listen mangler. Start med **Afprøv
 - [x] Kollab med hver sit internet, fx den ene på mobilens hotspot
 - [ ] Eksport til PDF og PNG: skarpe billeder, og teksten kan søges frem
 - [ ] Prototype: åbn, klik og skriv fra din egen skærm, og Esc tilbage
+- [ ] Opdatering inde fra appen på Mac og Windows
 - [ ] Installationsguiden, og dobbeltklik på en .deck-fil
 - [ ] AI: Claude eller Cursor kan lave et slide og få et billede af det
 - [ ] Klik ad gangen, animationer og Glid på den eksterne skærm

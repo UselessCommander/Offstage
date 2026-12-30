@@ -1,7 +1,7 @@
 // Laver en installationsfil, man kan sende til andre: npm run installer
 // Mac: en .pkg med guide på dansk. Windows: en setup.exe.
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -47,11 +47,15 @@ function mac() {
   run('ditto', app, join(content, 'Offstage.app'))
   cpSync('src-tauri/installer/mac', resources, { recursive: true })
 
+  const scripts = join(work, 'scripts')
+  cpSync('src-tauri/installer/scripts', scripts, { recursive: true })
+  chmodSync(join(scripts, 'postinstall'), 0o755)
+
   const parts = join(work, 'dele.plist')
   run('pkgbuild', '--analyze', '--root', content, parts)
   // Ellers kan guiden opdatere en kopi i projektmappen i stedet for den i Programmer.
   run('/usr/libexec/PlistBuddy', '-c', 'Set :0:BundleIsRelocatable false', parts)
-  run('pkgbuild', '--root', content, '--component-plist', parts, '--identifier', 'dk.floweffekt.offstage.pkg', '--version', version, '--install-location', '/Applications', join(work, 'offstage.pkg'))
+  run('pkgbuild', '--root', content, '--component-plist', parts, '--scripts', scripts, '--identifier', 'dk.floweffekt.offstage.pkg', '--version', version, '--install-location', '/Applications', join(work, 'offstage.pkg'))
 
   const plan = join(work, 'plan.xml')
   const chips = both ? 'arm64,x86_64' : process.arch === 'arm64' ? 'arm64' : 'x86_64'

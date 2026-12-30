@@ -6,6 +6,9 @@ import { Icon } from './ui/Icon'
 import { Dialog } from './Dialog'
 
 export type Update = { version: string; notes: string; megabytes: number }
+/** Det sted, man var, da appen genstartede. */
+export type Place = { path: string | null; slide: string; editing: boolean }
+export type Resumed = Place & { version: string; updated: boolean }
 const OFF = 'updatesOff'
 const isOff = () => { try { return localStorage.getItem(OFF) === '1' } catch { return false } }
 
@@ -15,12 +18,16 @@ export function useUpdate() {
   const [update, setUpdate] = useState<Update | null>(null)
   const [status, setStatus] = useState('')
   const [automatic, setAutomatic] = useState(!isOff())
+  /** Hentet i baggrunden, så der kun mangler en genstart. */
+  const [ready, setReady] = useState(false)
 
   const check = useCallback(async (asked: boolean) => {
     if (asked) setStatus('Søger …')
     try {
       const found = await invoke<Update | null>('update_check')
       setUpdate(found)
+      setReady(false)
+      if (found && !isOff()) void invoke('update_fetch').then(() => setReady(true), () => { /* hentes så, når der bliver trykket */ })
       setStatus(asked && !found ? 'Du har den nyeste version' : '')
       return found
     } catch (e) {
@@ -37,14 +44,15 @@ export function useUpdate() {
     try { localStorage.setItem(OFF, automatic ? '1' : '') } catch { /* gælder så kun nu */ }
     setAutomatic(!automatic)
   }
-  return { version, update, status, automatic, check, toggle }
+  return { version, update, ready, status, automatic, check, toggle }
 }
 
-export function UpdateDialog({ update, current, prepare, onClose }: {
+export function UpdateDialog({ update, current, ready, prepare, onClose }: {
   update: Update
+  ready: boolean
   current: string
-  /** Gemmer arbejdet, før appen lukker. */
-  prepare: () => Promise<unknown>
+  /** Gemmer arbejdet, før appen genstarter, og fortæller, hvor den skal åbne igen. */
+  prepare: () => Promise<Place>
   onClose: () => void
 }) {
   const [percent, setPercent] = useState<number | null>(null)
@@ -55,10 +63,9 @@ export function UpdateDialog({ update, current, prepare, onClose }: {
   }, [])
   const install = async () => {
     setError('')
-    setPercent(0)
+    setPercent(ready ? 100 : 0)
     try {
-      await prepare()
-      await invoke('update_install')
+      await invoke('update_install', { place: await prepare() })
     } catch (e) {
       setError(String(e))
       setPercent(null)
@@ -70,17 +77,17 @@ export function UpdateDialog({ update, current, prepare, onClose }: {
       {update.notes.trim() && <div className="notes-new">{update.notes.trim()}</div>}
       {percent === null ? (
         <>
-          <p>Offstage gemmer dit arbejde, henter {update.megabytes} MB og lukker. Så åbner installationsguiden.</p>
+          <p>{ready ? 'Den er hentet.' : `Der bliver hentet ${update.megabytes} MB.`} Offstage gemmer dit arbejde, genstarter og åbner samme sted igen.</p>
           {error && <p role="alert">{error}</p>}
           <div className="row">
-            <button className="primary" onClick={install}><Icon name="download" />Opdatér nu</button>
+            <button className="primary" onClick={install}><Icon name="refresh" />Opdatér og genstart</button>
             <button onClick={onClose}>Senere</button>
           </div>
         </>
       ) : (
         <>
-          <progress max={100} value={percent} />
-          <p className="muted">Henter … {percent} %</p>
+          <progress max={100} value={percent < 100 ? percent : undefined} />
+          <p className="muted">{percent < 100 ? `Henter … ${percent} %` : 'Skifter til den nye version og genstarter …'}</p>
         </>
       )}
     </Dialog>
