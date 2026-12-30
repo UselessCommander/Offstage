@@ -3806,7 +3806,7 @@ dependencies = [
 
 [[package]]
 name = "offstage"
-version = "1.9.1"
+version = "1.10.0"
 dependencies = [
  "arboard",
  "block2",

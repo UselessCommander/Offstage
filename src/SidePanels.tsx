@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import type { Layer } from './Canvas'
 import type { Slide } from './deck'
 import type { insertable } from './insert'
+import { type Insert, INSERTS } from './Rail'
 import { Icon, type IconName } from './ui/Icon'
 
 const TEXTS: { id: keyof typeof insertable; name: string; icon: IconName; size: number; weight?: number }[] = [
@@ -20,6 +21,37 @@ export function TextPanel({ onInsert }: { onInsert: (id: keyof typeof insertable
         ))}
       </div>
       <p className="muted">Teksten får slidets egen skrift og farve. Dobbeltklik på den for at skrive.</p>
+    </div>
+  )
+}
+
+const GROUPS: (Insert | 'file' | 'prototype' | 'slide' | 'comment')[][] = [
+  ['text', 'file', 'media'],
+  ['shapes', 'icons', 'table', 'layouts'],
+  ['data', 'prototype', 'code'],
+  ['slide', 'comment'],
+]
+/** Alt, der kan sættes ind. Punkter med en pil har flere valg. */
+export function InsertPanel({ onOpen, onFile, onPrototype, onSlide, onComment }: {
+  onOpen: (side: Insert) => void; onFile: () => void; onPrototype: () => void; onSlide: () => void; onComment: () => void
+}) {
+  const direct = {
+    file: { name: 'Billede eller video', icon: 'image', run: onFile },
+    prototype: { name: 'Prototype eller hjemmeside', icon: 'prototype', run: onPrototype },
+    slide: { name: 'Nyt slide', icon: 'slide', run: onSlide },
+    comment: { name: 'Kommentar', icon: 'comment', run: onComment },
+  } satisfies Record<string, { name: string; icon: IconName; run: () => void }>
+  return (
+    <div className="inserts">
+      {GROUPS.map((group) => (
+        <div key={group[0]}>
+          {group.map((id) => id in direct ? (
+            <button key={id} onClick={direct[id as keyof typeof direct].run}><Icon name={direct[id as keyof typeof direct].icon} size={20} /><span>{direct[id as keyof typeof direct].name}</span></button>
+          ) : (
+            <button key={id} data-more onClick={() => onOpen(id as Insert)}><Icon name={INSERTS[id as Insert].icon} size={20} /><span>{INSERTS[id as Insert].name}</span><Icon name="right" size={16} /></button>
+          ))}
+        </div>
+      ))}
     </div>
   )
 }
@@ -44,26 +76,16 @@ export function LayersPanel({ layers, onSelect, onMenu }: { layers: Layer[]; onS
 
 const origin = convertFileSrc('', 'slide')
 /** Billeder, der allerede ligger på slides med samme oprindelse, så de kan bruges igen. */
-export function MediaPanel({ slides, source, onPick, onPrototype, onInsert }: {
-  slides: Slide[]; source: string; onPick: () => void; onPrototype: () => void; onInsert: (path: string) => void
-}) {
+export function MediaPanel({ slides, source, onInsert }: { slides: Slide[]; source: string; onInsert: (path: string) => void }) {
   const used = [...new Set(slides.filter((s) => s.source === source).flatMap((s) => [...s.html.matchAll(/<img[^>]*\ssrc="([^":]+\.(?:png|jpe?g|gif|webp|avif|svg))"/gi)].map((m) => m[1].replace(/&amp;/g, '&'))))]
+  if (!used.length) return <p className="pad muted">Når du har sat billeder ind, ligger de her, så du kan bruge dem igen på andre slides.</p>
   return (
     <div className="pad">
-      <div className="big-actions">
-        <button onClick={onPick}><Icon name="image" size={24} /><span><strong>Billede eller video</strong>Vælg en fil, eller træk den ind på slidet</span></button>
-        <button onClick={onPrototype}><Icon name="prototype" size={24} /><span><strong>Prototype</strong>Vis en hjemmeside eller Figma live på slidet</span></button>
+      <div className="pictures">
+        {used.slice(0, 60).map((path) => (
+          <button key={path} aria-label="Sæt billedet ind igen" title="Sæt ind igen" onClick={() => onInsert(path)}><img src={new URL(path, `${origin}s/${source}/r/r/r/r/`).href} alt="" loading="lazy" /></button>
+        ))}
       </div>
-      {used.length > 0 && (
-        <>
-          <h3>I præsentationen</h3>
-          <div className="pictures">
-            {used.slice(0, 60).map((path) => (
-              <button key={path} aria-label="Sæt billedet ind igen" title="Sæt ind igen" onClick={() => onInsert(path)}><img src={new URL(path, `${origin}s/${source}/r/r/r/r/`).href} alt="" loading="lazy" /></button>
-            ))}
-          </div>
-        </>
-      )}
     </div>
   )
 }

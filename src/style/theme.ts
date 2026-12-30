@@ -129,7 +129,7 @@ export function mapping(from: Theme, to: Theme) {
     return next
   }
 }
-export const similar = (a: Theme, b: Theme) => apart(a.paper, b.paper) < 0.03 && apart(a.ink, b.ink) < 0.05 && !!a.accents[0] && apart(a.accents[0], b.accents[0]) < 0.05
+export const similar = (a: Theme, b: Theme) => apart(a.paper, b.paper) < 0.03 && apart(a.ink, b.ink) < 0.05 && !!a.accents[0] && !!b.accents[0] && apart(a.accents[0], b.accents[0]) < 0.05
 
 // ---------- Skrifttyper ----------
 

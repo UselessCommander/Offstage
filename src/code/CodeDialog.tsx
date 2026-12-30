@@ -59,7 +59,7 @@ export function KeepSnippet({ disabled, onKeep }: { disabled?: boolean; onKeep: 
     const timer = setTimeout(() => setKept(false), 2500)
     return () => clearTimeout(timer)
   }, [kept])
-  if (name === null) return <button disabled={disabled} onClick={() => setName('')}><Icon name={kept ? 'check' : 'save'} />{kept ? 'Gemt under Kode' : 'Gem som snippet'}</button>
+  if (name === null) return <button disabled={disabled} onClick={() => setName('')}><Icon name={kept ? 'check' : 'save'} />{kept ? 'Gemt under Indsæt → Kode' : 'Gem som snippet'}</button>
   const done = () => {
     if (!name.trim()) return
     onKeep(name.trim())

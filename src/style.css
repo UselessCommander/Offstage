@@ -191,6 +191,14 @@ input[type=checkbox], input[type=radio] { width: 17px; height: 17px; margin: 0; 
 .side-panel { display: flex; flex-direction: column; border-right: 1px solid var(--line); }
 .side-panel > header { flex: none; display: flex; align-items: center; gap: 2px; height: 50px; padding: 0 8px 0 16px; }
 .side-panel > header h2 { flex: 1; }
+.side-panel > header[data-back] { padding-left: 8px; }
+.inserts { min-height: 0; overflow-y: auto; padding: 0 8px 16px; }
+.inserts > div + div { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.inserts button { width: 100%; min-height: 42px; padding: 0 10px; gap: 12px; justify-content: flex-start; background: none; font-weight: 400; text-align: left; }
+.inserts button:hover:not(:disabled) { background: var(--field); }
+.inserts span { flex: 1; }
+.inserts .icon:first-child { color: var(--accent); }
+.inserts .icon:last-child { color: var(--muted); }
 .pad { min-height: 0; overflow-y: auto; padding: 4px 16px 20px; display: grid; gap: 14px; align-content: start; }
 
 @media (max-width: 1260px) {
@@ -310,8 +318,6 @@ input[type=color]::-webkit-color-swatch { border: 1px solid rgb(0 0 0 / .14); bo
 
 /* Elementer */
 .elements { min-height: 0; display: flex; flex-direction: column; }
-.elements .tabs { flex: none; padding: 0 8px; border-bottom: 1px solid var(--line); justify-content: space-between; gap: 0; }
-.elements .tabs button { flex-direction: column; gap: 3px; min-height: 50px; padding: 0 6px; font-size: 12.5px; line-height: 1.1; }
 .elements .scroll { min-height: 0; overflow-y: auto; padding: 14px 16px 20px; }
 .elements h3 { margin: 18px 0 8px; }
 .elements .muted { margin-top: 14px; }
@@ -320,7 +326,7 @@ input[type=color]::-webkit-color-swatch { border: 1px solid rgb(0 0 0 / .14); bo
 .tiles button { height: 50px; padding: 0; }
 .tiles i { display: block; color: var(--accent); scale: .82; }
 .layouts { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; }
-.layouts button { display: grid; justify-items: start; gap: 6px; padding: 0; background: none !important; }
+.layouts button { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; justify-items: start; gap: 6px; padding: 0; background: none !important; }
 .mini-layout { position: relative; display: block; width: 100%; max-width: 128px; height: 72px; overflow: hidden; border-radius: 3px; box-shadow: 0 0 0 1px var(--line); }
 .layouts button:hover .mini-layout { box-shadow: 0 0 0 2px var(--accent); }
 .mini-layout > span { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform: scale(.0667); transform-origin: 0 0; white-space: normal; text-align: left; }

@@ -35,8 +35,9 @@ import { LazyFrame } from './LazyFrame'
 import { insertable, mediaHtml, mediaTypes } from './insert'
 import { PhoneRemote } from './PhoneRemote'
 import { Panel } from './Panel'
-import { Rail, type Side, SIDES } from './Rail'
-import { LayersPanel, MediaPanel, TextPanel } from './SidePanels'
+import { Safe } from './ui/Safe'
+import { isInsert, Rail, type Side, SIDES } from './Rail'
+import { InsertPanel, LayersPanel, MediaPanel, TextPanel } from './SidePanels'
 import { Icon, type IconName, shortcut, Tool } from './ui/Icon'
 import { ContextMenu, type Item, Menu } from './ui/Menu'
 import { PlayFrame } from './PlayFrame'
@@ -784,7 +785,7 @@ export function Editor() {
       'line',
       { icon: 'type', label: 'Tekst', run: () => insert('body') },
       { icon: 'image', label: 'Billede eller video', run: insertMedia },
-      { icon: 'shapes', label: 'Elementer', run: () => openSide('elements') },
+      { icon: 'plus', label: 'Flere elementer', run: () => openSide('insert') },
       'line',
       { icon: 'margin', label: marginOn ? 'Slå margenen fra' : 'Slå margenen til', run: () => change((d) => ({ ...d, margin: { ...MARGIN, ...d.margin, on: !marginOn } })) },
       { icon: 'duplicate', label: 'Dublér slidet', run: duplicate },
@@ -837,8 +838,9 @@ export function Editor() {
   const sideContent = () => {
     if (!slide) return null
     if (side === 'text') return <TextPanel onInsert={insert} />
-    if (side === 'elements') return <Elements colors={elementColors()} onInsert={(html, many) => insertHtml(html, {}, many ? 'insertMany' : 'insert')} />
-    if (side === 'media') return <MediaPanel slides={slides} source={slide.source} onPick={insertMedia} onPrototype={() => setModal({ kind: 'prototype', current: null })} onInsert={addMedia} />
+    if (side === 'insert') return <InsertPanel onOpen={openSide} onFile={insertMedia} onPrototype={() => setModal({ kind: 'prototype', current: null })} onSlide={addBlank} onComment={() => openSide('comments')} />
+    if (side === 'shapes' || side === 'icons' || side === 'layouts' || side === 'table') return <Elements key={side} tab={side} colors={elementColors()} onInsert={(html, many) => insertHtml(html, {}, many ? 'insertMany' : 'insert')} />
+    if (side === 'media') return <MediaPanel slides={slides} source={slide.source} onInsert={addMedia} />
     if (side === 'data') return <DataPanel data={data} deck={deck} onInsert={insertChart} onSlides={chartSlides} onImport={importData} onUpdate={updateData} onSpread={spreadData} />
     if (side === 'code') return <CodePanel snippets={snippets} host={codeHost} vars={codeVars} canApply={mode === 'edit' && info?.count === 1 && info.kind !== 'code' && !info.locked} onInsert={newCode} onApply={(code) => { setElementCode(code); canvas.current?.focus() }} />
     if (side === 'style') return <StylePanel deck={deck} paper={canvasState?.paper} onChange={store.changeOutside} />
@@ -963,12 +965,13 @@ export function Editor() {
           <div className="work" data-side={side ?? undefined} data-panel={mode === 'edit' || undefined}>
             {side && (
               <aside className="side-panel" aria-label={SIDES[side].name}>
-                <header>
+                <header data-back={isInsert(side) || undefined}>
+                  {isInsert(side) && <Tool icon="left" label="Tilbage til Indsæt" onClick={() => setSide('insert')} />}
                   <h2>{SIDES[side].name}</h2>
                   {side === 'slides' && !viewing && <Menu label="Nyt slide" className="quiet" align="right" items={newSlide}><Icon name="plus" />Nyt</Menu>}
                   <Tool icon="collapse" label="Fold ind" onClick={() => setSide(null)} />
                 </header>
-                {sideContent()}
+                <Safe name={SIDES[side].name}>{sideContent()}</Safe>
               </aside>
             )}
 
@@ -1070,12 +1073,12 @@ export function Editor() {
             {mode === 'edit' && (
               <div className="panel-area" onPointerDown={() => { area.current = 'canvas' }}>
                 {canvasState && (
-                  <Panel elementCode={(
+                  <Safe name="panelet"><Panel elementCode={(
                     <ElementCode code={slide.codes?.[info?.code ?? ''] ?? null} error={playError?.id === info?.code ? playError : null} playing={!!playCode} run={codeOn}
                       onChange={setElementCode} onPlay={() => info?.code && playElement(info.code)} onRemove={() => setElementCode(null)} onAllow={allowCode}
                       onKeep={(name) => { const code = slide.codes?.[info?.code ?? '']; if (code) void snippets.keep([{ name, kind: 'effect', code: { ...code, html: '' }, width: 480, height: 200 }]) }} />
                   )} codeError={codeErrors[info?.code ?? '']} codeOn={codeOn} onAllowCode={allowCode} state={canvasState} canvas={() => canvas.current} onReplaceImage={replaceImage} onPrototype={onPrototype} chart={chartSection}
-                    slide={<SlideSettings deck={deck} slide={slide} index={index} state={canvasState} onSlide={(part) => edit(part, '')} onDeck={change} onCanvas={(type, data) => canvas.current?.send(type, data)} />} />
+                    slide={<SlideSettings deck={deck} slide={slide} index={index} state={canvasState} onSlide={(part) => edit(part, '')} onDeck={change} onCanvas={(type, data) => canvas.current?.send(type, data)} />} /></Safe>
                 )}
               </div>
             )}

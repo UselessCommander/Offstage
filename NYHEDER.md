@@ -2,6 +2,15 @@
 
 Hver version har sit eget afsnit. Teksten vises i Offstage, når opdateringen er klar.
 
+## 1.10.0
+
+- **Indsæt.** Alt, der kan sættes på et slide, ligger nu ét sted i menuen til venstre: tekst, billeder, former, ikoner, tabeller, diagrammer, prototyper og kode.
+- Rettet: Offstage blev helt blank, når du åbnede Stil i en præsentation uden farver.
+- Går et panel i stykker, siger det til, og resten af appen virker videre.
+- Menuen til venstre er kortere. Den har nu kun Slides, Indsæt, Stil, Lag, Kommentarer og AI.
+
+I Kollab skal alle have 1.9 eller nyere.
+
 ## 1.9.1
 
 - Opdateringen kan ikke længere stå stille uden at sige noget. Svarer noget ikke, stopper den og fortæller, hvad der gik galt.

@@ -64,7 +64,7 @@ Dublering er afprøvet på en Mac. Resten af listen mangler. Start med **Afprøv
 
 ## Sådan er den delt op
 
-- **Menuen til venstre** har det, du bygger med: Slides, Tekst, Elementer, Medier, Data, Stil, Lag, Kommentarer og AI. Klik på det åbne punkt igen for at folde panelet ind.
+- **Menuen til venstre** har det, du bygger med: Slides, Indsæt, Stil, Lag, Kommentarer og AI. Alt, der kan sættes på et slide, ligger under **Indsæt**. Klik på det åbne punkt igen for at folde panelet ind.
 - **Højre side** handler om det, du har valgt, delt i Udseende, Placering og Animation. Er intet valgt, viser den slidets indstillinger.
 - **Fil** har åbn, gem, import, eksport, skabeloner og tidligere udgaver.
 - **Pilen ved Præsentér** har start fra begyndelsen, kun én skærm, mobilen som fjernbetjening og afprøvning af skærmene.
@@ -138,7 +138,7 @@ I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 
 ## Kode
 
-- **Kodeelementer:** Kode i menuen til venstre. HTML, CSS og JavaScript kører i en isoleret iframe (`srcdoc`, `sandbox="allow-scripts"`), starter forfra, når slidet vises, og stopper, når det forlades.
+- **Kodeelementer:** Indsæt → Kode og snippets. HTML, CSS og JavaScript kører i en isoleret iframe (`srcdoc`, `sandbox="allow-scripts"`), starter forfra, når slidet vises, og stopper, når det forlades.
 - **Kode på et element:** fanen Kode i højre side. Koden får en kopi af elementet i variablen `element` og kører kun, mens der præsenteres. Fejler den, bliver elementet vist, som det er.
 - Præsentationens stil kan bruges: `--bg`, `--text`, `--accent`, `--accent-2`, `--accent-3`, `--font-heading`, `--font-body`.
 - **Snippets** ligger i appens egen mappe og kan deles som en `.snippets`-fil.
@@ -146,7 +146,7 @@ I editoren: F5 eller Cmd/Ctrl+Enter præsenterer, Alt+pil flytter et slide.
 
 ## Stil, ikoner og tabeller
 
-- **Elementer** har former, ikoner, opstillinger og tabeller. Ikonerne er fra [Lucide](https://lucide.dev) (ISC-licens) og ligger i appen.
+- **Indsæt** har former, ikoner, opstillinger og tabeller. Ikonerne er fra [Lucide](https://lucide.dev) (ISC-licens) og ligger i appen.
 - Dobbeltklik på en form eller en celle for at skrive. Tab går til næste celle.
 - **Stil** i menuen ændrer farver og skrifttyper i hele præsentationen. En stil, du gemmer, ligger på din computer. Farver i en importeret CSS-fil bliver ikke ændret.
 
@@ -161,7 +161,7 @@ Hvert slide bliver et billede med rigtige tekstfelter ovenpå, og noterne følge
 
 ## Diagrammer fra spørgeskemaer
 
-Åbn **Data** i menuen til venstre, og importér en fil fra Excel, CSV eller LibreOffice. Den kan komme fra Forms, Google eller SurveyMonkey, eller være en lille tabel med færdige tal.
+Åbn **Indsæt → Data og diagrammer**, og importér en fil fra Excel, CSV eller LibreOffice. Den kan komme fra Forms, Google eller SurveyMonkey, eller være en lille tabel med færdige tal.
 
 - Hvert spørgsmål bliver til et diagram i listen. Klik på et for at sætte det på slidet, eller sæt flueben ved flere og tryk **Lav slides**.
 - Offstage kender enkeltvalg, flervalg, skalaer, skemaer med flere udsagn og tal. Svar som "meget enig" til "meget uenig" kommer i den rigtige rækkefølge. Spørgsmål i træk med samme skala bliver samlet i ét skema, som du kan dele op igen.
@@ -172,7 +172,7 @@ Hvert slide bliver et billede med rigtige tekstfelter ovenpå, og noterne følge
 
 ## Prototyper
 
-Vælg **Medier → Prototype**, indsæt et link, og vælg den skærm, siden er lavet til. Det kan være Figma, en hjemmeside eller `localhost`.
+Vælg **Indsæt → Prototype eller hjemmeside**, indsæt et link, og vælg den skærm, siden er lavet til. Det kan være Figma, en hjemmeside eller `localhost`.
 
 - Under præsentationen åbner et klik eller P prototypen i fuld størrelse. Esc lukker den, og clickeren skifter slide som ellers.
 - Siden får altid de mål, du har valgt, og Offstage zoomer kun resultatet. `vh`, `vw` og media queries er derfor de samme på alle skærme (højst en pixel fra på grund af afrunding).

@@ -1,22 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Icon } from '../ui/Icon'
 import { type Icon as Drawing, iconHtml, loadIcons, searchIcons } from './icons'
 import { type Colors, emptyTable, LAYOUTS, LINES, SHAPES, shapeHtml, tableHtml } from './shapes'
 
-type Props = { colors: Colors; onInsert: (html: string, many?: boolean) => void }
-const TABS = [['shapes', 'Former', 'shapes'], ['icons', 'Ikoner', 'smile'], ['layouts', 'Opstilling', 'layout'], ['table', 'Tabel', 'table']] as const
-type Tab = (typeof TABS)[number][0]
-let last: Tab = 'shapes'
+type Props = { tab: 'shapes' | 'icons' | 'layouts' | 'table'; colors: Colors; onInsert: (html: string, many?: boolean) => void }
 
-/** Alt det, der kan sættes ind ud over tekst og billeder. */
-export function Elements({ colors, onInsert }: Props) {
-  const [tab, setTab] = useState<Tab>(last)
-  useEffect(() => { last = tab }, [tab])
-  const insert = onInsert
-
+/** Former, ikoner, opstillinger og tabeller. Hver har sin egen plads under Indsæt. */
+export function Elements({ tab, colors, onInsert: insert }: Props) {
   return (
     <div className="elements">
-      <div className="tabs">{TABS.map(([id, name, icon]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}><Icon name={icon} size={17} />{name}</button>)}</div>
       {tab === 'shapes' && (
         <div className="scroll">
           <div className="tiles">{SHAPES.map((s) => <Shape key={s.id} shape={s} onPick={() => insert(shapeHtml(s, colors))} />)}</div>
